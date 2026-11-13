@@ -18,11 +18,15 @@ RUN mvn clean package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
+# Cài đặt các gói font và thư viện đồ họa hệ thống cho Alpine Linux (hỗ trợ xử lý tệp đồ họa, PDF)
+RUN apk add --no-cache fontconfig freetype ttf-dejavu
+
 # Tạo user không có đặc quyền root để tăng tính bảo mật
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
-# Thư mục lưu file upload
-RUN mkdir -p /app/uploads && chown -R appuser:appgroup /app/uploads
+# Thư mục lưu file upload công khai và kho tài liệu giáo trình riêng tư
+RUN mkdir -p /app/uploads /app/storage/materials \
+    && chown -R appuser:appgroup /app/uploads /app/storage
 
 USER appuser
 

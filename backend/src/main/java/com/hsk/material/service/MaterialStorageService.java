@@ -20,6 +20,8 @@ import com.hsk.common.api.ApiErrorCode;
 import com.hsk.common.api.ApiException;
 import com.hsk.material.config.MaterialProperties;
 
+import jakarta.annotation.PostConstruct;
+
 /**
  * Lưu trữ và truy xuất tệp giáo trình gốc & slide ảnh PNG trong thư mục riêng tư ngoài web root.
  */
@@ -32,6 +34,19 @@ public class MaterialStorageService {
 
 	public MaterialStorageService(MaterialProperties properties) {
 		this.properties = properties;
+	}
+
+	@PostConstruct
+	public void initStorage() {
+		try {
+			Path root = rootDir();
+			if (!Files.exists(root)) {
+				Files.createDirectories(root);
+			}
+			log.info("Khởi tạo thành công thư mục lưu trữ giáo trình riêng tư tại: {}", root);
+		} catch (Exception ex) {
+			log.warn("Không thể tự động tạo thư mục giáo trình tại {}: {}", properties.getStorageDir(), ex.getMessage());
+		}
 	}
 
 	public Path rootDir() {
@@ -58,12 +73,14 @@ public class MaterialStorageService {
 		String relativePath = teacherId + "/" + uuid + "/original" + safeExt;
 		Path target = resolveSafe(relativePath);
 		try {
-			Files.createDirectories(target.getParent());
+			if (target.getParent() != null && !Files.exists(target.getParent())) {
+				Files.createDirectories(target.getParent());
+			}
 			Files.copy(inputStream, target, StandardCopyOption.REPLACE_EXISTING);
 			return relativePath;
 		} catch (IOException ex) {
-			log.error("Failed to store original material file at {}", target, ex);
-			throw new ApiException(ApiErrorCode.INTERNAL_ERROR);
+			log.error("Failed to store original material file at {}: {}", target, ex.getMessage(), ex);
+			throw new ApiException(ApiErrorCode.INTERNAL_ERROR, "Không thể lưu tệp giáo trình lên máy chủ. Vui lòng kiểm tra quyền ghi thư mục lưu trữ");
 		}
 	}
 
@@ -72,12 +89,14 @@ public class MaterialStorageService {
 		String relativePath = teacherId + "/" + uuid + "/slides/" + filename;
 		Path target = resolveSafe(relativePath);
 		try {
-			Files.createDirectories(target.getParent());
+			if (target.getParent() != null && !Files.exists(target.getParent())) {
+				Files.createDirectories(target.getParent());
+			}
 			ImageIO.write(image, "png", target.toFile());
 			return relativePath;
 		} catch (IOException ex) {
-			log.error("Failed to store rendered slide PNG at {}", target, ex);
-			throw new ApiException(ApiErrorCode.INTERNAL_ERROR);
+			log.error("Failed to store rendered slide PNG at {}: {}", target, ex.getMessage(), ex);
+			throw new ApiException(ApiErrorCode.INTERNAL_ERROR, "Không thể lưu trang slide đã render");
 		}
 	}
 

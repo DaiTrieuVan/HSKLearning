@@ -76,10 +76,16 @@ app:
     soffice-path: ${SOFFICE_PATH:}
   ai-assistant:
     provider: ${AI_ASSISTANT_PROVIDER:fake}
-    api-key: ${AI_ASSISTANT_API_KEY:${OPENAI_API_KEY:}}
+    api-key: ${AI_ASSISTANT_API_KEY:${OPENAI_API_KEY:${OPEN_API_KEY:}}}
     base-url: ${AI_ASSISTANT_BASE_URL:https://api.openai.com/v1}
     model: ${AI_ASSISTANT_MODEL:gpt-4o-mini}
     timeout-ms: ${AI_ASSISTANT_TIMEOUT_MS:20000}
+  pronunciation:
+    provider: ${PRONUNCIATION_PROVIDER:auto}
+    api-key: ${PRONUNCIATION_API_KEY:${AI_ASSISTANT_API_KEY:${OPENAI_API_KEY:${OPEN_API_KEY:}}}}
+    base-url: ${PRONUNCIATION_BASE_URL:https://api.openai.com/v1}
+    model: ${PRONUNCIATION_MODEL:whisper-1}
+    timeout-ms: ${PRONUNCIATION_TIMEOUT_MS:15000}
 
 springdoc:
   api-docs:

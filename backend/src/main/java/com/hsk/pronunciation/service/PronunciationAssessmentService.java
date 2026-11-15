@@ -76,6 +76,9 @@ public class PronunciationAssessmentService {
 	/**
 	 * Tiếp nhận tệp ghi âm, thẩm định tính hợp lệ, gọi dịch vụ nhận dạng và lưu kết quả (TC-01, TC-03, TC-04, TC-05).
 	 *
+	 * <p>Quy tắc Senior Backend: Không đặt @Transactional bao trùm cuộc gọi HTTP mạng ngoài (AI Speech).
+	 * Giao dịch DB chỉ mở ngắn gọn khi ghi kết quả vào bảng pronunciation_attempts, tránh cạn kiệt Connection Pool.
+	 *
 	 * @param studentId ID tài khoản học sinh đã xác thực từ JWT.
 	 * @param audio Tệp âm thanh ghi âm từ client.
 	 * @param referenceText Đoạn chữ Hán hoặc câu mẫu chuẩn.
@@ -84,7 +87,6 @@ public class PronunciationAssessmentService {
 	 * @param clientDurationSeconds Thời lượng bản ghi âm do client đo được (nếu có).
 	 * @return Kết quả chấm điểm phát âm.
 	 */
-	@Transactional
 	public PronunciationAssessmentResponse assessPronunciation(
 			Long studentId,
 			MultipartFile audio,
@@ -139,6 +141,7 @@ public class PronunciationAssessmentService {
 					saved.getCompletenessScore(),
 					result.feedbackMessage(),
 					saved.getFeedbackCode(),
+					result.recognizedText(),
 					saved.getAssessedAt()
 			);
 		} finally {

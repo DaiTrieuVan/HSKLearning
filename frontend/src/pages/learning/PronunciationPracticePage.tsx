@@ -727,11 +727,39 @@ export const PronunciationPracticePage: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center justify-center sm:justify-start gap-2 mb-1.5">
-                    <CheckCircle2 size={18} className="shrink-0" style={{ color: getScoreColor(result.overallScore) }} />
+                    {result.feedbackCode === 'WRONG_LANGUAGE' || result.feedbackCode === 'MISMATCH' ? (
+                      <AlertTriangle size={18} className="shrink-0 text-amber-500" />
+                    ) : (
+                      <CheckCircle2 size={18} className="shrink-0" style={{ color: getScoreColor(result.overallScore) }} />
+                    )}
                     <span style={{ fontSize: '1.02rem', fontWeight: 800, color: 'var(--text-main)' }}>
                       {result.feedback}
                     </span>
                   </div>
+
+                  {result.recognizedText && (
+                    <div
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs sm:text-sm font-semibold mb-1.5"
+                      style={{
+                        backgroundColor:
+                          result.feedbackCode === 'WRONG_LANGUAGE' || result.feedbackCode === 'MISMATCH'
+                            ? '#fef2f2'
+                            : '#f0fdf4',
+                        border:
+                          result.feedbackCode === 'WRONG_LANGUAGE' || result.feedbackCode === 'MISMATCH'
+                            ? '1px solid #fecaca'
+                            : '1px solid #bbf7d0',
+                        color:
+                          result.feedbackCode === 'WRONG_LANGUAGE' || result.feedbackCode === 'MISMATCH'
+                            ? '#b91c1c'
+                            : '#15803d',
+                      }}
+                    >
+                      <span className="font-bold">AI nghe được:</span>
+                      <span className="italic">"{result.recognizedText}"</span>
+                    </div>
+                  )}
+
                   <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)' }}>
                     Mã đánh giá: <code>{result.feedbackCode}</code> • Thời điểm:{' '}
                     {new Date(result.assessedAt).toLocaleTimeString('vi-VN')}

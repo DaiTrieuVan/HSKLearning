@@ -8,6 +8,7 @@ export interface PronunciationAssessmentResult {
   completenessScore: number
   feedback: string
   feedbackCode: string
+  recognizedText?: string
   assessedAt: string
 }
 

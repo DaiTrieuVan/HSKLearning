@@ -597,4 +597,65 @@ class AssignmentSubmissionH2Test {
 		assertEquals(subId1, subId2, "Phải trả về cùng 1 submission ID khi tải lại trang");
 		assertEquals(1, submissionRepository.findByAssignment_IdAndStudent_Id(assignmentId, student1Id).size());
 	}
+
+	// -------------------------------------------------------------------------
+	// TC-13: Bài tập có đa phương tiện (audioUrl, imageUrl, options có imageUrl)
+	// -------------------------------------------------------------------------
+	@Test
+	@DisplayName("TC-13: Bài tập có audio, ảnh minh họa và các lựa chọn có hình ảnh hiển thị đầy đủ khi học sinh làm bài và xem kết quả")
+	void tc13_multimediaQuestionsAndOptionImagesDisplayedInTakeAndResult() throws Exception {
+		// Tạo câu hỏi có audioUrl, imageUrl và option có imageUrl
+		QuestionResponse qResp = questionService.createMultipleChoiceQuestion(teacherId, new CreateQuestionRequest(
+				"Nghe và chọn bức tranh đúng",
+				"Giải thích đáp án tranh A",
+				QuestionType.MCQ,
+				null,
+				List.of(
+						new CreateQuestionOptionRequest("A", true, "https://example.com/imgA.png"),
+						new CreateQuestionOptionRequest("B", false, "https://example.com/imgB.png")
+				),
+				"https://example.com/audio.mp3",
+				null,
+				null,
+				"https://example.com/question.png",
+				1,
+				null,
+				null
+		));
+
+		// Tạo bài tập và giao cho lớp
+		ExerciseResponse exResp = exerciseService.createExercise(teacherId, new CreateExerciseRequest(
+				"Bài tập đa phương tiện HSK",
+				"Kiểm tra âm thanh và hình ảnh",
+				ExerciseStatus.READY,
+				List.of(new CreateExerciseQuestionItem(qResp.id(), BigDecimal.valueOf(5.0), 1))
+		));
+
+		AssignmentResponse assignResp = assignmentService.assignExercise(teacherId, new AssignExerciseRequest(
+				exResp.id(),
+				classId,
+				Instant.now().minus(1, ChronoUnit.HOURS),
+				Instant.now().plus(2, ChronoUnit.DAYS)
+		));
+
+		// Học sinh mở làm bài: Phải có audioUrl, imageUrl và options chứa imageUrl
+		mockMvc.perform(post(TAKE_ASSIGNMENT_URL, assignResp.id())
+				.header("Authorization", "Bearer " + student1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.questions[0].audioUrl", is("https://example.com/audio.mp3")))
+				.andExpect(jsonPath("$.questions[0].imageUrl", is("https://example.com/question.png")))
+				.andExpect(jsonPath("$.questions[0].options[0].imageUrl", is("https://example.com/imgA.png")))
+				.andExpect(jsonPath("$.questions[0].options[1].imageUrl", is("https://example.com/imgB.png")));
+
+		// Học sinh nộp bài
+		mockMvc.perform(post(SUBMIT_ASSIGNMENT_URL, assignResp.id())
+				.header("Authorization", "Bearer " + student1Token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"answers\":[{\"questionId\":" + qResp.id() + ",\"selectedOptionId\":" + qResp.options().get(0).id() + "}]}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.score", is(5.0)))
+				.andExpect(jsonPath("$.questions[0].audioUrl", is("https://example.com/audio.mp3")))
+				.andExpect(jsonPath("$.questions[0].imageUrl", is("https://example.com/question.png")))
+				.andExpect(jsonPath("$.questions[0].options[0].imageUrl", is("https://example.com/imgA.png")));
+	}
 }

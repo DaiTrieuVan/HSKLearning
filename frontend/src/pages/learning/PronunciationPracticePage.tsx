@@ -55,6 +55,9 @@ export const PronunciationPracticePage: React.FC = () => {
   const [recordingSeconds, setRecordingSeconds] = useState(0)
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null)
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
+  const [liveRecognizedText, setLiveRecognizedText] = useState<string>('')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const speechRecognitionRef = useRef<any>(null)
 
   // Trạng thái quyền micro (TC-02)
   const [permissionError, setPermissionError] = useState<string | null>(null)
@@ -108,6 +111,11 @@ export const PronunciationPracticePage: React.FC = () => {
       if (timerRef.current) {
         clearInterval(timerRef.current)
       }
+      if (speechRecognitionRef.current) {
+        try {
+          speechRecognitionRef.current.stop()
+        } catch {}
+      }
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop())
       }
@@ -136,6 +144,12 @@ export const PronunciationPracticePage: React.FC = () => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop()
     }
+    if (speechRecognitionRef.current) {
+      try {
+        speechRecognitionRef.current.stop()
+      } catch {}
+      speechRecognitionRef.current = null
+    }
     setIsRecording(false)
   }, [])
 
@@ -145,6 +159,7 @@ export const PronunciationPracticePage: React.FC = () => {
     setValidationWarning(null)
     setAssessmentError(null)
     setResult(null)
+    setLiveRecognizedText('')
 
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl)
@@ -213,6 +228,33 @@ export const PronunciationPracticePage: React.FC = () => {
       setIsRecording(true)
       setRecordingSeconds(0)
 
+      // Kích hoạt Google Web Speech Recognition trên trình duyệt nếu có hỗ trợ
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const SpeechRecognitionClass = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+      if (SpeechRecognitionClass) {
+        try {
+          const recognition = new SpeechRecognitionClass()
+          recognition.lang = 'zh-CN'
+          recognition.continuous = true
+          recognition.interimResults = true
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          recognition.onresult = (event: any) => {
+            let transcript = ''
+            for (let i = 0; i < event.results.length; i++) {
+              transcript += event.results[i][0].transcript
+            }
+            if (transcript) {
+              setLiveRecognizedText(transcript.trim())
+            }
+          }
+          recognition.onerror = () => {}
+          recognition.start()
+          speechRecognitionRef.current = recognition
+        } catch {
+          // Bỏ qua nếu mic đang bận hoặc không được hỗ trợ
+        }
+      }
+
       timerRef.current = window.setInterval(() => {
         const elapsed = (Date.now() - recordingStartTimeRef.current) / 1000
         setRecordingSeconds(elapsed)
@@ -264,7 +306,8 @@ export const PronunciationPracticePage: React.FC = () => {
         activeReferenceText,
         activeReferenceType,
         mode === 'SUGGESTED' ? selectedTarget.id : undefined,
-        recordingSeconds
+        recordingSeconds,
+        liveRecognizedText || undefined
       )
       setResult(assessmentData)
       refreshHistory()
@@ -290,6 +333,7 @@ export const PronunciationPracticePage: React.FC = () => {
     const nextIndex = (currentIndex + 1) % DEFAULT_TARGETS.length
     setSelectedTarget(DEFAULT_TARGETS[nextIndex])
     setResult(null)
+    setLiveRecognizedText('')
     setAudioBlob(null)
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl)
@@ -605,6 +649,33 @@ export const PronunciationPracticePage: React.FC = () => {
                   </button>
                   <div style={{ marginTop: '12px', fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-main)' }}>
                     {audioBlob ? 'Bấm để ghi âm lại' : 'Bấm micro để bắt đầu đọc'}
+                  </div>
+                </div>
+              )}
+
+              {/* Hiển thị văn bản nhận diện trực tiếp từ Google Speech */}
+              {liveRecognizedText && (
+                <div
+                  style={{
+                    width: '100%',
+                    padding: '10px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    fontSize: '0.9rem',
+                    color: '#1e40af',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <Sparkles size={18} style={{ color: '#2563eb', flexShrink: 0 }} />
+                  <div style={{ textAlign: 'left' }}>
+                    <span style={{ fontSize: '0.78rem', color: '#64748b', display: 'block' }}>
+                      Nhận diện giọng nói (Google Speech):
+                    </span>
+                    <strong style={{ fontSize: '1rem', color: '#1e3a8a' }}>{liveRecognizedText}</strong>
                   </div>
                 </div>
               )}

@@ -37,7 +37,8 @@ export async function assessPronunciation(
   referenceText: string,
   referenceType?: 'VOCABULARY' | 'SENTENCE',
   referenceId?: number,
-  durationSeconds?: number
+  durationSeconds?: number,
+  recognizedText?: string
 ): Promise<PronunciationAssessmentResult> {
   const formData = new FormData()
   formData.append('audio', audioBlob, 'recording.webm')
@@ -50,6 +51,9 @@ export async function assessPronunciation(
   }
   if (durationSeconds != null) {
     formData.append('durationSeconds', String(durationSeconds))
+  }
+  if (recognizedText) {
+    formData.append('recognizedText', recognizedText)
   }
 
   const response = await fetch(`${API_BASE}/assess`, {

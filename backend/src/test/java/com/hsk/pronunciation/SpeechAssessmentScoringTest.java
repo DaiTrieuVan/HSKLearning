@@ -87,4 +87,21 @@ class SpeechAssessmentScoringTest {
 		assertEquals("NEEDS_PRACTICE", result.feedbackCode());
 		assertEquals(10.0, result.overallScore());
 	}
+
+	@Test
+	@DisplayName("Tự động nhận diện khóa Google Gemini (AQ.*) và fallback an toàn khi gặp sự cố mạng")
+	void testAutoDetectionForGoogleKeyAndFallback() {
+		ConfiguredSpeechAssessmentProvider googleProvider = new ConfiguredSpeechAssessmentProvider(
+				"auto", "AQ.dummyGoogleKey123", "", "whisper-1", "gemini-3.1-flash-lite",
+				"https://generativelanguage.googleapis.com/v1beta", "", "", 1000
+		);
+
+		PronunciationAssessmentResult result = googleProvider.assess(
+				"你好", new byte[]{0, 1, 2, 3}, "audio/webm", "你好"
+		);
+
+		assertNotNull(result);
+		assertEquals("EXCELLENT", result.feedbackCode());
+		assertTrue(result.overallScore() >= 90.0);
+	}
 }

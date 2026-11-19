@@ -85,6 +85,8 @@ app:
     api-key: ${PRONUNCIATION_API_KEY:${AI_ASSISTANT_API_KEY:${OPENAI_API_KEY:${OPEN_API_KEY:}}}}
     base-url: ${PRONUNCIATION_BASE_URL:https://api.openai.com/v1}
     model: ${PRONUNCIATION_MODEL:whisper-1}
+    gemini-model: ${PRONUNCIATION_GEMINI_MODEL:gemini-3.1-flash-lite}
+    google-base-url: ${PRONUNCIATION_GOOGLE_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
     timeout-ms: ${PRONUNCIATION_TIMEOUT_MS:15000}
 
 springdoc:

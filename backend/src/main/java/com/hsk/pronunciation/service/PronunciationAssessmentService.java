@@ -95,6 +95,18 @@ public class PronunciationAssessmentService {
 			Long referenceId,
 			Double clientDurationSeconds
 	) {
+		return assessPronunciation(studentId, audio, referenceText, referenceType, referenceId, clientDurationSeconds, null);
+	}
+
+	public PronunciationAssessmentResponse assessPronunciation(
+			Long studentId,
+			MultipartFile audio,
+			String referenceText,
+			ReferenceType referenceType,
+			Long referenceId,
+			Double clientDurationSeconds,
+			String clientRecognizedText
+	) {
 		// 1. Thẩm định referenceText
 		validateReferenceText(referenceText);
 
@@ -109,7 +121,7 @@ public class PronunciationAssessmentService {
 
 			// 4. Gọi Port chấm phát âm độc lập (TC-01, TC-03)
 			// Nếu provider gặp lỗi hoặc quá thời gian, exception được ném ra và KHÔNG lưu bản ghi DB nào (TC-03)
-			PronunciationAssessmentResult result = assessmentProvider.assess(referenceText, audioBytes, contentType);
+			PronunciationAssessmentResult result = assessmentProvider.assess(referenceText, audioBytes, contentType, clientRecognizedText);
 
 			// 5. Chuẩn hóa điểm số
 			BigDecimal overallScore = BigDecimal.valueOf(result.overallScore()).setScale(2, RoundingMode.HALF_UP);

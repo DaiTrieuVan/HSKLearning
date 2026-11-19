@@ -59,6 +59,7 @@ public class PronunciationController {
 	 * @param referenceType Loại tham chiếu (VOCABULARY hoặc SENTENCE).
 	 * @param referenceId ID từ vựng tham chiếu (nếu có).
 	 * @param durationSeconds Thời lượng bản ghi âm do client ghi nhận (giây).
+	 * @param recognizedText Văn bản nhận dạng được từ Google Web Speech API trên trình duyệt (nếu có).
 	 * @param principal Thông tin tài khoản người dùng đã đăng nhập.
 	 * @return Kết quả chấm điểm gồm điểm tổng thể, độ chính xác, độ trôi chảy và nhận xét.
 	 */
@@ -70,6 +71,7 @@ public class PronunciationController {
 			@RequestParam(value = "referenceType", required = false) ReferenceType referenceType,
 			@RequestParam(value = "referenceId", required = false) Long referenceId,
 			@RequestParam(value = "durationSeconds", required = false) Double durationSeconds,
+			@RequestParam(value = "recognizedText", required = false) String recognizedText,
 			Principal principal
 	) {
 		UserEntity student = requireUser(principal);
@@ -80,7 +82,8 @@ public class PronunciationController {
 				referenceText,
 				referenceType,
 				referenceId,
-				durationSeconds
+				durationSeconds,
+				recognizedText
 		);
 
 		return ResponseEntity.ok(response);

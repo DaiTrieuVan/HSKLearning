@@ -17,4 +17,11 @@ public interface PronunciationAssessmentProvider {
 	 * @return Kết quả đánh giá độc lập với nhà cung cấp.
 	 */
 	PronunciationAssessmentResult assess(String referenceText, byte[] audioBytes, String contentType);
+
+	/**
+	 * Đánh giá bản ghi âm có kèm văn bản nhận diện được từ client (nếu có).
+	 */
+	default PronunciationAssessmentResult assess(String referenceText, byte[] audioBytes, String contentType, String clientRecognizedText) {
+		return assess(referenceText, audioBytes, contentType);
+	}
 }

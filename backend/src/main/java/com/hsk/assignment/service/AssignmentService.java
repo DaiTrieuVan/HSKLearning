@@ -510,13 +510,16 @@ public class AssignmentService {
 							opt.getId(),
 							opt.getContent(),
 							opt.isCorrect(),
-							opt.getSortOrder()
+							opt.getSortOrder(),
+							opt.getImageUrl()
 					));
 				}
 			}
 
 			Long sectionId = eq.getSection() != null ? eq.getSection().getId() : null;
 			String sectionName = eq.getSection() != null ? eq.getSection().getName() : null;
+			String audioUrl = extractAudioUrl(q.getPayload());
+			String imageUrl = extractImageUrl(q.getPayload());
 
 			result.add(new AssignmentSnapshotQuestionDto(
 					q.getId(),
@@ -528,10 +531,36 @@ public class AssignmentService {
 					eq.getSortOrder(),
 					options,
 					sectionId,
-					sectionName
+					sectionName,
+					audioUrl,
+					imageUrl
 			));
 		}
 		return result;
+	}
+
+	private String extractAudioUrl(String payload) {
+		if (payload == null || payload.isBlank()) return null;
+		try {
+			com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(payload);
+			if (node.hasNonNull("audioUrl")) {
+				return node.get("audioUrl").asText();
+			}
+		} catch (Exception ignored) {
+		}
+		return null;
+	}
+
+	private String extractImageUrl(String payload) {
+		if (payload == null || payload.isBlank()) return null;
+		try {
+			com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(payload);
+			if (node.hasNonNull("imageUrl")) {
+				return node.get("imageUrl").asText();
+			}
+		} catch (Exception ignored) {
+		}
+		return null;
 	}
 
 	public List<AssignmentSnapshotQuestionDto> parseSnapshotQuestions(String json) {

@@ -14,5 +14,19 @@ public record StudentQuestionDto(
 		String payload,
 		BigDecimal points,
 		Integer sortOrder,
-		List<StudentQuestionOptionDto> options
-) {}
+		List<StudentQuestionOptionDto> options,
+		String audioUrl,
+		String imageUrl
+) {
+	public StudentQuestionDto(
+			Long questionId,
+			String type,
+			String content,
+			String payload,
+			BigDecimal points,
+			Integer sortOrder,
+			List<StudentQuestionOptionDto> options
+	) {
+		this(questionId, type, content, payload, points, sortOrder, options, null, null);
+	}
+}

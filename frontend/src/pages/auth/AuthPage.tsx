@@ -8,6 +8,7 @@ import { ResetPasswordView } from './ResetPasswordView'
 export const AuthPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'register' | 'login' | 'forgot' | 'reset'>('login')
   const [resetToken, setResetToken] = useState('')
+  const [registeredEmail, setRegisteredEmail] = useState<string>('')
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null)
 
   return (
@@ -80,12 +81,13 @@ export const AuthPage: React.FC = () => {
             {activeTab === 'register' ? (
               <RegisterForm
                 onSuccess={(user) => {
-                  console.log('Registered user successfully:', user)
+                  setRegisteredEmail(user.email)
                 }}
                 onSwitchToLogin={() => setActiveTab('login')}
               />
             ) : activeTab === 'login' ? (
               <LoginForm
+                initialEmail={registeredEmail}
                 onSwitchToRegister={() => setActiveTab('register')}
                 onForgotPassword={() => setActiveTab('forgot')}
                 onLoginSuccess={(user) => {

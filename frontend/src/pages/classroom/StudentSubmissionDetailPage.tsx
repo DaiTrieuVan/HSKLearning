@@ -15,7 +15,9 @@ import {
   Sparkles,
   Award,
   ArrowRight,
+  Images,
 } from 'lucide-react'
+import { AudioPlayer } from '../../components/learning/AudioPlayer'
 import { useAuth } from '../../context/AuthContext'
 import {
   getSubmissionResultById,
@@ -25,6 +27,26 @@ import {
   type AssignmentSubmissionsOverviewData,
 } from '../../api/assignment'
 import { ApiError } from '../../api/auth'
+
+interface QuestionMetadata {
+  audioUrl?: string | null
+  imageUrl?: string | null
+  imagePool?: Array<{ label: string; imageUrl: string }> | null
+}
+
+function parseQuestionMetadata(payload?: string | null): QuestionMetadata {
+  if (!payload) return {}
+  try {
+    const parsed = JSON.parse(payload)
+    return {
+      audioUrl: parsed.audioUrl || null,
+      imageUrl: parsed.imageUrl || null,
+      imagePool: Array.isArray(parsed.imagePool) ? parsed.imagePool : null,
+    }
+  } catch {
+    return {}
+  }
+}
 
 export const StudentSubmissionDetailPage: React.FC = () => {
   const { classId, assignmentId, submissionId } = useParams<{
@@ -931,6 +953,71 @@ export const StudentSubmissionDetailPage: React.FC = () => {
                   {q.content}
                 </div>
 
+                {/* Đa phương tiện câu hỏi: Audio, Ảnh, Kho ảnh */}
+                {(() => {
+                  const meta = parseQuestionMetadata(q.payload)
+                  const resolvedAudio = q.audioUrl || meta.audioUrl
+                  const resolvedImage = q.imageUrl || meta.imageUrl
+                  const resolvedPool = meta.imagePool
+
+                  return (
+                    <>
+                      {resolvedAudio && (
+                        <div style={{ marginBottom: '16px' }}>
+                          <AudioPlayer
+                            variant="light"
+                            src={resolvedAudio}
+                            title="Audio nghe câu hỏi"
+                          />
+                        </div>
+                      )}
+
+                      {resolvedImage && (
+                        <div style={{ marginBottom: '16px', textAlign: 'center' }}>
+                          <img
+                            src={resolvedImage}
+                            alt="Minh họa câu hỏi"
+                            style={{
+                              maxHeight: '220px',
+                              maxWidth: '100%',
+                              borderRadius: 'var(--radius-md)',
+                              border: '1.5px solid #e2e8f0',
+                              objectFit: 'contain',
+                            }}
+                          />
+                        </div>
+                      )}
+
+                      {resolvedPool && resolvedPool.length > 0 && (
+                        <div
+                          style={{
+                            marginBottom: '16px',
+                            padding: '12px',
+                            backgroundColor: '#f8fafc',
+                            borderRadius: 'var(--radius-md)',
+                            border: '1px solid #e2e8f0',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 800, color: 'var(--primary)', marginBottom: '8px' }}>
+                            <Images size={14} />
+                            <span>Kho ảnh dùng chung (A – {String.fromCharCode(64 + resolvedPool.length)}):</span>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: '8px' }}>
+                            {resolvedPool.map((pItem, pIdx) => (
+                              <div key={pIdx} style={{ position: 'relative', border: '1px solid #cbd5e1', borderRadius: 'var(--radius-sm)', overflow: 'hidden', backgroundColor: '#ffffff', padding: '4px', textAlign: 'center' }}>
+                                <span style={{ position: 'absolute', top: '2px', left: '2px', backgroundColor: 'var(--primary)', color: '#ffffff', fontSize: '0.7rem', fontWeight: 800, padding: '1px 5px', borderRadius: '3px' }}>
+                                  {pItem.label}
+                                </span>
+                                <img src={pItem.imageUrl} alt={pItem.label} style={{ width: '100%', height: '70px', objectFit: 'cover', borderRadius: '2px' }} />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )
+                })()}
+
                 {/* 1. Lựa chọn TRẮC NGHIỆM (MCQ) */}
                 {q.options && q.options.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
@@ -971,9 +1058,25 @@ export const StudentSubmissionDetailPage: React.FC = () => {
                             justifyContent: 'space-between',
                           }}
                         >
-                          <span style={{ fontWeight: isStudentSelected || isCorrectOption ? 800 : 500 }}>
-                            {opt.content}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            {opt.imageUrl && (
+                              <img
+                                src={opt.imageUrl}
+                                alt="Tranh"
+                                style={{
+                                  width: '36px',
+                                  height: '36px',
+                                  objectFit: 'cover',
+                                  borderRadius: '4px',
+                                  border: '1px solid #cbd5e1',
+                                  flexShrink: 0,
+                                }}
+                              />
+                            )}
+                            <span style={{ fontWeight: isStudentSelected || isCorrectOption ? 800 : 500 }}>
+                              {opt.content}
+                            </span>
+                          </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', fontWeight: 800 }}>
                             {isStudentSelected && <span>[Học sinh đã chọn]</span>}
                             {isCorrectOption && <span style={{ color: '#16a34a' }}>[Đáp án đúng]</span>}

@@ -13,6 +13,7 @@ import type {
   StudentAnswerItem,
 } from '../../api/assignment'
 import { ApiError } from '../../api/auth'
+import { AudioPlayer } from '../../components/learning/AudioPlayer'
 import {
   Clock,
   Save,
@@ -34,11 +35,54 @@ import {
   BookOpen,
   Sparkles,
   ArrowRight,
+  Headphones,
+  Images,
+  ChevronUp,
 } from 'lucide-react'
 
 interface MatchingPair {
   left: string
   right: string
+}
+
+interface ImagePoolItem {
+  label: string
+  imageUrl: string
+}
+
+interface QuestionMetadata {
+  audioUrl?: string | null
+  imageUrl?: string | null
+  imagePool?: ImagePoolItem[] | null
+  transcript?: string | null
+  pinyin?: string | null
+}
+
+function parseQuestionMetadata(payload?: string | null): QuestionMetadata {
+  if (!payload) return {}
+  try {
+    const parsed = JSON.parse(payload)
+    const pool: ImagePoolItem[] = []
+    if (parsed.imagePool && Array.isArray(parsed.imagePool)) {
+      for (const item of parsed.imagePool) {
+        if (item && item.imageUrl) {
+          pool.push({
+            label: item.label ? String(item.label).toUpperCase() : '',
+            imageUrl: item.imageUrl,
+          })
+        }
+      }
+    }
+    return {
+      audioUrl: parsed.audioUrl || null,
+      imageUrl: parsed.imageUrl || null,
+      imagePool: pool.length > 0 ? pool : null,
+      transcript: parsed.transcript || null,
+      pinyin: parsed.pinyin || null,
+    }
+  } catch {
+    return {}
+  }
 }
 
 function parseMatchingPayload(payload?: string | null): MatchingPair[] {
@@ -89,6 +133,13 @@ export const TakeAssignmentPage: React.FC = () => {
 
   // Lưu đáp án text (FILL, MATCH, ORDER): questionId -> textAnswer
   const [textAnswers, setTextAnswers] = useState<Record<number, string>>({})
+
+  // Xem phóng to hình ảnh inline (không popup/modal)
+  const [expandedImage, setExpandedImage] = useState<{ url: string; label?: string } | null>(null)
+
+  useEffect(() => {
+    setExpandedImage(null)
+  }, [currentIndex])
 
   // Trạng thái tạm thời khi thao tác nối cặp (MATCH)
   const [selectedMatchLeft, setSelectedMatchLeft] = useState<string | null>(null)
@@ -1081,6 +1132,70 @@ export const TakeAssignmentPage: React.FC = () => {
                   {q.content}
                 </div>
 
+                {/* Hiển thị đa phương tiện trong phần xem lại kết quả: Audio, Ảnh, Kho ảnh */}
+                {(() => {
+                  const meta = parseQuestionMetadata(q.payload)
+                  const resolvedAudio = q.audioUrl || meta.audioUrl
+                  const resolvedImage = q.imageUrl || meta.imageUrl
+                  const resolvedPool = meta.imagePool
+
+                  return (
+                    <>
+                      {resolvedAudio && (
+                        <div style={{ marginBottom: '16px' }}>
+                          <AudioPlayer
+                            variant="light"
+                            src={resolvedAudio}
+                            title="Nghe lại audio câu hỏi"
+                          />
+                        </div>
+                      )}
+
+                      {resolvedImage && (
+                        <div style={{ marginBottom: '16px', textAlign: 'center' }}>
+                          <img
+                            src={resolvedImage}
+                            alt="Minh họa câu hỏi"
+                            style={{
+                              maxHeight: '220px',
+                              maxWidth: '100%',
+                              borderRadius: 'var(--radius-md)',
+                              border: '1.5px solid #e2e8f0',
+                              objectFit: 'contain',
+                            }}
+                          />
+                        </div>
+                      )}
+
+                      {resolvedPool && resolvedPool.length > 0 && (
+                        <div
+                          style={{
+                            marginBottom: '16px',
+                            padding: '12px',
+                            backgroundColor: '#f8fafc',
+                            borderRadius: 'var(--radius-md)',
+                            border: '1px solid #e2e8f0',
+                          }}
+                        >
+                          <div style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--primary)', marginBottom: '8px' }}>
+                            Kho ảnh dùng chung (A – {String.fromCharCode(64 + resolvedPool.length)}):
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: '8px' }}>
+                            {resolvedPool.map((pItem, pIdx) => (
+                              <div key={pIdx} style={{ position: 'relative', border: '1px solid #cbd5e1', borderRadius: 'var(--radius-sm)', overflow: 'hidden', backgroundColor: '#ffffff', padding: '4px', textAlign: 'center' }}>
+                                <span style={{ position: 'absolute', top: '2px', left: '2px', backgroundColor: 'var(--primary)', color: '#ffffff', fontSize: '0.7rem', fontWeight: 800, padding: '1px 5px', borderRadius: '3px' }}>
+                                  {pItem.label}
+                                </span>
+                                <img src={pItem.imageUrl} alt={pItem.label} style={{ width: '100%', height: '70px', objectFit: 'cover', borderRadius: '2px' }} />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )
+                })()}
+
                 {/* 1. Hiển thị đáp án MCQ */}
                 {isMcq && q.options && q.options.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
@@ -1139,6 +1254,20 @@ export const TakeAssignmentPage: React.FC = () => {
                             >
                               {isSelected && <Check size={12} />}
                             </span>
+                            {opt.imageUrl && (
+                              <img
+                                src={opt.imageUrl}
+                                alt="Minh họa"
+                                style={{
+                                  width: '40px',
+                                  height: '40px',
+                                  objectFit: 'cover',
+                                  borderRadius: 'var(--radius-sm)',
+                                  border: '1px solid #cbd5e1',
+                                  flexShrink: 0,
+                                }}
+                              />
+                            )}
                             <span>{opt.content}</span>
                           </div>
 
@@ -1523,61 +1652,421 @@ export const TakeAssignmentPage: React.FC = () => {
               fontWeight: 800,
               color: 'var(--text-main)',
               lineHeight: 1.6,
-              marginBottom: '24px',
+              marginBottom: '20px',
             }}
           >
             {currentQuestion.content}
           </h3>
 
-          {/* 1. DẠNG TRẮC NGHIỆM (MCQ) */}
-          {isMcq && currentQuestion.options && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '32px' }}>
-              {currentQuestion.options.map((opt) => {
-                const isSelected = selectedOptions[currentQuestion.questionId] === opt.id
+          {/* Hiển thị đa phương tiện: Pinyin, Audio Player, Ảnh câu hỏi, Kho ảnh dùng chung (A–F) */}
+          {(() => {
+            const meta = parseQuestionMetadata(currentQuestion.payload)
+            const resolvedAudio = currentQuestion.audioUrl || meta.audioUrl
+            const resolvedImage = currentQuestion.imageUrl || meta.imageUrl
+            const resolvedPool = meta.imagePool
+            const resolvedPinyin = meta.pinyin
 
-                return (
-                  <button
-                    type="button"
-                    key={opt.id}
-                    onClick={() => handleSelectOption(currentQuestion.questionId, opt.id)}
+            return (
+              <>
+                {resolvedPinyin && (
+                  <div style={{ fontSize: '0.9rem', color: 'var(--primary)', fontStyle: 'italic', marginBottom: '16px', fontFamily: 'monospace' }}>
+                    Pinyin: {resolvedPinyin}
+                  </div>
+                )}
+
+                {resolvedAudio && (
+                  <div style={{ marginBottom: '22px' }}>
+                    <AudioPlayer
+                      variant="light"
+                      src={resolvedAudio}
+                      title={`Audio bài nghe (Câu ${currentIndex + 1})`}
+                    />
+                  </div>
+                )}
+
+                {resolvedImage && (
+                  <div style={{ marginBottom: '22px', textAlign: 'center' }}>
+                    <img
+                      src={resolvedImage}
+                      alt="Ảnh minh họa câu hỏi"
+                      style={{
+                        maxHeight: '260px',
+                        maxWidth: '100%',
+                        borderRadius: 'var(--radius-lg)',
+                        border: '1.5px solid #e2e8f0',
+                        objectFit: 'contain',
+                        backgroundColor: '#f8fafc',
+                      }}
+                    />
+                  </div>
+                )}
+
+                {resolvedPool && resolvedPool.length > 0 && (
+                  <div
                     style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '14px',
-                      padding: '16px 20px',
-                      borderRadius: 'var(--radius-md)',
-                      border: isSelected ? '2px solid var(--primary)' : '1.5px solid #e2e8f0',
-                      backgroundColor: isSelected ? 'var(--primary-light)' : '#ffffff',
-                      color: isSelected ? 'var(--primary-hover)' : 'var(--text-main)',
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                      fontSize: '0.96rem',
-                      fontWeight: isSelected ? 800 : 500,
+                      marginBottom: '24px',
+                      padding: '16px',
+                      backgroundColor: '#f8fafc',
+                      borderRadius: 'var(--radius-lg)',
+                      border: '1.5px solid #e2e8f0',
                     }}
                   >
-                    <span
+                    <div
                       style={{
-                        display: 'inline-flex',
+                        display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        width: '24px',
-                        height: '24px',
-                        borderRadius: 'var(--radius-full)',
-                        border: `2px solid ${isSelected ? 'var(--primary)' : '#cbd5e1'}`,
-                        backgroundColor: isSelected ? 'var(--primary)' : '#ffffff',
-                        color: '#ffffff',
-                        flexShrink: 0,
+                        justifyContent: 'space-between',
+                        marginBottom: '12px',
+                        flexWrap: 'wrap',
+                        gap: '8px',
                       }}
                     >
-                      {isSelected && <Check size={14} />}
-                    </span>
-                    <span>{opt.content}</span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          fontSize: '0.85rem',
+                          fontWeight: 800,
+                          color: 'var(--primary)',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.5px',
+                        }}
+                      >
+                        <Images size={16} />
+                        <span>Kho hình ảnh dùng chung (A – {String.fromCharCode(64 + resolvedPool.length)}):</span>
+                      </div>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        Nhấp ảnh để xem phóng to
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+                        gap: '10px',
+                      }}
+                    >
+                      {resolvedPool.map((item, pIdx) => {
+                        const isExpanded = expandedImage?.url === item.imageUrl
+                        return (
+                          <div
+                            key={item.label || pIdx}
+                            onClick={() => {
+                              if (item.imageUrl) {
+                                setExpandedImage(isExpanded ? null : { url: item.imageUrl, label: `Ảnh ${item.label}` })
+                              }
+                            }}
+                            style={{
+                              position: 'relative',
+                              borderRadius: 'var(--radius-md)',
+                              border: isExpanded ? '2px solid var(--primary)' : '1.5px solid #cbd5e1',
+                              backgroundColor: '#ffffff',
+                              padding: '6px',
+                              textAlign: 'center',
+                              cursor: item.imageUrl ? 'pointer' : 'default',
+                              transition: 'all 0.15s ease',
+                              boxShadow: isExpanded ? '0 0 0 2px var(--primary-light)' : 'none',
+                            }}
+                            title={item.imageUrl ? `Ảnh ${item.label} - Nhấp để xem phóng to` : undefined}
+                          >
+                            <span
+                              style={{
+                                position: 'absolute',
+                                top: '4px',
+                                left: '4px',
+                                backgroundColor: isExpanded ? 'var(--primary-hover)' : 'var(--primary)',
+                                color: '#ffffff',
+                                fontWeight: 900,
+                                fontSize: '0.75rem',
+                                padding: '2px 7px',
+                                borderRadius: 'var(--radius-sm)',
+                                zIndex: 2,
+                              }}
+                            >
+                              {item.label}
+                            </span>
+                            {item.imageUrl ? (
+                              <img
+                                src={item.imageUrl}
+                                alt={`Ảnh ${item.label}`}
+                                style={{
+                                  width: '100%',
+                                  height: '95px',
+                                  objectFit: 'cover',
+                                  borderRadius: 'var(--radius-sm)',
+                                  marginTop: '4px',
+                                }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  width: '100%',
+                                  height: '95px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  color: 'var(--text-muted)',
+                                  fontSize: '0.8rem',
+                                }}
+                              >
+                                Chưa có ảnh
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+
+                    {/* Inline Expand Preview - NO MODAL */}
+                    {expandedImage && (
+                      <div
+                        style={{
+                          marginTop: '16px',
+                          padding: '14px',
+                          backgroundColor: '#ffffff',
+                          borderRadius: 'var(--radius-md)',
+                          border: '1.5px solid var(--primary)',
+                          textAlign: 'center',
+                          position: 'relative',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                          <span style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--primary)' }}>
+                            Xem phóng to: {expandedImage.label}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedImage(null)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '4px 10px',
+                              borderRadius: 'var(--radius-full)',
+                              backgroundColor: '#f1f5f9',
+                              border: '1px solid #cbd5e1',
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              color: 'var(--text-muted)',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <ChevronUp size={14} />
+                            <span>Thu gọn</span>
+                          </button>
+                        </div>
+                        <img
+                          src={expandedImage.url}
+                          alt={expandedImage.label}
+                          style={{
+                            maxHeight: '360px',
+                            maxWidth: '100%',
+                            objectFit: 'contain',
+                            borderRadius: 'var(--radius-sm)',
+                            margin: '0 auto',
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )
+          })()}
+
+          {/* 1. DẠNG TRẮC NGHIỆM (MCQ) */}
+          {isMcq && currentQuestion.options && (() => {
+            const hasImageOptions = currentQuestion.options.some((o) => Boolean(o.imageUrl))
+
+            if (hasImageOptions) {
+              return (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                    gap: '14px',
+                    marginBottom: '32px',
+                  }}
+                >
+                  {currentQuestion.options.map((opt, optIdx) => {
+                    const isSelected = selectedOptions[currentQuestion.questionId] === opt.id
+                    const letter = opt.content && opt.content.trim().length <= 2 ? opt.content.trim() : String.fromCharCode(65 + optIdx)
+
+                    return (
+                      <button
+                        type="button"
+                        key={opt.id}
+                        onClick={() => handleSelectOption(currentQuestion.questionId, opt.id)}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          padding: '12px',
+                          borderRadius: 'var(--radius-lg)',
+                          border: isSelected ? '2.5px solid var(--primary)' : '1.5px solid #cbd5e1',
+                          backgroundColor: isSelected ? 'var(--primary-light)' : '#ffffff',
+                          color: isSelected ? 'var(--primary-hover)' : 'var(--text-main)',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease',
+                          textAlign: 'center',
+                          position: 'relative',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            width: '100%',
+                            marginBottom: '8px',
+                          }}
+                        >
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: '26px',
+                              height: '26px',
+                              borderRadius: 'var(--radius-full)',
+                              backgroundColor: isSelected ? 'var(--primary)' : '#f1f5f9',
+                              color: isSelected ? '#ffffff' : 'var(--text-main)',
+                              fontWeight: 900,
+                              fontSize: '0.85rem',
+                            }}
+                          >
+                            {letter}
+                          </span>
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: '22px',
+                              height: '22px',
+                              borderRadius: 'var(--radius-full)',
+                              border: `2px solid ${isSelected ? 'var(--primary)' : '#cbd5e1'}`,
+                              backgroundColor: isSelected ? 'var(--primary)' : '#ffffff',
+                              color: '#ffffff',
+                            }}
+                          >
+                            {isSelected && <Check size={12} />}
+                          </span>
+                        </div>
+
+                        {opt.imageUrl ? (
+                          <img
+                            src={opt.imageUrl}
+                            alt={opt.content}
+                            style={{
+                              width: '100%',
+                              height: '130px',
+                              objectFit: 'cover',
+                              borderRadius: 'var(--radius-md)',
+                              border: '1px solid #e2e8f0',
+                              marginBottom: opt.content && opt.content.trim().length > 2 ? '8px' : '0',
+                            }}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: '100%',
+                              height: '130px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: 'var(--text-muted)',
+                              fontSize: '0.82rem',
+                            }}
+                          >
+                            (Không có ảnh)
+                          </div>
+                        )}
+
+                        {opt.content && opt.content.trim().length > 2 && (
+                          <span
+                            style={{
+                              fontSize: '0.92rem',
+                              fontWeight: isSelected ? 800 : 600,
+                              color: 'var(--text-main)',
+                              marginTop: '6px',
+                            }}
+                          >
+                            {opt.content}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            }
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '32px' }}>
+                {currentQuestion.options.map((opt) => {
+                  const isSelected = selectedOptions[currentQuestion.questionId] === opt.id
+
+                  return (
+                    <button
+                      type="button"
+                      key={opt.id}
+                      onClick={() => handleSelectOption(currentQuestion.questionId, opt.id)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '14px',
+                        padding: '16px 20px',
+                        borderRadius: 'var(--radius-md)',
+                        border: isSelected ? '2px solid var(--primary)' : '1.5px solid #e2e8f0',
+                        backgroundColor: isSelected ? 'var(--primary-light)' : '#ffffff',
+                        color: isSelected ? 'var(--primary-hover)' : 'var(--text-main)',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        transition: 'all 0.15s ease',
+                        fontSize: '0.96rem',
+                        fontWeight: isSelected ? 800 : 500,
+                      }}
+                    >
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: '24px',
+                          height: '24px',
+                          borderRadius: 'var(--radius-full)',
+                          border: `2px solid ${isSelected ? 'var(--primary)' : '#cbd5e1'}`,
+                          backgroundColor: isSelected ? 'var(--primary)' : '#ffffff',
+                          color: '#ffffff',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {isSelected && <Check size={14} />}
+                      </span>
+                      {opt.imageUrl && (
+                        <img
+                          src={opt.imageUrl}
+                          alt="Minh họa"
+                          style={{
+                            width: '44px',
+                            height: '44px',
+                            objectFit: 'cover',
+                            borderRadius: 'var(--radius-sm)',
+                            border: '1px solid #cbd5e1',
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <span>{opt.content}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          })()}
 
           {/* 2. DẠNG ĐIỀN TỪ (FILL) */}
           {isFill && (
@@ -1615,6 +2104,65 @@ export const TakeAssignmentPage: React.FC = () => {
           {/* 3. DẠNG NỐI CẶP (MATCH) */}
           {isMatch && (() => {
             const pairs = parseMatchingPayload(currentQuestion.payload)
+            if (pairs.length === 0) {
+              return (
+                <div
+                  style={{
+                    padding: '24px',
+                    backgroundColor: '#f8fafc',
+                    borderRadius: 'var(--radius-lg)',
+                    border: '1.5px dashed #cbd5e1',
+                    textAlign: 'center',
+                    marginBottom: '32px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '46px',
+                      height: '46px',
+                      borderRadius: '50%',
+                      backgroundColor: 'var(--primary-light)',
+                      color: 'var(--primary)',
+                      marginBottom: '12px',
+                    }}
+                  >
+                    <Headphones size={24} />
+                  </div>
+                  <div style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-main)', marginBottom: '6px' }}>
+                    Phần nghe &amp; thông tin tranh ảnh tham chiếu
+                  </div>
+                  <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)', maxWidth: '520px', margin: '0 auto 16px auto', lineHeight: 1.6 }}>
+                    Đây là nội dung hướng dẫn, đoạn nghe và kho ảnh dùng chung. Hãy lắng nghe audio và quan sát kho hình ảnh A–F phía trên, sau đó bấm <strong>&quot;Câu tiếp theo&quot;</strong> để trả lời các câu hỏi con tương ứng.
+                  </div>
+                  {currentIndex < totalQuestions - 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setCurrentIndex((prev) => Math.min(totalQuestions - 1, prev + 1))}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '10px 20px',
+                        borderRadius: 'var(--radius-full)',
+                        backgroundColor: 'var(--primary)',
+                        color: '#ffffff',
+                        fontWeight: 800,
+                        fontSize: '0.9rem',
+                        border: 'none',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span>Sang câu hỏi kế tiếp</span>
+                      <ChevronRight size={16} />
+                    </button>
+                  )}
+                </div>
+              )
+            }
+
             let studentPairs: MatchingPair[] = []
             try {
               if (textAnswers[currentQuestion.questionId]) {

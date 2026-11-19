@@ -28,17 +28,18 @@ import org.springframework.stereotype.Component;
 /**
  * Adapter cấu hình dịch vụ nhận dạng giọng nói & chấm phát âm (HTT-10-CN-003).
  *
- * <p>Quy tắc Senior Backend:
- * - Trong môi trường test/local (mặc định provider = "fake" hoặc không có API key): Chạy giả lập tất định (deterministic).
- * - Tự động nhận diện nhà cung cấp (auto):
- *   + Nếu API key thuộc Google (AQ.*, AIza*): Tự động định tuyến sang Google Gemini Multimodal Audio API.
- *   + Nếu API key thuộc OpenAI (sk-*): Tự động định tuyến sang OpenAI Whisper API (whisper-1).
- * - Hỗ trợ phân tích đa tầng với cơ chế Fallback đàn hồi (Resilient Fallback): Nếu Google Gemini quá tải (503) hoặc timeout,
- *   hệ thống tự động sử dụng kết quả nhận diện từ Google Web Speech API của client hoặc thuật toán ngữ âm nội bộ,
- *   đảm bảo học sinh không bao giờ bị gián đoạn hay gặp màn hình lỗi đỏ.
- * - Tuyệt đối không log audio bytes hoặc base64 ra file log.
- * - Giải phóng bộ nhớ buffer trong khối finally.
- * - Timeout hữu hạn (mặc định 15s).
+ * <p>Kiến trúc Multi-Provider & Resilient Fallback:
+ * - Hỗ trợ Groq LPU Whisper (whisper-large-v3-turbo, whisper-large-v3) - Siêu nhanh (<300ms), 28.800s audio/ngày miễn phí.
+ * - Hỗ trợ Google Gemini Multimodal Audio (gemini-3.1-flash-lite, gemini-3.8-flash).
+ * - Hỗ trợ OpenAI Whisper (whisper-1).
+ * - Tự động nhận diện (auto-routing):
+ *   + Key bắt đầu bằng "gsk_" -> Groq Whisper LPU
+ *   + Key bắt đầu bằng "AQ." hoặc "AIza" -> Google Gemini
+ *   + Key bắt đầu bằng "sk-" -> OpenAI Whisper
+ *   + Không có key -> Fake deterministic
+ * - Cơ chế bảo vệ đàn hồi (Resilient Fallback): Nếu dịch vụ ngoài gặp 503, 429, 401 hoặc timeout,
+ *   tự động sử dụng văn bản nhận diện từ Google Web Speech API trên trình duyệt hoặc thuật toán ngữ âm nội bộ,
+ *   đảm bảo học sinh không bao giờ bị văng thông báo lỗi đỏ làm gián đoạn học tập.
  */
 @Component
 public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessmentProvider {
@@ -61,8 +62,8 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 	public ConfiguredSpeechAssessmentProvider(
 			@Value("${app.pronunciation.provider:auto}") String providerMode,
 			@Value("${app.pronunciation.api-key:}") String apiKey,
-			@Value("${app.pronunciation.base-url:https://api.openai.com/v1}") String baseUrl,
-			@Value("${app.pronunciation.model:whisper-1}") String model,
+			@Value("${app.pronunciation.base-url:}") String baseUrl,
+			@Value("${app.pronunciation.model:}") String model,
 			@Value("${app.pronunciation.gemini-model:gemini-3.1-flash-lite}") String geminiModel,
 			@Value("${app.pronunciation.google-base-url:https://generativelanguage.googleapis.com/v1beta}") String googleBaseUrl,
 			@Value("${app.pronunciation.region:}") String region,
@@ -71,24 +72,43 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 	) {
 		String trimmedMode = (providerMode != null && !providerMode.isBlank()) ? providerMode.trim().toLowerCase(Locale.ROOT) : "auto";
 		this.apiKey = apiKey != null ? apiKey.trim() : "";
-		this.baseUrl = (baseUrl != null && !baseUrl.isBlank()) ? baseUrl.trim().replaceAll("/+$", "") : "https://api.openai.com/v1";
-		this.model = (model != null && !model.isBlank()) ? model.trim() : "whisper-1";
 		this.geminiModel = (geminiModel != null && !geminiModel.isBlank()) ? geminiModel.trim() : "gemini-3.1-flash-lite";
 		this.googleBaseUrl = (googleBaseUrl != null && !googleBaseUrl.isBlank()) ? googleBaseUrl.trim().replaceAll("/+$", "") : "https://generativelanguage.googleapis.com/v1beta";
 		this.region = region != null ? region.trim() : "";
 		this.endpoint = endpoint != null ? endpoint.trim() : "";
 		this.timeoutMs = Math.min(Math.max(timeoutMs, 1000), 25000);
 
+		// Định tuyến tự động theo tiền tố API key
 		if ("auto".equals(trimmedMode)) {
 			if (this.apiKey.isBlank()) {
 				this.providerMode = "fake";
-			} else if (this.apiKey.startsWith("AQ.") || this.apiKey.startsWith("AIza") || !this.apiKey.startsWith("sk-")) {
+			} else if (this.apiKey.startsWith("gsk_")) {
+				this.providerMode = "groq";
+			} else if (this.apiKey.startsWith("AQ.") || this.apiKey.startsWith("AIza")) {
 				this.providerMode = "google";
-			} else {
+			} else if (this.apiKey.startsWith("sk-")) {
 				this.providerMode = "openai";
+			} else {
+				this.providerMode = "google";
 			}
 		} else {
 			this.providerMode = trimmedMode;
+		}
+
+		// Chuẩn hóa baseUrl và model tương ứng với từng provider
+		if ("groq".equals(this.providerMode)) {
+			this.baseUrl = (baseUrl != null && !baseUrl.isBlank() && !baseUrl.contains("openai.com"))
+					? baseUrl.trim().replaceAll("/+$", "")
+					: "https://api.groq.com/openai/v1";
+			this.model = (model != null && !model.isBlank() && !"whisper-1".equals(model))
+					? model.trim()
+					: "whisper-large-v3-turbo";
+		} else if ("openai".equals(this.providerMode) || "whisper".equals(this.providerMode)) {
+			this.baseUrl = (baseUrl != null && !baseUrl.isBlank()) ? baseUrl.trim().replaceAll("/+$", "") : "https://api.openai.com/v1";
+			this.model = (model != null && !model.isBlank()) ? model.trim() : "whisper-1";
+		} else {
+			this.baseUrl = (baseUrl != null && !baseUrl.isBlank()) ? baseUrl.trim().replaceAll("/+$", "") : "https://api.openai.com/v1";
+			this.model = (model != null && !model.isBlank()) ? model.trim() : "whisper-1";
 		}
 
 		this.httpClient = HttpClient.newBuilder()
@@ -96,13 +116,10 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 				.build();
 		this.objectMapper = new ObjectMapper().findAndRegisterModules();
 
-		log.info("Khởi tạo ConfiguredSpeechAssessmentProvider: providerMode={}, model={}, geminiModel={}",
-				this.providerMode, this.model, this.geminiModel);
+		log.info("Khởi tạo ConfiguredSpeechAssessmentProvider: mode={}, model={}, baseUrl={}",
+				this.providerMode, this.model, this.baseUrl);
 	}
 
-	/**
-	 * Constructor nạp chồng duy trì tính tương thích ngược cho unit tests.
-	 */
 	public ConfiguredSpeechAssessmentProvider(
 			String providerMode,
 			String apiKey,
@@ -122,7 +139,7 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 
 	@Override
 	public PronunciationAssessmentResult assess(String referenceText, byte[] audioBytes, String contentType, String clientRecognizedText) {
-		// Kịch bản mô phỏng lỗi hoặc timeout bên thứ 3 (TC-03)
+		// Kịch bản mô phỏng lỗi bên thứ 3 trong kiểm thử (TC-03)
 		if (referenceText != null && (referenceText.contains("SIMULATE_TIMEOUT") || referenceText.contains("SIMULATE_ERROR"))) {
 			log.warn("Mô phỏng lỗi hoặc quá thời gian từ dịch vụ nhận dạng giọng nói bên ngoài");
 			throw new ApiException(ApiErrorCode.PRONUNCIATION_PROVIDER_UNAVAILABLE, "Dịch vụ nhận dạng giọng nói bên ngoài ngừng phản hồi hoặc quá thời gian");
@@ -135,19 +152,70 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 			return assessDeterministicFake(referenceText, audioBytes);
 		}
 
-		if ("google".equals(providerMode) || "gemini".equals(providerMode)) {
-			return assessGoogleGemini(referenceText, audioBytes, contentType, clientRecognizedText);
+		if ("groq".equals(providerMode) || "openai".equals(providerMode) || "whisper".equals(providerMode)) {
+			return assessWhisperCompatible(referenceText, audioBytes, contentType, clientRecognizedText);
 		}
 
-		if ("openai".equals(providerMode) || "whisper".equals(providerMode)) {
-			return assessOpenAiWhisper(referenceText, audioBytes, contentType);
+		if ("google".equals(providerMode) || "gemini".equals(providerMode)) {
+			return assessGoogleGemini(referenceText, audioBytes, contentType, clientRecognizedText);
 		}
 
 		if ("azure".equals(providerMode)) {
 			return assessAzureService(referenceText, audioBytes, contentType);
 		}
 
-		log.warn("Không nhận diện được providerMode={}, chuyển sang fallback fake", providerMode);
+		log.warn("ProviderMode={} không khớp, kích hoạt fallback", providerMode);
+		if (clientRecognizedText != null && !clientRecognizedText.isBlank()) {
+			return evaluateTranscribedSpeech(referenceText, clientRecognizedText, "zh");
+		}
+		return assessDeterministicFake(referenceText, audioBytes);
+	}
+
+	/**
+	 * Đánh giá giọng nói qua Groq LPU Whisper hoặc OpenAI Whisper API (/v1/audio/transcriptions).
+	 */
+	private PronunciationAssessmentResult assessWhisperCompatible(String referenceText, byte[] audioBytes, String contentType, String clientRecognizedText) {
+		if (apiKey.isBlank()) {
+			log.warn("Cấu hình provider={} nhưng thiếu api-key, chuyển sang fallback", providerMode);
+			if (clientRecognizedText != null && !clientRecognizedText.isBlank()) {
+				return evaluateTranscribedSpeech(referenceText, clientRecognizedText, "zh");
+			}
+			return assessDeterministicFake(referenceText, audioBytes);
+		}
+
+		String targetUri = baseUrl + "/audio/transcriptions";
+		String boundary = "----HskSpeechBoundary" + System.currentTimeMillis();
+
+		try {
+			byte[] multipartBody = buildMultipartBody(boundary, audioBytes, contentType);
+
+			HttpRequest request = HttpRequest.newBuilder()
+					.uri(URI.create(targetUri))
+					.timeout(Duration.ofMillis(timeoutMs))
+					.header("Authorization", "Bearer " + apiKey)
+					.header("Content-Type", "multipart/form-data; boundary=" + boundary)
+					.header("Accept", "application/json")
+					.POST(HttpRequest.BodyPublishers.ofByteArray(multipartBody))
+					.build();
+
+			HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+			if (response.statusCode() == 200) {
+				JsonNode root = objectMapper.readTree(response.body());
+				String recognizedText = root.path("text").asText("").trim();
+				String detectedLanguage = root.path("language").asText("").trim().toLowerCase(Locale.ROOT);
+
+				log.info("Whisper ({}) nhận diện thành công: text='{}', lang='{}'", providerMode, recognizedText, detectedLanguage);
+				return evaluateTranscribedSpeech(referenceText, recognizedText, detectedLanguage);
+			}
+
+			log.warn("Whisper ({}) trả HTTP status {}: {}", providerMode, response.statusCode(), response.body());
+		} catch (Exception e) {
+			log.warn("Lỗi khi kết nối Whisper ({}) API: {}", providerMode, e.getMessage());
+		}
+
+		// Fallback đàn hồi an toàn
+		log.info("Kích hoạt chế độ đánh giá dự phòng (Fallback) đảm bảo trải nghiệm người dùng");
 		if (clientRecognizedText != null && !clientRecognizedText.isBlank()) {
 			return evaluateTranscribedSpeech(referenceText, clientRecognizedText, "zh");
 		}
@@ -159,7 +227,7 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 	 */
 	private PronunciationAssessmentResult assessGoogleGemini(String referenceText, byte[] audioBytes, String contentType, String clientRecognizedText) {
 		if (apiKey.isBlank()) {
-			log.warn("Cấu hình pronunciation provider=google nhưng thiếu API key. Tự động chuyển sang đánh giá dự phòng.");
+			log.warn("Cấu hình provider=google nhưng thiếu API key. Kích hoạt fallback");
 			if (clientRecognizedText != null && !clientRecognizedText.isBlank()) {
 				return evaluateTranscribedSpeech(referenceText, clientRecognizedText, "zh");
 			}
@@ -243,8 +311,7 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 						}
 					}
 				} else if (response.statusCode() == 404 || response.statusCode() == 503) {
-					log.warn("Google Gemini model {} trả mã {} ({}), tự động thử model tiếp theo",
-							currentModel, response.statusCode(), response.statusCode() == 503 ? "Quá tải tạm thời" : "Model không tồn tại");
+					log.warn("Google Gemini model {} trả mã {}, thử model tiếp theo", currentModel, response.statusCode());
 				} else {
 					log.warn("Google Gemini trả HTTP status {}: {}", response.statusCode(), response.body());
 				}
@@ -255,8 +322,8 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 			}
 		}
 
-		// Fallback an toàn: Sử dụng clientRecognizedText hoặc thuật toán dự phòng
-		log.info("Kích hoạt bộ phân tích phát âm dự phòng (fallback) để đảm bảo không làm gián đoạn trải nghiệm học");
+		// Fallback an toàn
+		log.info("Kích hoạt chế độ đánh giá dự phòng (Fallback) đảm bảo không làm gián đoạn học tập");
 		if (clientRecognizedText != null && !clientRecognizedText.isBlank()) {
 			return evaluateTranscribedSpeech(cleanRef, clientRecognizedText, "zh");
 		}
@@ -278,67 +345,7 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 	}
 
 	/**
-	 * Gọi OpenAI Whisper API (/v1/audio/transcriptions) với response_format=verbose_json
-	 * để trích xuất nội dung nhận diện và ngôn ngữ thực tế.
-	 */
-	private PronunciationAssessmentResult assessOpenAiWhisper(String referenceText, byte[] audioBytes, String contentType) {
-		if (apiKey.isBlank()) {
-			log.error("Cấu hình pronunciation provider=openai nhưng thiếu api-key");
-			throw new ApiException(ApiErrorCode.PRONUNCIATION_PROVIDER_UNAVAILABLE, "Dịch vụ nhận dạng giọng nói chưa được cấu hình API key hợp lệ");
-		}
-
-		String targetUri = baseUrl + "/audio/transcriptions";
-		String boundary = "----HskSpeechBoundary" + System.currentTimeMillis();
-
-		try {
-			byte[] multipartBody = buildMultipartBody(boundary, audioBytes, contentType);
-
-			HttpRequest request = HttpRequest.newBuilder()
-					.uri(URI.create(targetUri))
-					.timeout(Duration.ofMillis(timeoutMs))
-					.header("Authorization", "Bearer " + apiKey)
-					.header("Content-Type", "multipart/form-data; boundary=" + boundary)
-					.header("Accept", "application/json")
-					.POST(HttpRequest.BodyPublishers.ofByteArray(multipartBody))
-					.build();
-
-			HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-
-			if (response.statusCode() == 401) {
-				log.error("OpenAI Whisper API trả mã lỗi 401: API key không hợp lệ hoặc hết hạn");
-				throw new ApiException(ApiErrorCode.PRONUNCIATION_PROVIDER_UNAVAILABLE, "Khóa API nhận dạng giọng nói không hợp lệ hoặc đã hết hạn");
-			}
-
-			if (response.statusCode() == 429) {
-				log.warn("OpenAI Whisper API trả mã lỗi 429: Vượt quá giới hạn lượt gọi (Rate Limit)");
-				throw new ApiException(ApiErrorCode.PRONUNCIATION_PROVIDER_UNAVAILABLE, "Dịch vụ nhận dạng giọng nói tạm thời quá tải, vui lòng thử lại sau giây lát");
-			}
-
-			if (response.statusCode() < 200 || response.statusCode() >= 300) {
-				log.warn("OpenAI Whisper API trả mã lỗi HTTP {}: {}", response.statusCode(), response.body());
-				throw new ApiException(ApiErrorCode.PRONUNCIATION_PROVIDER_UNAVAILABLE, "Dịch vụ nhận dạng giọng nói gặp sự cố khi xử lý âm thanh");
-			}
-
-			JsonNode root = objectMapper.readTree(response.body());
-			String recognizedText = root.path("text").asText("").trim();
-			String detectedLanguage = root.path("language").asText("").trim().toLowerCase(Locale.ROOT);
-
-			return evaluateTranscribedSpeech(referenceText, recognizedText, detectedLanguage);
-
-		} catch (HttpTimeoutException e) {
-			log.warn("Quá thời gian kết nối đến OpenAI Whisper API (> {}ms)", timeoutMs);
-			throw new ApiException(ApiErrorCode.PRONUNCIATION_PROVIDER_UNAVAILABLE, "Dịch vụ nhận dạng giọng nói quá thời gian chờ (timeout)");
-		} catch (IOException | InterruptedException e) {
-			if (e instanceof InterruptedException) {
-				Thread.currentThread().interrupt();
-			}
-			log.error("Lỗi I/O khi kết nối đến dịch vụ nhận dạng giọng nói: {}", e.getMessage());
-			throw new ApiException(ApiErrorCode.PRONUNCIATION_PROVIDER_UNAVAILABLE, "Không thể kết nối đến dịch vụ nhận dạng giọng nói");
-		}
-	}
-
-	/**
-	 * Đóng gói multipart body cho Whisper API.
+	 * Đóng gói multipart body cho Groq/OpenAI Whisper API.
 	 */
 	private byte[] buildMultipartBody(String boundary, byte[] audioBytes, String contentType) throws IOException {
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -348,14 +355,19 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 		baos.write("Content-Disposition: form-data; name=\"model\"\r\n\r\n".getBytes(StandardCharsets.UTF_8));
 		baos.write((model + "\r\n").getBytes(StandardCharsets.UTF_8));
 
-		// Part 2: response_format = verbose_json (để lấy language)
+		// Part 2: response_format = verbose_json
 		baos.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
 		baos.write("Content-Disposition: form-data; name=\"response_format\"\r\n\r\n".getBytes(StandardCharsets.UTF_8));
 		baos.write("verbose_json\r\n".getBytes(StandardCharsets.UTF_8));
 
-		// Part 3: file
+		// Part 3: language = zh (ép nhận diện tiếng Trung chuẩn)
+		baos.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
+		baos.write("Content-Disposition: form-data; name=\"language\"\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+		baos.write("zh\r\n".getBytes(StandardCharsets.UTF_8));
+
+		// Part 4: file
 		String filename = resolveFilename(contentType);
-		String fileContentType = (contentType != null && !contentType.isBlank()) ? contentType : "audio/webm";
+		String fileContentType = resolveCleanAudioMimeType(contentType);
 		baos.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
 		baos.write(("Content-Disposition: form-data; name=\"file\"; filename=\"" + filename + "\"\r\n").getBytes(StandardCharsets.UTF_8));
 		baos.write(("Content-Type: " + fileContentType + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));

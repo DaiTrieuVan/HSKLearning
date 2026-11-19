@@ -104,4 +104,21 @@ class SpeechAssessmentScoringTest {
 		assertEquals("EXCELLENT", result.feedbackCode());
 		assertTrue(result.overallScore() >= 90.0);
 	}
+
+	@Test
+	@DisplayName("Tự động nhận diện khóa Groq Whisper (gsk_*) và fallback an toàn khi gặp sự cố mạng")
+	void testAutoDetectionForGroqKeyAndFallback() {
+		ConfiguredSpeechAssessmentProvider groqProvider = new ConfiguredSpeechAssessmentProvider(
+				"auto", "gsk_dummyGroqKey123", "", "", "gemini-3.1-flash-lite",
+				"https://generativelanguage.googleapis.com/v1beta", "", "", 1000
+		);
+
+		PronunciationAssessmentResult result = groqProvider.assess(
+				"你好", new byte[]{0, 1, 2, 3}, "audio/webm", "你好"
+		);
+
+		assertNotNull(result);
+		assertEquals("EXCELLENT", result.feedbackCode());
+		assertTrue(result.overallScore() >= 90.0);
+	}
 }

@@ -302,7 +302,24 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 							String code = evalJson.path("feedbackCode").asText("GOOD").trim();
 							String feedback = evalJson.path("feedback").asText("Phát âm tương đối tốt.").trim();
 
-							double overall = Math.round((accuracy * 0.45 + fluency * 0.25 + completeness * 0.3) * 10.0) / 10.0;
+							boolean refHasHanzi = cleanRef.codePoints().anyMatch(cp ->
+									Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN
+							);
+							boolean recHasHanzi = recognizedText.codePoints().anyMatch(cp ->
+									Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN
+							);
+
+							// Nếu là ngôn ngữ khác hoặc không chứa chữ Hán nào khi từ mẫu là chữ Hán -> WRONG_LANGUAGE và 0 điểm
+							if ("WRONG_LANGUAGE".equalsIgnoreCase(code) || (refHasHanzi && !recHasHanzi)) {
+								code = "WRONG_LANGUAGE";
+								accuracy = 0.0;
+								fluency = 0.0;
+								completeness = 0.0;
+							}
+
+							double overall = ("WRONG_LANGUAGE".equalsIgnoreCase(code))
+									? 0.0
+									: Math.round((accuracy * 0.45 + fluency * 0.25 + completeness * 0.3) * 10.0) / 10.0;
 							overall = Math.min(100.0, Math.max(0.0, overall));
 
 							log.info("Google Gemini chấm phát âm thành công (model {}): overall={}, code={}, recognized='{}'",
@@ -408,7 +425,15 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 			);
 		}
 
-		// 1. Kiểm tra ngôn ngữ: Nếu nhận diện là tiếng Anh, tiếng Việt,... hoặc không chứa chữ Hán
+		// 1. Kiểm tra ngôn ngữ nghiêm ngặt (Strict Language Detection):
+		// - Phát hiện nếu từ mẫu là chữ Hán mà bản ghi âm hoàn toàn không có chữ Hán nào (nói tiếng Anh, tiếng Việt, chữ Latin)
+		// - Hoặc detectedLanguage chỉ rõ ngôn ngữ không phải tiếng Trung
+		boolean refHasHanzi = trimmedRef.codePoints().anyMatch(cp ->
+				Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN
+		);
+		boolean hasHanziInRec = trimmedRec.codePoints().anyMatch(cp ->
+				Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN
+		);
 		boolean isChineseLanguage = detectedLanguage != null && (
 				detectedLanguage.contains("zh") ||
 				detectedLanguage.contains("chinese") ||
@@ -416,17 +441,14 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 				detectedLanguage.contains("mandarin")
 		);
 
-		boolean hasHanziInRec = trimmedRec.codePoints().anyMatch(cp ->
-				Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN
-		);
-
-		// Nếu không phải tiếng Trung và không có chữ Hán nào (học sinh nói tiếng Anh, tiếng Việt,...)
-		if (!isChineseLanguage && !hasHanziInRec) {
-			String langDisplayName = resolveLanguageDisplayName(detectedLanguage);
+		// Nếu từ mẫu có chữ Hán nhưng nội dung đọc không có bất kỳ chữ Hán nào,
+		// hoặc nhận diện ngôn ngữ rõ ràng là tiếng nước khác và không có chữ Hán
+		if ((refHasHanzi && !hasHanziInRec) || (!isChineseLanguage && !hasHanziInRec)) {
+			String langDisplayName = resolveLanguageDisplayName(detectedLanguage, trimmedRec);
 			return new PronunciationAssessmentResult(
-					5.0, 5.0, 10.0, 0.0,
+					0.0, 0.0, 0.0, 0.0,
 					"WRONG_LANGUAGE",
-					String.format("Hệ thống nhận diện bạn đang nói %s (\"%s\") thay vì tiếng Trung. Vui lòng phát âm lại từ mẫu \"%s\".",
+					String.format("Hệ thống phát hiện bạn đang nói %s (\"%s\") thay vì tiếng Trung. Vui lòng phát âm lại từ mẫu \"%s\".",
 							langDisplayName, trimmedRec, trimmedRef),
 					trimmedRec
 			);
@@ -519,15 +541,23 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 		return text.replaceAll("[\\p{Punct}\\p{IsPunctuation}\\s，。！？、；：“”‘’（）《》]", "");
 	}
 
-	private String resolveLanguageDisplayName(String lang) {
-		if (lang == null || lang.isBlank()) return "ngôn ngữ khác";
-		String l = lang.toLowerCase(Locale.ROOT);
-		if (l.contains("en") || l.contains("english")) return "tiếng Anh";
-		if (l.contains("vi") || l.contains("vietnamese")) return "tiếng Việt";
-		if (l.contains("fr") || l.contains("french")) return "tiếng Pháp";
-		if (l.contains("ja") || l.contains("japanese")) return "tiếng Nhật";
-		if (l.contains("ko") || l.contains("korean")) return "tiếng Hàn";
-		return "ngôn ngữ khác (" + lang + ")";
+	private String resolveLanguageDisplayName(String lang, String rec) {
+		if (lang != null && !lang.isBlank()) {
+			String l = lang.toLowerCase(Locale.ROOT);
+			if (l.contains("en") || l.contains("english")) return "tiếng Anh";
+			if (l.contains("vi") || l.contains("vietnamese")) return "tiếng Việt";
+			if (l.contains("fr") || l.contains("french")) return "tiếng Pháp";
+			if (l.contains("ja") || l.contains("japanese")) return "tiếng Nhật";
+			if (l.contains("ko") || l.contains("korean")) return "tiếng Hàn";
+		}
+		if (rec != null && rec.matches(".*[a-zA-Z].*")) {
+			String lowerRec = rec.toLowerCase(Locale.ROOT);
+			if (lowerRec.contains("hello") || lowerRec.contains("hi") || lowerRec.contains("good") || lowerRec.contains("yes") || lowerRec.contains("no")) {
+				return "tiếng Anh";
+			}
+			return "ngôn ngữ khác (chữ Latin)";
+		}
+		return "ngôn ngữ khác";
 	}
 
 	/**

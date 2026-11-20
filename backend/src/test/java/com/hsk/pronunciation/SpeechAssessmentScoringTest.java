@@ -25,18 +25,36 @@ class SpeechAssessmentScoringTest {
 	}
 
 	@Test
-	@DisplayName("Phát hiện học sinh nói tiếng Anh thay vì tiếng Trung -> WRONG_LANGUAGE và điểm cực thấp")
+	@DisplayName("Phát hiện học sinh nói tiếng Anh thay vì tiếng Trung -> WRONG_LANGUAGE và 0 điểm tuyệt đối")
 	void testSpokenEnglishDetectedAsWrongLanguage() {
 		PronunciationAssessmentResult result = provider.evaluateTranscribedSpeech(
 				"你好", "Hello, how are you?", "english"
 		);
 
 		assertEquals("WRONG_LANGUAGE", result.feedbackCode());
-		assertEquals(5.0, result.overallScore());
+		assertEquals(0.0, result.overallScore());
+		assertEquals(0.0, result.accuracyScore());
+		assertEquals(0.0, result.fluencyScore());
 		assertEquals(0.0, result.completenessScore());
 		assertEquals("Hello, how are you?", result.recognizedText());
 		assertTrue(result.feedbackMessage().contains("tiếng Anh"));
 		assertTrue(result.feedbackMessage().contains("Hello, how are you?"));
+	}
+
+	@Test
+	@DisplayName("Phát hiện học sinh nói từ tiếng Anh Hello dù Whisper/STT trả language=zh -> WRONG_LANGUAGE và 0 điểm")
+	void testSpokenEnglishEvenWhenLanguageHeaderIsChineseDetectedAsWrongLanguage() {
+		PronunciationAssessmentResult result = provider.evaluateTranscribedSpeech(
+				"你好", "Hello.", "zh"
+		);
+
+		assertEquals("WRONG_LANGUAGE", result.feedbackCode());
+		assertEquals(0.0, result.overallScore());
+		assertEquals(0.0, result.accuracyScore());
+		assertEquals(0.0, result.fluencyScore());
+		assertEquals(0.0, result.completenessScore());
+		assertEquals("Hello.", result.recognizedText());
+		assertTrue(result.feedbackMessage().contains("tiếng Anh") || result.feedbackMessage().contains("Hello"));
 	}
 
 	@Test

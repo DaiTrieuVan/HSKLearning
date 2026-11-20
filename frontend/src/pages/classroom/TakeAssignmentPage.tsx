@@ -453,9 +453,13 @@ export const TakeAssignmentPage: React.FC = () => {
   // =========================================================================
   if (loading) {
     return (
-      <div style={{ maxWidth: '800px', margin: '40px auto', textAlign: 'center', padding: '60px 20px' }}>
-        <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-main)' }}>
-          Đang chuẩn bị đề bài và thời gian làm bài...
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-xs text-center max-w-sm w-full">
+          <div className="w-10 h-10 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+          <div className="text-base font-bold text-slate-800">
+            Đang chuẩn bị đề bài và phòng thi...
+          </div>
+          <div className="text-xs text-slate-500 mt-1">Vui lòng chờ trong giây lát</div>
         </div>
       </div>
     )
@@ -463,40 +467,20 @@ export const TakeAssignmentPage: React.FC = () => {
 
   if (error && !assignmentData) {
     return (
-      <div style={{ maxWidth: '640px', margin: '60px auto', padding: '0 20px' }}>
-        <div
-          className="game-card"
-          style={{
-            padding: '32px',
-            textAlign: 'center',
-            backgroundColor: '#ffffff',
-            border: '1.5px solid #fecaca',
-          }}
-        >
-          <div
-            style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: 'var(--radius-full)',
-              backgroundColor: '#fee2e2',
-              color: '#dc2626',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 16px',
-            }}
-          >
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-rose-200 p-8 shadow-xs text-center max-w-md w-full">
+          <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4">
             <AlertCircle size={24} />
           </div>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: 900, color: '#991b1b', marginBottom: '8px' }}>
+          <h2 className="text-lg font-bold text-slate-900 mb-2">
             Không thể tham gia bài tập
           </h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem', marginBottom: '24px' }}>
+          <p className="text-sm text-slate-600 mb-6">
             {error}
           </p>
           <button
             type="button"
-            className="game-btn game-btn-primary"
+            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm transition shadow-xs"
             onClick={() => navigate(classId ? `/classes/${classId}` : '/classes')}
           >
             Quay lại lớp học
@@ -516,28 +500,24 @@ export const TakeAssignmentPage: React.FC = () => {
     const percentage = resultData.maxScore > 0 ? Math.round((resultData.score / resultData.maxScore) * 100) : 0
 
     return (
-      <div style={{ maxWidth: '920px', margin: '0 auto', padding: '32px 20px 80px' }}>
-        {/* Nút quay lại */}
-        <button
-          type="button"
-          onClick={() => navigate(classId ? `/classes/${classId}` : '/classes')}
-          style={{
-            background: 'none',
-            border: 'none',
-            color: 'var(--primary)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            fontSize: '0.9rem',
-            fontWeight: 800,
-            padding: 0,
-            marginBottom: '20px',
-          }}
-        >
-          <ArrowLeft size={16} />
-          <span>Quay lại trang chi tiết lớp học</span>
-        </button>
+      <div className="min-h-screen bg-slate-50 flex flex-col text-slate-800">
+        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-8 py-3 shadow-xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => navigate(classId ? `/classes/${classId}` : '/classes')}
+              className="inline-flex items-center gap-2 text-slate-700 hover:text-slate-900 font-semibold text-xs sm:text-sm px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 transition shadow-xs"
+            >
+              <ArrowLeft size={16} />
+              <span>Quay lại trang chi tiết lớp học</span>
+            </button>
+            <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              Kết quả bài làm
+            </span>
+          </div>
+        </header>
+
+        <div className="max-w-5xl w-full mx-auto p-4 sm:p-6 lg:p-8 flex-1 space-y-6">
 
         {/* Thẻ tổng quan điểm số */}
         <div
@@ -1434,8 +1414,9 @@ export const TakeAssignmentPage: React.FC = () => {
           })}
         </div>
       </div>
-    )
-  }
+    </div>
+  )
+}
 
   // =========================================================================
   // VIEW ĐANG LÀM BÀI (IN_PROGRESS)
@@ -1451,183 +1432,103 @@ export const TakeAssignmentPage: React.FC = () => {
   const isOrder = currentQuestion.type === 'ORDER'
 
   return (
-    <div style={{ maxWidth: '1080px', margin: '0 auto', padding: '24px 20px 80px' }}>
-      {/* Header làm bài & Timer */}
-      <div
-        className="game-card"
-        style={{
-          padding: '20px 24px',
-          backgroundColor: '#ffffff',
-          marginBottom: '20px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '16px',
-          position: 'sticky',
-          top: '16px',
-          zIndex: 50,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.06)',
-        }}
-      >
-        <div>
-          <button
-            type="button"
-            onClick={() => navigate(classId ? `/classes/${classId}` : '/classes')}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              fontSize: '0.82rem',
-              fontWeight: 700,
-              padding: 0,
-              marginBottom: '6px',
-            }}
-          >
-            <ArrowLeft size={14} />
-            <span>Thoát ra danh sách lớp (Bản nháp được tự lưu)</span>
-          </button>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 900, color: 'var(--text-main)', margin: 0 }}>
-              {assignmentData.title}
-            </h2>
-            {assignmentData.exerciseType === 'MOCK_EXAM' && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  fontSize: '0.75rem',
-                  fontWeight: 800,
-                  color: '#7c3aed',
-                  backgroundColor: '#f5f3ff',
-                  border: '1px solid #ddd6fe',
-                  padding: '2px 8px',
-                  borderRadius: 'var(--radius-full)',
-                }}
-              >
-                <GraduationCap size={13} />
-                <span>Đề thi thử HSK {assignmentData.hskLevel || ''}</span>
-              </span>
-            )}
-          </div>
-          {assignmentData.exerciseType === 'MOCK_EXAM' && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
-              {assignmentData.timeLimitMinutes && (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '0.75rem',
-                    fontWeight: 700,
-                    color: '#b45309',
-                    backgroundColor: '#fef3c7',
-                    border: '1px solid #fde68a',
-                    padding: '2px 8px',
-                    borderRadius: 'var(--radius-full)',
-                  }}
-                >
-                  <Clock size={12} />
-                  <span>Thời gian làm bài: {assignmentData.timeLimitMinutes} phút</span>
-                </span>
-              )}
-              {assignmentData.passingScore != null && (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '0.75rem',
-                    fontWeight: 700,
-                    color: '#047857',
-                    backgroundColor: '#ecfdf5',
-                    border: '1px solid #a7f3d0',
-                    padding: '2px 8px',
-                    borderRadius: 'var(--radius-full)',
-                  }}
-                >
-                  <Award size={12} />
-                  <span>Điểm đạt: {assignmentData.passingScore} / {assignmentData.totalPoints}</span>
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Khối đồng hồ đếm ngược và trạng thái lưu nháp */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          {/* Trạng thái lưu nháp */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-            <Save size={14} style={{ color: savingDraft ? 'var(--primary)' : '#94a3b8' }} />
-            <span>
-              {savingDraft
-                ? 'Đang lưu nháp...'
-                : lastSavedTime
-                ? `Đã lưu lúc ${lastSavedTime}`
-                : 'Đã sẵn sàng'}
-            </span>
-          </div>
-
-          {/* Countdown timer */}
-          {remainingSeconds !== null && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 16px',
-                borderRadius: 'var(--radius-full)',
-                backgroundColor: isTimeCritical ? '#fef2f2' : '#f0fdf4',
-                border: `1.5px solid ${isTimeCritical ? '#fca5a5' : '#86efac'}`,
-                color: isTimeCritical ? '#dc2626' : '#15803d',
-                fontWeight: 900,
-                fontSize: '1.05rem',
-                fontFamily: 'monospace',
-                letterSpacing: '1px',
-              }}
+    <div className="min-h-screen bg-slate-50 flex flex-col text-slate-800">
+      {/* 1. Dedicated Fullscreen Exam Top Bar (Vocapy style, distraction-free) */}
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 py-3 shadow-xs">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 sm:gap-4">
+          {/* Left: Exit button & Exam Title */}
+          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate(classId ? `/classes/${classId}` : '/classes')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-xs sm:text-sm transition shrink-0 shadow-xs"
+              title="Thoát phòng thi (Bản nháp được tự lưu)"
             >
-              <Clock size={18} />
-              <span>{formatTimer(remainingSeconds)}</span>
+              <ArrowLeft size={16} className="shrink-0 text-slate-500" />
+              <span className="hidden sm:inline">Thoát phòng thi</span>
+              <span className="sm:hidden">Thoát</span>
+            </button>
+
+            <div className="h-5 w-px bg-slate-200 hidden md:block shrink-0" />
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate m-0">
+                  {assignmentData.title}
+                </h1>
+                {assignmentData.exerciseType === 'MOCK_EXAM' && (
+                  <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 shrink-0">
+                    <GraduationCap size={12} />
+                    <span>HSK {assignmentData.hskLevel || ''}</span>
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-slate-500 truncate hidden sm:block">
+                {assignmentData.exerciseType === 'MOCK_EXAM'
+                  ? `Thời gian: ${assignmentData.timeLimitMinutes || 40} phút • Điểm đạt: ${assignmentData.passingScore || 120}/${assignmentData.totalPoints}`
+                  : `Tổng điểm: ${assignmentData.totalPoints} • ${totalQuestions} câu hỏi`}
+              </div>
             </div>
-          )}
-        </div>
-      </div>
+          </div>
 
-      {error && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '12px 16px',
-            backgroundColor: '#fef2f2',
-            border: '1px solid #fecaca',
-            borderRadius: 'var(--radius-md)',
-            color: '#b91c1c',
-            fontSize: '0.88rem',
-            marginBottom: '20px',
-          }}
-        >
-          <AlertCircle size={18} />
-          <span>{error}</span>
-        </div>
-      )}
+          {/* Center: Vocapy-style rounded capsule progress & draft indicator */}
+          <div className="hidden md:flex items-center gap-3 bg-slate-100/90 border border-slate-200/80 px-4 py-1.5 rounded-full">
+            <span className="text-xs font-bold text-slate-700 whitespace-nowrap">
+              Câu {currentIndex + 1} / {totalQuestions}
+            </span>
+            <div className="w-20 lg:w-28 h-2 bg-slate-200 rounded-full overflow-hidden shrink-0">
+              <div
+                className="bg-emerald-500 h-full rounded-full transition-all duration-300"
+                style={{ width: `${totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0}%` }}
+              />
+            </div>
+            <div className="flex items-center gap-1 text-[11px] text-slate-500 font-medium shrink-0">
+              <Save size={12} className={savingDraft ? 'text-emerald-600 animate-spin' : 'text-slate-400'} />
+              <span>{savingDraft ? 'Đang lưu...' : lastSavedTime ? `Đã lưu ${lastSavedTime}` : 'Đã lưu nháp'}</span>
+            </div>
+          </div>
 
-      {/* Main Grid: Câu hỏi bên trái (70%) + Palette câu hỏi bên phải (30%) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 300px', gap: '24px', alignItems: 'start' }}>
-        {/* Cột trái: Câu hỏi hiện tại */}
-        <div
-          className="game-card"
-          style={{
-            padding: '32px',
-            backgroundColor: '#ffffff',
-          }}
-        >
+          {/* Right: Countdown Timer & Direct Submit Button */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {remainingSeconds !== null && (
+              <div
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-mono font-bold text-xs sm:text-sm tracking-wider ${
+                  isTimeCritical
+                    ? 'bg-rose-50 text-rose-700 border-rose-200 animate-pulse'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                }`}
+              >
+                <Clock size={15} className={`shrink-0 ${isTimeCritical ? 'text-rose-600' : 'text-emerald-600'}`} />
+                <span>{formatTimer(remainingSeconds)}</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleInitiateSubmit}
+              disabled={submitting}
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm transition shadow-xs whitespace-nowrap"
+            >
+              <Send size={14} className="shrink-0" />
+              <span>{submitting ? 'Đang nộp...' : `Nộp bài (${answeredCount}/${totalQuestions})`}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Workspace Body */}
+      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
+        {error && (
+          <div className="flex items-center gap-2 p-3 sm:p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-sm mb-5 shadow-xs">
+            <AlertCircle size={18} className="shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* Main Grid: Câu hỏi bên trái (75%) + Palette câu hỏi bên phải (25%) */}
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-5 lg:gap-6 items-start">
+          {/* Cột trái: Câu hỏi hiện tại */}
+          <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200 p-5 sm:p-8 shadow-xs">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
             <span
               style={{
@@ -2413,46 +2314,26 @@ export const TakeAssignmentPage: React.FC = () => {
           })()}
 
           {/* Điều hướng chuyển câu: Câu trước / Câu tiếp */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #f1f5f9', paddingTop: '20px' }}>
+          <div className="flex justify-between items-center border-t border-slate-100 pt-5 mt-6">
             <button
               type="button"
               disabled={currentIndex === 0}
               onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 16px',
-                borderRadius: 'var(--radius-md)',
-                border: '1.5px solid #cbd5e1',
-                backgroundColor: '#ffffff',
-                color: currentIndex === 0 ? '#94a3b8' : 'var(--text-main)',
-                fontWeight: 700,
-                fontSize: '0.85rem',
-                cursor: currentIndex === 0 ? 'not-allowed' : 'pointer',
-              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-xs sm:text-sm text-slate-700 transition shadow-xs"
             >
               <ChevronLeft size={16} />
               <span>Câu trước</span>
             </button>
 
+            <div className="text-xs text-slate-500 font-medium">
+              Câu <strong className="text-slate-800">{currentIndex + 1}</strong> trên {totalQuestions}
+            </div>
+
             <button
               type="button"
               disabled={currentIndex === totalQuestions - 1}
               onClick={() => setCurrentIndex((prev) => Math.min(totalQuestions - 1, prev + 1))}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 16px',
-                borderRadius: 'var(--radius-md)',
-                border: '1.5px solid #cbd5e1',
-                backgroundColor: '#ffffff',
-                color: currentIndex === totalQuestions - 1 ? '#94a3b8' : 'var(--text-main)',
-                fontWeight: 700,
-                fontSize: '0.85rem',
-                cursor: currentIndex === totalQuestions - 1 ? 'not-allowed' : 'pointer',
-              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-xs sm:text-sm text-slate-700 transition shadow-xs"
             >
               <span>Câu tiếp theo</span>
               <ChevronRight size={16} />
@@ -2461,51 +2342,24 @@ export const TakeAssignmentPage: React.FC = () => {
         </div>
 
         {/* Cột phải: Question Palette & Submit Action */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div
-            className="game-card"
-            style={{
-              padding: '24px',
-              backgroundColor: '#ffffff',
-            }}
-          >
-            <h4 style={{ margin: '0 0 12px', fontSize: '1rem', fontWeight: 800, color: 'var(--text-main)' }}>
-              Danh sách câu hỏi
-            </h4>
-            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '12px' }}>
-              Đã làm <strong>{answeredCount}</strong> / {totalQuestions} câu
+        <div className="lg:col-span-1 space-y-4 sticky top-20">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 m-0">Danh sách câu hỏi</h4>
+              <div className="text-xs text-slate-500 mt-1">
+                Đã làm <strong className="text-emerald-700">{answeredCount}</strong> / {totalQuestions} câu
+              </div>
             </div>
+
             {assignmentData.exerciseType === 'MOCK_EXAM' && (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '8px 12px',
-                  borderRadius: 'var(--radius-md)',
-                  backgroundColor: '#fffbeb',
-                  border: '1px solid #fde68a',
-                  color: '#92400e',
-                  fontSize: '0.76rem',
-                  fontWeight: 600,
-                  marginBottom: '16px',
-                  lineHeight: 1.4,
-                }}
-              >
-                <Clock size={14} style={{ flexShrink: 0, color: '#b45309' }} />
+              <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
+                <Clock size={14} className="text-amber-700 shrink-0 mt-0.5" />
                 <span>Đề thi có tính giờ. Khi hết thời gian, hệ thống sẽ tự động nộp bài làm của bạn.</span>
               </div>
             )}
 
             {/* Grid các ô số câu hỏi */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(5, 1fr)',
-                gap: '8px',
-                marginBottom: '24px',
-              }}
-            >
+            <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
               {assignmentData.questions.map((q, idx) => {
                 const isAnswered = isQuestionAnswered(q.questionId)
                 const isCurrent = idx === currentIndex
@@ -2515,32 +2369,14 @@ export const TakeAssignmentPage: React.FC = () => {
                     key={q.questionId}
                     type="button"
                     onClick={() => setCurrentIndex(idx)}
-                    style={{
-                      aspectRatio: '1',
-                      borderRadius: 'var(--radius-sm)',
-                      border: isCurrent
-                        ? '2px solid var(--primary)'
+                    className={`aspect-square rounded-xl text-xs font-bold transition flex items-center justify-center ${
+                      isCurrent
+                        ? 'bg-emerald-600 text-white shadow-xs ring-2 ring-emerald-400'
                         : isAnswered
-                        ? '1.5px solid #86efac'
-                        : '1.5px solid #cbd5e1',
-                      backgroundColor: isCurrent
-                        ? 'var(--primary)'
-                        : isAnswered
-                        ? '#dcfce7'
-                        : '#ffffff',
-                      color: isCurrent
-                        ? '#ffffff'
-                        : isAnswered
-                        ? '#15803d'
-                        : 'var(--text-muted)',
-                      fontWeight: 800,
-                      fontSize: '0.85rem',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      transition: 'all 0.15s ease',
-                    }}
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100'
+                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                    }`}
+                    title={`Câu ${idx + 1}${isAnswered ? ' (Đã làm)' : ' (Chưa làm)'}`}
                   >
                     {idx + 1}
                   </button>
@@ -2550,56 +2386,27 @@ export const TakeAssignmentPage: React.FC = () => {
 
             {/* Cảnh báo nộp khi chưa làm hết (Inline, không dùng modal) */}
             {showUnansweredWarning && (
-              <div
-                style={{
-                  padding: '14px',
-                  borderRadius: 'var(--radius-md)',
-                  backgroundColor: '#fffbeb',
-                  border: '1.5px solid #fde68a',
-                  marginBottom: '16px',
-                  fontSize: '0.85rem',
-                  color: '#92400e',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 800, marginBottom: '4px' }}>
-                  <AlertTriangle size={16} />
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-2">
+                <div className="flex items-center gap-1.5 font-bold text-amber-800">
+                  <AlertTriangle size={15} />
                   <span>Chưa hoàn thành tất cả câu</span>
                 </div>
-                <p style={{ margin: '0 0 10px', fontSize: '0.8rem', lineHeight: 1.4 }}>
-                  Bạn còn {totalQuestions - answeredCount} câu chưa làm. Bạn vẫn muốn nộp bài?
+                <p className="m-0 leading-relaxed">
+                  Bạn còn <strong>{totalQuestions - answeredCount}</strong> câu chưa làm. Bạn vẫn muốn nộp bài?
                 </p>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div className="flex gap-2 pt-1">
                   <button
                     type="button"
                     onClick={executeFinalSubmit}
                     disabled={submitting}
-                    style={{
-                      flex: 1,
-                      padding: '6px 10px',
-                      borderRadius: 'var(--radius-sm)',
-                      border: 'none',
-                      backgroundColor: '#b45309',
-                      color: '#ffffff',
-                      fontWeight: 800,
-                      fontSize: '0.78rem',
-                      cursor: submitting ? 'not-allowed' : 'pointer',
-                    }}
+                    className="flex-1 py-1.5 px-2 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-lg text-xs transition"
                   >
                     Vẫn nộp bài
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowUnansweredWarning(false)}
-                    style={{
-                      padding: '6px 10px',
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1px solid #d97706',
-                      backgroundColor: '#ffffff',
-                      color: '#b45309',
-                      fontWeight: 700,
-                      fontSize: '0.78rem',
-                      cursor: 'pointer',
-                    }}
+                    className="py-1.5 px-2.5 bg-white border border-amber-300 text-amber-800 font-semibold rounded-lg text-xs hover:bg-amber-50 transition"
                   >
                     Làm tiếp
                   </button>
@@ -2610,25 +2417,17 @@ export const TakeAssignmentPage: React.FC = () => {
             {/* Nút nộp bài */}
             <button
               type="button"
-              className="game-btn game-btn-primary"
+              className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm transition flex items-center justify-center gap-2 shadow-xs cursor-pointer"
               disabled={submitting}
               onClick={handleInitiateSubmit}
-              style={{
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                padding: '12px 16px',
-                fontSize: '0.95rem',
-              }}
             >
-              <Send size={16} />
+              <Send size={15} />
               <span>{submitting ? 'Đang chấm điểm...' : 'Nộp bài thi'}</span>
             </button>
           </div>
         </div>
       </div>
-    </div>
+    </main>
+  </div>
   )
 }

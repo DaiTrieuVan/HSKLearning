@@ -89,13 +89,11 @@ function AppRoutes() {
         <Route path="/mock-exams" element={<MockExamManagementPage />} />
         <Route path="/mock-exams/history" element={<MockExamHistoryPage />} />
         <Route path="/hsk30/exams" element={<Hsk30ExamManagementPage />} />
-        <Route path="/hsk30/exams/:id/take" element={<Hsk30TakeExamPage />} />
         <Route path="/classes/create" element={<CreateClassPage />} />
         <Route path="/classes/join" element={<JoinClassPage />} />
         <Route path="/classes/:classId" element={<ClassDetailPage />} />
         <Route path="/classes/:classId/gradebook" element={<ClassGradebookPage />} />
         <Route path="/classes/:classId/students/:studentId" element={<ClassStudentProgressPage />} />
-        <Route path="/classes/:classId/assignments/:assignmentId/take" element={<TakeAssignmentPage />} />
         <Route path="/classes/:classId/assignments/:assignmentId/submissions" element={<AssignmentSubmissionsPage />} />
         <Route path="/classes/:classId/assignments/:assignmentId/submissions/:submissionId" element={<StudentSubmissionDetailPage />} />
         <Route path="/profile" element={<UserProfilePage />} />
@@ -103,6 +101,8 @@ function AppRoutes() {
         <Route path="/vocab-search" element={<VocabSearchPage />} />
         <Route path="/materials" element={<MaterialManagementPage />} />
       </Route>
+      <Route path="/classes/:classId/assignments/:assignmentId/take" element={<TakeAssignmentPage />} />
+      <Route path="/hsk30/exams/:id/take" element={<Hsk30TakeExamPage />} />
       <Route path="/materials/:materialId/present" element={<MaterialPresentationPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

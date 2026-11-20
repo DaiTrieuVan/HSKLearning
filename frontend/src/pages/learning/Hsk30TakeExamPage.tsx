@@ -177,10 +177,11 @@ export const Hsk30TakeExamPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center text-slate-800">
-        <div className="flex flex-col items-center gap-3">
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-slate-800 p-4">
+        <div className="flex flex-col items-center gap-3 bg-white p-8 rounded-2xl border border-slate-200 shadow-xs max-w-sm w-full text-center">
           <div className="w-11 h-11 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-          <p className="text-slate-600 font-medium text-sm">Đang chuẩn bị phòng thi HSK 3.0...</p>
+          <p className="text-slate-700 font-bold text-sm m-0">Đang chuẩn bị phòng thi HSK 3.0...</p>
+          <span className="text-xs text-slate-400">Vui lòng chờ trong giây lát</span>
         </div>
       </div>
     )
@@ -188,7 +189,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
 
   if (error && !exam) {
     return (
-      <div className="min-h-[60vh] p-4 sm:p-6 flex flex-col items-center justify-center text-slate-800">
+      <div className="min-h-screen bg-slate-50 p-4 sm:p-6 flex flex-col items-center justify-center text-slate-800">
         <div className="max-w-md w-full bg-white rounded-2xl p-6 border border-rose-200 shadow-sm text-center">
           <AlertCircle className="w-12 h-12 text-rose-500 mx-auto mb-3.5" />
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 mb-2">Không thể tải đề thi</h2>
@@ -208,21 +209,24 @@ export const Hsk30TakeExamPage: React.FC = () => {
   // ==================== RESULT CERTIFICATE VIEW ====================
   if (result) {
     return (
-      <div className="w-full max-w-4xl mx-auto py-3 sm:py-6 space-y-5 sm:space-y-6 text-slate-800">
-        {/* Top Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <button
-            type="button"
-            onClick={() => navigate('/learning/listening')}
-            className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>Về danh sách bài học</span>
-          </button>
-          <span className="text-xs px-3 py-1 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-            Chuẩn HSK 3.0 • Cấp 1
-          </span>
-        </div>
+      <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
+        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-8 py-3 shadow-xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => navigate('/learning/listening')}
+              className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>Về danh sách bài học</span>
+            </button>
+            <span className="text-xs px-3 py-1 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+              Chuẩn HSK 3.0 • Cấp 1
+            </span>
+          </div>
+        </header>
+
+        <div className="w-full max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5 sm:space-y-6 flex-1">
 
         {/* Certificate Header Card */}
         <div className="rounded-2xl sm:rounded-3xl bg-white border border-emerald-200 p-4 sm:p-8 shadow-sm">
@@ -430,38 +434,55 @@ export const Hsk30TakeExamPage: React.FC = () => {
           ))}
         </div>
       </div>
-    )
-  }
+    </div>
+  )
+}
 
   // ==================== EXAM ROOM (TAKE TEST) VIEW ====================
   return (
-    <div className="w-full max-w-6xl mx-auto space-y-4 sm:space-y-5 text-slate-800 pb-8">
-      {/* Compact Top Control Bar */}
-      <div className="sticky top-2 z-20 bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl px-3.5 py-2.5 sm:px-5 sm:py-3 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
-          <div className="flex items-center gap-2.5 min-w-0">
+    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
+      {/* Sleek Vocapy-style Top Control Bar */}
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 py-3 shadow-xs">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="p-2 shrink-0 text-slate-500 hover:text-slate-900 rounded-xl hover:bg-slate-100 border border-slate-200 transition"
-              title="Quay lại"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-xs sm:text-sm transition shrink-0 shadow-xs"
+              title="Thoát phòng thi"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4 shrink-0 text-slate-500" />
+              <span className="hidden sm:inline">Thoát phòng thi</span>
+              <span className="sm:hidden">Thoát</span>
             </button>
+            <div className="h-5 w-px bg-slate-200 hidden md:block shrink-0" />
             <div className="min-w-0">
               <div className="text-sm sm:text-base font-bold text-slate-900 truncate">
                 {exam?.title}
               </div>
-              <div className="text-[11px] sm:text-xs text-slate-500 truncate">
+              <div className="text-[11px] text-slate-500 truncate hidden sm:block">
                 HSK 1 Chuẩn 3.0 • 40 câu • 200 điểm (Đạt ≥ 120)
               </div>
             </div>
           </div>
 
-          {/* Right controls: Timer & Submit button */}
-          <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 shrink-0">
+          {/* Center Vocapy Capsule Progress */}
+          <div className="hidden md:flex items-center gap-3 bg-slate-100/90 border border-slate-200/80 px-4 py-1.5 rounded-full">
+            <span className="text-xs font-bold text-slate-700 whitespace-nowrap">
+              Đã làm {answeredCount} / 40 câu
+            </span>
+            <div className="w-20 lg:w-28 h-2 bg-slate-200 rounded-full overflow-hidden shrink-0">
+              <div
+                className="bg-emerald-500 h-full rounded-full transition-all duration-300"
+                style={{ width: `${Math.round((answeredCount / 40) * 100)}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Right Timer & Submit */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <div
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-mono font-bold text-xs sm:text-sm tracking-wider whitespace-nowrap ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-mono font-bold text-xs sm:text-sm tracking-wider ${
                 timeLeft < 300
                   ? 'bg-rose-50 text-rose-700 border-rose-200 animate-pulse'
                   : 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -474,17 +495,18 @@ export const Hsk30TakeExamPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowSubmitConfirm(true)}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm transition shadow-xs whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm transition shadow-xs whitespace-nowrap"
             >
               <Send className="w-4 h-4 shrink-0" />
               <span>Nộp bài ({answeredCount}/40)</span>
             </button>
           </div>
         </div>
-      </div>
+      </header>
 
       {/* Main Container */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-5 lg:gap-6 items-start">
+      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-5 lg:gap-6 items-start">
         {/* Left 3 cols: Sections & Questions */}
         <div className="lg:col-span-3 space-y-5 sm:space-y-6 min-w-0">
           {/* Section Navigation Tabs */}
@@ -900,6 +922,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
           </div>
         </div>
       </div>
-    </div>
-  )
+    </main>
+  </div>
+)
 }

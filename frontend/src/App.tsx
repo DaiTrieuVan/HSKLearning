@@ -63,7 +63,6 @@ function AppRoutes() {
         <Route path="/progress" element={<PersonalProgressPage />} />
         <Route path="/history" element={<SubmissionHistoryPage />} />
         <Route path="/roadmap" element={<HskRoadmapPage />} />
-        <Route path="/srs/review" element={<SrsReviewPage />} />
         <Route path="/listening" element={<ListeningPracticeListPage />} />
         <Route path="/listening/:id" element={<ListeningPracticeDetailPage />} />
         <Route path="/writing" element={<HanziWritingPracticePage />} />
@@ -74,13 +73,6 @@ function AppRoutes() {
         <Route path="/vocab-sets" element={isTeacher ? <TeacherVocabSetsPage /> : <StudentVocabSetsPage />} />
         <Route path="/words" element={<StudentWordsListPage />} />
         <Route path="/practice" element={<PracticeHubPage />} />
-        <Route path="/practice/flashcard" element={<VocabFlashcardPracticePage />} />
-        <Route path="/practice/quiz" element={<VocabQuizPracticePage />} />
-        <Route path="/practice/match" element={<VocabMatchPracticePage />} />
-        <Route path="/practice/writing" element={<VocabWritingPracticePage />} />
-        <Route path="/practice/writing/pdf" element={<VocabWritingPdfPage />} />
-        <Route path="/practice/typing" element={<VocabTypingPracticePage />} />
-        <Route path="/practice/dictation" element={<VocabDictationPracticePage />} />
         <Route path="/vocab-sets/:vocabSetId/add-words" element={<AddWordsToVocabSetPage />} />
         <Route path="/teacher/private-vocab" element={<PrivateVocabManagementPage />} />
         <Route path="/private-vocab" element={<PrivateVocabManagementPage />} />
@@ -101,6 +93,14 @@ function AppRoutes() {
         <Route path="/vocab-search" element={<VocabSearchPage />} />
         <Route path="/materials" element={<MaterialManagementPage />} />
       </Route>
+      <Route path="/practice/flashcard" element={<VocabFlashcardPracticePage />} />
+      <Route path="/practice/quiz" element={<VocabQuizPracticePage />} />
+      <Route path="/practice/match" element={<VocabMatchPracticePage />} />
+      <Route path="/practice/writing" element={<VocabWritingPracticePage />} />
+      <Route path="/practice/writing/pdf" element={<VocabWritingPdfPage />} />
+      <Route path="/practice/typing" element={<VocabTypingPracticePage />} />
+      <Route path="/practice/dictation" element={<VocabDictationPracticePage />} />
+      <Route path="/srs/review" element={<SrsReviewPage />} />
       <Route path="/classes/:classId/assignments/:assignmentId/take" element={<TakeAssignmentPage />} />
       <Route path="/hsk30/exams/:id/take" element={<Hsk30TakeExamPage />} />
       <Route path="/materials/:materialId/present" element={<MaterialPresentationPage />} />

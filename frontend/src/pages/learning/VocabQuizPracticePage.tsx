@@ -460,7 +460,7 @@ export const VocabQuizPracticePage: React.FC = () => {
 
     if (loading) {
         return (
-            <div className="min-h-[75vh] flex flex-col items-center justify-center p-4">
+            <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
                 <div className="w-12 h-12 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
                 <p className="mt-4 text-sm font-bold text-slate-600">Đang tạo bộ câu hỏi Trắc nghiệm...</p>
             </div>
@@ -469,7 +469,7 @@ export const VocabQuizPracticePage: React.FC = () => {
 
     if (error || questions.length === 0) {
         return (
-            <div className="min-h-[75vh] flex flex-col items-center justify-center p-4">
+            <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
                 <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 p-8 text-center shadow-sm">
                     <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-500 mx-auto flex items-center justify-center mb-4">
                         <CheckSquare className="w-8 h-8" />
@@ -522,7 +522,8 @@ export const VocabQuizPracticePage: React.FC = () => {
         const displayedXp = submitResult?.xpEarned ?? liveXp
 
         return (
-            <div className="max-w-2xl mx-auto py-2 sm:py-4 px-1 sm:px-2 space-y-5">
+            <div className="min-h-screen bg-slate-50 p-3 sm:p-6 lg:p-8 flex flex-col justify-start">
+                <div className="max-w-2xl w-full mx-auto py-2 sm:py-4 px-1 sm:px-2 space-y-5 flex-1">
                 <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-8 text-center shadow-sm">
                     <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center mb-4">
                         <Award className="w-9 h-9" />
@@ -634,8 +635,9 @@ export const VocabQuizPracticePage: React.FC = () => {
                     </div>
                 )}
             </div>
-        )
-    }
+        </div>
+    )
+}
 
     const questionProgressPercent = Math.round(((currentIndex + 1) / questions.length) * 100)
     const timerPercent =
@@ -646,7 +648,8 @@ export const VocabQuizPracticePage: React.FC = () => {
         timerPercent > 50 ? 'text-emerald-700' : timerPercent > 25 ? 'text-amber-700' : 'text-rose-600 animate-pulse'
 
     return (
-        <div className="max-w-3xl mx-auto pb-8 sm:pb-12 space-y-3 sm:space-y-4">
+        <div className="min-h-screen bg-slate-50 p-3 sm:p-6 lg:p-8 flex flex-col justify-start">
+            <div className="max-w-3xl w-full mx-auto pb-8 sm:pb-12 space-y-3 sm:space-y-4 flex-1">
             {autoFilterNotice && (
                 <PracticeFilterNoticeBanner
                     message={autoFilterNotice}
@@ -1034,5 +1037,6 @@ export const VocabQuizPracticePage: React.FC = () => {
                 onChange={setSettings}
             />
         </div>
-    )
+    </div>
+)
 }

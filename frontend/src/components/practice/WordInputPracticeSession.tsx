@@ -692,7 +692,7 @@ export const WordInputPracticeSession: React.FC<WordInputPracticeSessionProps> =
 
   if (loading) {
     return (
-      <div className="max-w-3xl mx-auto py-16 text-center space-y-3">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 text-center space-y-3">
         <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
         <p className="text-sm font-bold text-slate-600">{cfg.loadingLabel}</p>
       </div>
@@ -701,8 +701,8 @@ export const WordInputPracticeSession: React.FC<WordInputPracticeSessionProps> =
 
   if (error) {
     return (
-      <div className="max-w-xl mx-auto py-12 px-4">
-        <div className="bg-white border border-rose-200 rounded-3xl p-6 text-center space-y-4 shadow-sm">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
+        <div className="max-w-xl w-full bg-white border border-rose-200 rounded-3xl p-6 text-center space-y-4 shadow-sm">
           <AlertCircle className="w-10 h-10 text-rose-500 mx-auto" />
           <div className="space-y-1">
             <h2 className="text-lg font-extrabold text-slate-800">{cfg.loadErrorTitle}</h2>
@@ -731,8 +731,8 @@ export const WordInputPracticeSession: React.FC<WordInputPracticeSessionProps> =
 
   if (items.length === 0) {
     return (
-      <div className="max-w-xl mx-auto py-12 px-4">
-        <div className="bg-white border border-slate-200 rounded-3xl p-6 text-center space-y-4 shadow-sm">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
+        <div className="max-w-xl w-full bg-white border border-slate-200 rounded-3xl p-6 text-center space-y-4 shadow-sm">
           {cfg.emptyIcon}
           <div className="space-y-1">
             <h2 className="text-lg font-extrabold text-slate-800">
@@ -791,32 +791,34 @@ export const WordInputPracticeSession: React.FC<WordInputPracticeSessionProps> =
         : 0
 
     return (
-      <div className="max-w-5xl mx-auto pb-10 space-y-3">
-        {saveError && (
-          <div className="px-4 py-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
-            {saveError}
-          </div>
-        )}
-        <PracticeSummaryView
-          title={cfg.summaryTitle(modeParam)}
-          subtitle={`${vocabSetTitle} • Thời gian: ${finalDurationSeconds}s`}
-          correctItems={summaryCorrect}
-          wrongItems={summaryWrong}
-          selectedMasteredIds={selectedMasteredIds}
-          onToggleMasteredId={handleToggleMasteredId}
-          onToggleSelectAllMastered={handleToggleSelectAllMastered}
-          estimatedBaseXp={estimatedBaseXp}
-          estimatedBonusXp={estimatedBonusXp}
-          savedXp={savedXp}
-          saving={saving}
-          saved={saved}
-          itemUnitLabel="câu"
-          xpFormulaText={cfg.xpFormulaText}
-          onSaveAndFinish={() => void handleSaveAndFinish()}
-          onRetryWrong={summaryWrong.length > 0 ? handleRetryWrongWords : undefined}
-          onReplayAll={() => void loadSession()}
-          onBackToHub={() => navigate('/practice')}
-        />
+      <div className="min-h-screen bg-slate-50 p-3 sm:p-6 lg:p-8 flex flex-col justify-start">
+        <div className="max-w-5xl w-full mx-auto pb-10 space-y-3 flex-1">
+          {saveError && (
+            <div className="px-4 py-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+              {saveError}
+            </div>
+          )}
+          <PracticeSummaryView
+            title={cfg.summaryTitle(modeParam)}
+            subtitle={`${vocabSetTitle} • Thời gian: ${finalDurationSeconds}s`}
+            correctItems={summaryCorrect}
+            wrongItems={summaryWrong}
+            selectedMasteredIds={selectedMasteredIds}
+            onToggleMasteredId={handleToggleMasteredId}
+            onToggleSelectAllMastered={handleToggleSelectAllMastered}
+            estimatedBaseXp={estimatedBaseXp}
+            estimatedBonusXp={estimatedBonusXp}
+            savedXp={savedXp}
+            saving={saving}
+            saved={saved}
+            itemUnitLabel="câu"
+            xpFormulaText={cfg.xpFormulaText}
+            onSaveAndFinish={() => void handleSaveAndFinish()}
+            onRetryWrong={summaryWrong.length > 0 ? handleRetryWrongWords : undefined}
+            onReplayAll={() => void loadSession()}
+            onBackToHub={() => navigate('/practice')}
+          />
+        </div>
       </div>
     )
   }
@@ -841,7 +843,8 @@ export const WordInputPracticeSession: React.FC<WordInputPracticeSessionProps> =
   const shouldMaskExample = variant === 'DICTATION' || isMeaningToHanziWord
 
   return (
-    <div className="max-w-3xl mx-auto pb-8 sm:pb-12 space-y-3 sm:space-y-4">
+    <div className="min-h-screen bg-slate-50 p-3 sm:p-6 lg:p-8 flex flex-col justify-start">
+      <div className="max-w-3xl w-full mx-auto pb-8 sm:pb-12 space-y-3 sm:space-y-4 flex-1">
       {autoFilterNotice && (
         <PracticeFilterNoticeBanner
           message={autoFilterNotice}
@@ -1334,6 +1337,7 @@ export const WordInputPracticeSession: React.FC<WordInputPracticeSessionProps> =
         onChange={setSettings}
       />
     </div>
-  )
+  </div>
+)
 }
 

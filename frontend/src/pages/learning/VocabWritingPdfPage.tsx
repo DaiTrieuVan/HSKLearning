@@ -461,7 +461,7 @@ export const VocabWritingPdfPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-16 flex flex-col items-center justify-center text-center gap-3">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 text-center gap-3">
         <Loader2 className="w-8 h-8 animate-spin text-amber-600" />
         <p className="text-sm font-bold text-slate-600">
           Đang tải danh sách từ và nét chữ mẫu cho file luyện viết...
@@ -472,8 +472,8 @@ export const VocabWritingPdfPage: React.FC = () => {
 
   if (error || words.length === 0) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-16">
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center shadow-sm space-y-4">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
+        <div className="max-w-lg w-full bg-white border border-slate-200 rounded-2xl p-6 text-center shadow-sm space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
             <AlertCircle className="w-6 h-6" />
           </div>
@@ -507,7 +507,8 @@ export const VocabWritingPdfPage: React.FC = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-4 print:max-w-none print:space-y-0">
+    <div className="min-h-screen bg-slate-50 p-4 sm:p-6 lg:p-8 flex flex-col print:p-0 print:bg-white">
+      <div className="max-w-7xl w-full mx-auto space-y-4 print:max-w-none print:space-y-0 flex-1">
       <style>{`
         @media print {
           @page { size: A4 portrait; margin: 0; }
@@ -848,5 +849,6 @@ export const VocabWritingPdfPage: React.FC = () => {
         </div>
       </div>
     </div>
-  )
+  </div>
+)
 }

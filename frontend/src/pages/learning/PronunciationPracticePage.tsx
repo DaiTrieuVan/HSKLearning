@@ -655,29 +655,43 @@ export const PronunciationPracticePage: React.FC = () => {
 
               {/* Hiển thị văn bản nhận diện trực tiếp từ Google Speech */}
               {liveRecognizedText && (
-                <div
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    backgroundColor: '#eff6ff',
-                    border: '1px solid #bfdbfe',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    fontSize: '0.9rem',
-                    color: '#1e40af',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <Sparkles size={18} style={{ color: '#2563eb', flexShrink: 0 }} />
-                  <div style={{ textAlign: 'left' }}>
-                    <span style={{ fontSize: '0.78rem', color: '#64748b', display: 'block' }}>
-                      Nhận diện giọng nói (Google Speech):
-                    </span>
-                    <strong style={{ fontSize: '1rem', color: '#1e3a8a' }}>{liveRecognizedText}</strong>
-                  </div>
-                </div>
+                (() => {
+                  const isLiveNonChinese = !hasChineseCharacters(liveRecognizedText)
+                  return (
+                    <div
+                      style={{
+                        width: '100%',
+                        padding: '12px 14px',
+                        borderRadius: 'var(--radius-md)',
+                        backgroundColor: isLiveNonChinese ? '#fffbeb' : '#eff6ff',
+                        border: isLiveNonChinese ? '1.5px solid #fde68a' : '1px solid #bfdbfe',
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: '10px',
+                        fontSize: '0.9rem',
+                        color: isLiveNonChinese ? '#92400e' : '#1e40af',
+                        boxSizing: 'border-box',
+                      }}
+                    >
+                      {isLiveNonChinese ? (
+                        <AlertTriangle size={18} style={{ color: '#d97706', flexShrink: 0, marginTop: '2px' }} />
+                      ) : (
+                        <Sparkles size={18} style={{ color: '#2563eb', flexShrink: 0, marginTop: '2px' }} />
+                      )}
+                      <div style={{ textAlign: 'left', flex: 1 }}>
+                        <span style={{ fontSize: '0.78rem', color: isLiveNonChinese ? '#b45309' : '#64748b', display: 'block', fontWeight: 700 }}>
+                          {isLiveNonChinese ? 'Nhận diện giọng nói (Cảnh báo ngôn ngữ):' : 'Nhận diện giọng nói (Google Speech):'}
+                        </span>
+                        <strong style={{ fontSize: '1rem', color: isLiveNonChinese ? '#78350f' : '#1e3a8a' }}>{liveRecognizedText}</strong>
+                        {isLiveNonChinese && (
+                          <p style={{ margin: '4px 0 0 0', fontSize: '0.8rem', color: '#b45309', lineHeight: 1.4 }}>
+                            Phát hiện từ bạn vừa nói không phải tiếng Trung Quốc. Vui lòng phát âm lại từ mẫu "{activeReferenceText}" để được chấm điểm!
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })()
               )}
 
               {/* Nghe lại bản ghi âm & Nút gửi chấm */}
@@ -699,6 +713,30 @@ export const PronunciationPracticePage: React.FC = () => {
                     <span>Thời lượng bản ghi: <strong>{recordingSeconds.toFixed(1)}s</strong></span>
                   </div>
                   <audio controls src={audioUrl} style={{ width: '100%', maxHeight: '40px' }} />
+
+                  {liveRecognizedText && !hasChineseCharacters(liveRecognizedText) && (
+                    <div
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 'var(--radius-sm)',
+                        backgroundColor: '#fff7ed',
+                        border: '1px solid #fed7aa',
+                        color: '#c2410c',
+                        fontSize: '0.8rem',
+                        fontWeight: 600,
+                        textAlign: 'center',
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      <AlertTriangle size={15} className="shrink-0 text-amber-600" />
+                      <span>Âm thanh nhận diện chưa có chữ Hán. Nếu gửi chấm điểm, hệ thống sẽ tính 0 điểm (Sai ngôn ngữ).</span>
+                    </div>
+                  )}
 
                   <button
                     type="button"
@@ -774,7 +812,8 @@ export const PronunciationPracticePage: React.FC = () => {
               <div
                 className="flex flex-col sm:flex-row items-center text-center sm:text-left gap-3.5 sm:gap-5 p-3.5 sm:p-4 mb-5"
                 style={{
-                  backgroundColor: '#f8fafc',
+                  backgroundColor: result.feedbackCode === 'WRONG_LANGUAGE' ? '#fef2f2' : '#f8fafc',
+                  border: result.feedbackCode === 'WRONG_LANGUAGE' ? '1.5px solid #fecaca' : 'none',
                   borderRadius: 'var(--radius-md)',
                 }}
               >
@@ -783,7 +822,8 @@ export const PronunciationPracticePage: React.FC = () => {
                     width: '84px',
                     height: '84px',
                     borderRadius: '50%',
-                    border: `4px solid ${getScoreColor(result.overallScore)}`,
+                    border: `4px solid ${result.feedbackCode === 'WRONG_LANGUAGE' ? '#ef4444' : getScoreColor(result.overallScore)}`,
+                    backgroundColor: result.feedbackCode === 'WRONG_LANGUAGE' ? '#fee2e2' : 'transparent',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -791,22 +831,51 @@ export const PronunciationPracticePage: React.FC = () => {
                     flexShrink: 0,
                   }}
                 >
-                  <span style={{ fontSize: '1.6rem', fontWeight: 900, color: getScoreColor(result.overallScore) }}>
+                  <span
+                    style={{
+                      fontSize: '1.6rem',
+                      fontWeight: 900,
+                      color: result.feedbackCode === 'WRONG_LANGUAGE' ? '#dc2626' : getScoreColor(result.overallScore),
+                    }}
+                  >
                     {result.overallScore}
                   </span>
-                  <span style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 700 }}>ĐIỂM TỔNG</span>
+                  <span
+                    style={{
+                      fontSize: result.feedbackCode === 'WRONG_LANGUAGE' ? '0.62rem' : '0.68rem',
+                      color: result.feedbackCode === 'WRONG_LANGUAGE' ? '#b91c1c' : '#64748b',
+                      fontWeight: 800,
+                    }}
+                  >
+                    {result.feedbackCode === 'WRONG_LANGUAGE' ? 'SAI NGÔN NGỮ' : 'ĐIỂM TỔNG'}
+                  </span>
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center justify-center sm:justify-start gap-2 mb-1.5">
                     {result.feedbackCode === 'WRONG_LANGUAGE' || result.feedbackCode === 'MISMATCH' ? (
-                      <AlertTriangle size={18} className="shrink-0 text-amber-500" />
+                      <AlertTriangle
+                        size={18}
+                        className={result.feedbackCode === 'WRONG_LANGUAGE' ? 'shrink-0 text-red-500' : 'shrink-0 text-amber-500'}
+                      />
                     ) : (
                       <CheckCircle2 size={18} className="shrink-0" style={{ color: getScoreColor(result.overallScore) }} />
                     )}
-                    <span style={{ fontSize: '1.02rem', fontWeight: 800, color: 'var(--text-main)' }}>
+                    <span
+                      style={{
+                        fontSize: '1.02rem',
+                        fontWeight: 800,
+                        color: result.feedbackCode === 'WRONG_LANGUAGE' ? '#991b1b' : 'var(--text-main)',
+                      }}
+                    >
                       {result.feedback}
                     </span>
                   </div>
+
+                  {result.feedbackCode === 'WRONG_LANGUAGE' && (
+                    <p style={{ margin: '0 0 6px 0', fontSize: '0.82rem', color: '#b91c1c', fontWeight: 600 }}>
+                      Hệ thống ghi nhận 0 điểm do phát âm không phải tiếng Trung. Lượt này không cộng điểm kinh nghiệm (XP).
+                    </p>
+                  )}
 
                   {result.recognizedText && (
                     <div
@@ -835,6 +904,19 @@ export const PronunciationPracticePage: React.FC = () => {
                     Mã đánh giá: <code>{result.feedbackCode}</code> • Thời điểm:{' '}
                     {new Date(result.assessedAt).toLocaleTimeString('vi-VN')}
                   </p>
+
+                  {result.feedbackCode === 'WRONG_LANGUAGE' && (
+                    <div className="mt-2.5">
+                      <button
+                        type="button"
+                        onClick={startRecording}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
+                      >
+                        <Mic size={14} />
+                        <span>Ghi âm lại từ mẫu này</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -914,11 +996,12 @@ export const PronunciationPracticePage: React.FC = () => {
                         <span
                           className="shrink-0 px-2.5 py-0.5 rounded-full text-xs font-extrabold"
                           style={{
-                            backgroundColor: `${getScoreColor(item.overallScore)}18`,
-                            color: getScoreColor(item.overallScore),
+                            backgroundColor:
+                              item.feedbackCode === 'WRONG_LANGUAGE' ? '#fee2e2' : `${getScoreColor(item.overallScore)}18`,
+                            color: item.feedbackCode === 'WRONG_LANGUAGE' ? '#dc2626' : getScoreColor(item.overallScore),
                           }}
                         >
-                          {item.overallScore} điểm
+                          {item.feedbackCode === 'WRONG_LANGUAGE' ? '0 (Sai tiếng)' : `${item.overallScore} điểm`}
                         </span>
                       </div>
                       <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
@@ -958,11 +1041,12 @@ export const PronunciationPracticePage: React.FC = () => {
                                 borderRadius: 'var(--radius-full)',
                                 fontSize: '0.82rem',
                                 fontWeight: 800,
-                                backgroundColor: `${getScoreColor(item.overallScore)}18`,
-                                color: getScoreColor(item.overallScore),
+                                backgroundColor:
+                                  item.feedbackCode === 'WRONG_LANGUAGE' ? '#fee2e2' : `${getScoreColor(item.overallScore)}18`,
+                                color: item.feedbackCode === 'WRONG_LANGUAGE' ? '#dc2626' : getScoreColor(item.overallScore),
                               }}
                             >
-                              {item.overallScore}
+                              {item.feedbackCode === 'WRONG_LANGUAGE' ? '0 (Sai tiếng)' : item.overallScore}
                             </span>
                           </td>
                           <td style={{ padding: '12px', textAlign: 'center', fontWeight: 600 }}>

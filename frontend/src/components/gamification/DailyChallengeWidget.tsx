@@ -22,6 +22,7 @@ interface DailyChallengeWidgetProps {
   streak?: StreakData | null
   loading?: boolean
   onRefresh?: () => void
+  onGoToClass?: () => void
 }
 
 export const DailyChallengeWidget: React.FC<DailyChallengeWidgetProps> = ({
@@ -29,6 +30,7 @@ export const DailyChallengeWidget: React.FC<DailyChallengeWidgetProps> = ({
   streak,
   loading = false,
   onRefresh,
+  onGoToClass,
 }) => {
   const navigate = useNavigate()
 
@@ -538,7 +540,7 @@ export const DailyChallengeWidget: React.FC<DailyChallengeWidgetProps> = ({
           {!vocabDone && (
             <button
               type="button"
-              onClick={() => navigate('/srs-review')}
+              onClick={() => navigate('/srs/review')}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -642,7 +644,7 @@ export const DailyChallengeWidget: React.FC<DailyChallengeWidgetProps> = ({
           {!exerciseDone && (
             <button
               type="button"
-              onClick={() => navigate('/classes')}
+              onClick={() => (onGoToClass ? onGoToClass() : navigate('/classes/join'))}
               style={{
                 display: 'flex',
                 alignItems: 'center',

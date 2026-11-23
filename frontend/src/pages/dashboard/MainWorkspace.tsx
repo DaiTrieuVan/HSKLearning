@@ -798,6 +798,15 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = () => {
                       loadStreak()
                       loadLevelData()
                     }}
+                    onGoToClass={() => {
+                      if (classesList.length === 1) {
+                        navigate(`/classes/${classesList[0].id}`)
+                      } else if (classesList.length > 1) {
+                        document.getElementById('student-classes-section')?.scrollIntoView({ behavior: 'smooth' })
+                      } else {
+                        navigate('/classes/join')
+                      }
+                    }}
                   />
 
                   <LevelProgressCard
@@ -881,7 +890,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = () => {
                 )}
 
                 {/* Student Classroom Section */}
-                <div style={{ marginTop: '36px' }}>
+                <div id="student-classes-section" style={{ marginTop: '36px' }}>
                   <div
                     style={{
                       display: 'flex',

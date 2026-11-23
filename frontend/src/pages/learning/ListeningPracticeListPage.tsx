@@ -1,137 +1,285 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useMemo, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  HelpCircle,
-  Award,
-  ArrowRight,
-  Filter,
-  Volume2,
+  Plus,
+  Search,
+  Headphones,
+  Play,
   AlertCircle,
   RefreshCw,
+  Trash2,
+  Lock,
+  Award,
+  HelpCircle,
+  ArrowRight,
+  Video,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import {
+  deleteListeningVideo,
+  getListeningVideos,
+  type ListeningVideoCategory,
+  type ListeningVideoItem,
+} from '../../api/listeningVideo'
 import { getListeningPractices, type ListeningPracticeItem } from '../../api/listening'
+import { AddListeningVideoDrawer } from '../../components/learning/AddListeningVideoDrawer'
+
+type CategoryTab = 'ALL' | ListeningVideoCategory | 'MCQ_EXERCISES'
+
+const CATEGORY_TABS: { key: CategoryTab; label: string }[] = [
+  { key: 'ALL', label: 'Tất cả chủ đề' },
+  { key: 'HSK_3_0', label: 'Giáo trình chuẩn HSK 3.0' },
+  { key: 'HSK_2_0', label: 'Giáo trình chuẩn HSK 2.0' },
+  { key: 'DAILY_CONVERSATION', label: 'Giao tiếp thực tế' },
+  { key: 'ANIMATION', label: 'Hoạt hình tiếng Trung' },
+  { key: 'BOYA', label: 'Bài khóa Boya' },
+  { key: 'CUSTOM', label: 'Video của tôi' },
+  { key: 'MCQ_EXERCISES', label: 'Bài nghe trắc nghiệm' },
+]
+
+function formatDurationBadge(seconds: number): string {
+  if (!seconds || seconds <= 0) return '1 phút'
+  if (seconds < 60) return `${seconds} giây`
+  const mins = Math.floor(seconds / 60)
+  const rem = seconds % 60
+  return rem > 0 ? `${mins} phút ${rem}s` : `${mins} phút`
+}
+
+function getHskBadgeColor(level: number): string {
+  switch (level) {
+    case 1:
+      return 'bg-emerald-500 text-white'
+    case 2:
+      return 'bg-sky-500 text-white'
+    case 3:
+      return 'bg-amber-500 text-white'
+    case 4:
+      return 'bg-orange-500 text-white'
+    case 5:
+      return 'bg-purple-500 text-white'
+    default:
+      return 'bg-rose-500 text-white'
+  }
+}
 
 export const ListeningPracticeListPage: React.FC = () => {
   const { user } = useAuth()
   const navigate = useNavigate()
 
-  const [practices, setPractices] = useState<ListeningPracticeItem[]>([])
+  const [videos, setVideos] = useState<ListeningVideoItem[]>([])
+  const [mcqPractices, setMcqPractices] = useState<ListeningPracticeItem[]>([])
   const [selectedHsk, setSelectedHsk] = useState<number | null>(null)
+  const [selectedCategory, setSelectedCategory] = useState<CategoryTab>('ALL')
+  const [searchQuery, setSearchQuery] = useState('')
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
 
-  const handleSelectHsk = (level: number | null) => {
-    setSelectedHsk(level)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
+  const [deletingId, setDeletingId] = useState<number | null>(null)
+
+  const isTeacherOrAdmin = Boolean(
+    user?.roles?.includes('TEACHER') || user?.roles?.includes('ADMIN') || user?.activeMode === 'TEACHER'
+  )
+
+  const loadData = useCallback(async () => {
+    if (!user) return
     setIsLoading(true)
     setError(null)
-  }
-
-  useEffect(() => {
-    let ignore = false
-    if (!user) return
-    getListeningPractices(user.token, selectedHsk || undefined)
-      .then((data) => {
-        if (!ignore) {
-          setPractices(data)
-        }
-      })
-      .catch((err: any) => {
-        if (!ignore) {
-          setError(err?.message || 'Không thể tải danh sách bài nghe. Vui lòng thử lại.')
-        }
-      })
-      .finally(() => {
-        if (!ignore) {
-          setIsLoading(false)
-        }
-      })
-    return () => {
-      ignore = true
+    try {
+      const [videoList, mcqList] = await Promise.all([
+        getListeningVideos(user.token, {
+          hskLevel: selectedHsk || undefined,
+        }),
+        getListeningPractices(user.token, selectedHsk || undefined).catch(() => [] as ListeningPracticeItem[]),
+      ])
+      setVideos(videoList)
+      setMcqPractices(mcqList)
+    } catch (err: any) {
+      setError(err?.message || 'Không thể tải danh sách bài luyện nghe. Vui lòng thử lại.')
+    } finally {
+      setIsLoading(false)
     }
   }, [selectedHsk, user])
 
-  const handleRetry = () => {
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  // Lọc phía client cho tìm kiếm & danh mục tức thì
+  const filteredVideos = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return videos.filter((v) => {
+      if (selectedCategory === 'CUSTOM' && !v.isOwner && v.category !== 'CUSTOM') return false
+      if (
+        selectedCategory !== 'ALL' &&
+        selectedCategory !== 'MCQ_EXERCISES' &&
+        selectedCategory !== 'CUSTOM' &&
+        v.category !== selectedCategory
+      ) {
+        return false
+      }
+      if (q && !v.title.toLowerCase().includes(q) && !(v.description || '').toLowerCase().includes(q)) {
+        return false
+      }
+      return true
+    })
+  }, [videos, selectedCategory, searchQuery])
+
+  // Gom nhóm theo chủ đề khi đang ở tab "Tất cả chủ đề"
+  const groupedSections = useMemo(() => {
+    if (selectedCategory !== 'ALL') {
+      const tabInfo = CATEGORY_TABS.find((t) => t.key === selectedCategory)
+      return filteredVideos.length > 0
+        ? [{ key: selectedCategory, label: tabInfo?.label || 'Bài luyện nghe', items: filteredVideos }]
+        : []
+    }
+
+    const order: { key: ListeningVideoCategory; label: string }[] = [
+      { key: 'HSK_3_0', label: 'Giáo trình chuẩn HSK 3.0' },
+      { key: 'HSK_2_0', label: 'Giáo trình chuẩn HSK 2.0' },
+      { key: 'DAILY_CONVERSATION', label: 'Giao tiếp thực tế' },
+      { key: 'ANIMATION', label: 'Hoạt hình tiếng Trung' },
+      { key: 'BOYA', label: 'Bài khóa Boya' },
+      { key: 'CUSTOM', label: 'Video của tôi' },
+    ]
+
+    return order
+      .map((sec) => ({
+        key: sec.key,
+        label: sec.label,
+        items: filteredVideos.filter((v) => v.category === sec.key),
+      }))
+      .filter((sec) => sec.items.length > 0)
+  }, [filteredVideos, selectedCategory])
+
+  const countByCategory = useMemo(() => {
+    const counts: Record<string, number> = {
+      ALL: videos.length,
+      MCQ_EXERCISES: mcqPractices.length,
+    }
+    for (const v of videos) {
+      counts[v.category] = (counts[v.category] || 0) + 1
+    }
+    counts.CUSTOM = videos.filter((v) => v.isOwner || v.category === 'CUSTOM').length
+    return counts
+  }, [videos, mcqPractices])
+
+  const handleDeleteVideo = async (videoId: number) => {
     if (!user) return
-    setIsLoading(true)
-    setError(null)
-    getListeningPractices(user.token, selectedHsk || undefined)
-      .then((data) => setPractices(data))
-      .catch((err: any) => setError(err?.message || 'Không thể tải danh sách bài nghe. Vui lòng thử lại.'))
-      .finally(() => setIsLoading(false))
-  }
-
-  const hskTabs = [
-    { label: 'Tất cả', value: null },
-    { label: 'HSK 1', value: 1 },
-    { label: 'HSK 2', value: 2 },
-    { label: 'HSK 3', value: 3 },
-    { label: 'HSK 4', value: 4 },
-    { label: 'HSK 5', value: 5 },
-    { label: 'HSK 6', value: 6 },
-  ]
-
-  const getHskColor = (level?: number) => {
-    switch (level) {
-      case 1:
-        return 'border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400'
-      case 2:
-        return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-      case 3:
-        return 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-      case 4:
-        return 'border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400'
-      case 5:
-        return 'border-purple-500/30 bg-purple-500/10 text-purple-600 dark:text-purple-400'
-      case 6:
-        return 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
-      default:
-        return 'border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
+    setDeletingId(videoId)
+    try {
+      await deleteListeningVideo(videoId, user.token)
+      setVideos((prev) => prev.filter((v) => v.id !== videoId))
+      setConfirmDeleteId(null)
+    } catch (err: any) {
+      setError(err?.message || 'Không thể xóa bài nghe.')
+    } finally {
+      setDeletingId(null)
     }
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-4">
-      {/* Bộ lọc cấp độ HSK */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center space-x-2">
-          <Filter className="h-4 w-4 text-slate-500" />
-          <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-            Cấp độ HSK:
-          </span>
+    <div className="max-w-7xl mx-auto space-y-5">
+      {/* 1. TOP TOOLBAR (Vocapy-style: + Thêm video, Search, HSK Level Pills) */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer transition-all active:scale-95 shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Thêm video của tôi</span>
+          </button>
+
+          {/* Search input */}
+          <div className="relative flex-1 min-w-[200px] max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              id="listening-search"
+              name="listeningSearch"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm bài nghe theo tiêu đề..."
+              className="w-full pl-9 pr-4 py-2 rounded-full border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none text-xs sm:text-sm text-slate-800"
+            />
+          </div>
+
+          {/* HSK Level Filter Pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { label: 'Tất cả cấp độ', value: null },
+              { label: 'HSK 1', value: 1 },
+              { label: 'HSK 2', value: 2 },
+              { label: 'HSK 3', value: 3 },
+              { label: 'HSK 4', value: 4 },
+              { label: 'HSK 5', value: 5 },
+              { label: 'HSK 6', value: 6 },
+            ].map((lv) => {
+              const active = selectedHsk === lv.value
+              return (
+                <button
+                  key={lv.label}
+                  type="button"
+                  onClick={() => setSelectedHsk(lv.value)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                    active
+                      ? 'bg-sky-500 text-white shadow-xs'
+                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {lv.label}
+                </button>
+              )
+            })}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {hskTabs.map((tab) => {
-            const active = selectedHsk === tab.value
+        {/* Category Filter Pills */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {CATEGORY_TABS.map((cat) => {
+            if (cat.key === 'MCQ_EXERCISES' && mcqPractices.length === 0) return null
+            const active = selectedCategory === cat.key
+            const count = countByCategory[cat.key] || 0
             return (
               <button
-                key={tab.label}
+                key={cat.key}
                 type="button"
-                onClick={() => handleSelectHsk(tab.value)}
-                className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                onClick={() => setSelectedCategory(cat.key)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                   active
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-slate-50 border border-slate-200 text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                {tab.label}
+                <span>{cat.label}</span>
+                {cat.key !== 'ALL' && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
+                      active ? 'bg-white/25 text-white' : 'bg-slate-200/80 text-slate-600'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
               </button>
             )
           })}
         </div>
       </div>
 
-      {/* Thông báo lỗi */}
+      {/* Error Alert */}
       {error && (
-        <div className="mb-6 flex items-start space-x-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200">
+        <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-800">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-500" />
-          <div className="flex-1">
-            <p className="text-sm font-medium">{error}</p>
+          <div className="flex-1 text-xs sm:text-sm">
+            <p className="font-semibold">{error}</p>
             <button
               type="button"
-              onClick={handleRetry}
-              className="mt-2 inline-flex items-center space-x-1.5 text-xs font-semibold text-rose-600 underline hover:text-rose-700 dark:text-rose-400"
+              onClick={() => void loadData()}
+              className="mt-1.5 inline-flex items-center gap-1 text-xs font-bold text-rose-700 underline cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>Thử lại</span>
@@ -142,94 +290,49 @@ export const ListeningPracticeListPage: React.FC = () => {
 
       {/* Loading Skeleton */}
       {isLoading ? (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3, 4, 5, 6].map((idx) => (
-            <div
-              key={idx}
-              className="animate-pulse rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
-            >
-              <div className="mb-4 flex items-center justify-between">
-                <div className="h-6 w-16 rounded-lg bg-slate-200 dark:bg-slate-800" />
-                <div className="h-6 w-20 rounded-lg bg-slate-200 dark:bg-slate-800" />
-              </div>
-              <div className="mb-2 h-5 w-3/4 rounded bg-slate-200 dark:bg-slate-800" />
-              <div className="mb-4 h-4 w-full rounded bg-slate-100 dark:bg-slate-800/60" />
-              <div className="mt-6 flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
-                <div className="h-4 w-20 rounded bg-slate-200 dark:bg-slate-800" />
-                <div className="h-9 w-28 rounded-xl bg-slate-200 dark:bg-slate-800" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="animate-pulse rounded-2xl border border-slate-200 bg-white overflow-hidden">
+              <div className="aspect-video bg-slate-200" />
+              <div className="p-4 space-y-2">
+                <div className="h-4 w-4/5 rounded bg-slate-200" />
+                <div className="h-3 w-1/2 rounded bg-slate-100" />
               </div>
             </div>
           ))}
         </div>
-      ) : practices.length === 0 ? (
-        /* Empty State */
-        <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-12 text-center dark:border-slate-700 dark:bg-slate-900">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-500 dark:bg-indigo-950/50 dark:text-indigo-400">
-            <Volume2 className="h-7 w-7" />
-          </div>
-          <h3 className="mt-4 text-base font-bold text-slate-800 dark:text-white">
-            Chưa có bài luyện nghe nào
-          </h3>
-          <p className="mx-auto mt-2 max-w-sm text-sm text-slate-500 dark:text-slate-400">
-            {selectedHsk
-              ? `Hiện tại chưa có bài nghe có âm thanh cho cấp độ HSK ${selectedHsk}.`
-              : 'Hiện tại chưa có bài luyện nghe nào sẵn sàng trong hệ thống.'}
-          </p>
-          {selectedHsk && (
-            <button
-              type="button"
-              onClick={() => handleSelectHsk(null)}
-              className="mt-4 inline-flex items-center space-x-1.5 rounded-xl bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300"
-            >
-              <span>Xem tất cả cấp độ</span>
-            </button>
-          )}
-        </div>
-      ) : (
-        /* Danh sách thẻ bài nghe */
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {practices.map((item) => (
+      ) : selectedCategory === 'MCQ_EXERCISES' ? (
+        /* Legacy MCQ Listening Practices Tab (Backward Compatibility HTT-10-CN-001) */
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {mcqPractices.map((item) => (
             <div
               key={item.id}
-              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:border-indigo-300 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-700"
+              className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-emerald-300 transition-all"
             >
               <div>
-                {/* Header thẻ: HSK badge & Số câu hỏi */}
-                <div className="mb-4 flex items-center justify-between">
-                  <span
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-bold ${getHskColor(
-                      item.hskLevel
-                    )}`}
-                  >
+                <div className="mb-3 flex items-center justify-between">
+                  <span className={`rounded-lg px-2.5 py-0.5 text-xs font-extrabold ${getHskBadgeColor(item.hskLevel || 1)}`}>
                     HSK {item.hskLevel || 1}
                   </span>
-
-                  <span className="inline-flex items-center space-x-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
                     <HelpCircle className="h-3.5 w-3.5" />
                     <span>{item.questionCount} câu hỏi</span>
                   </span>
                 </div>
-
-                {/* Tiêu đề & Mô tả */}
-                <h3 className="text-base font-bold text-slate-900 transition group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
-                  {item.title}
-                </h3>
-                <p className="mt-2 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
-                  {item.description || 'Bài luyện nghe hiểu tiếng Trung theo ngữ cảnh đàm thoại.'}
+                <h3 className="text-sm font-extrabold text-slate-900">{item.title}</h3>
+                <p className="mt-1.5 line-clamp-2 text-xs text-slate-500">
+                  {item.description || 'Bài luyện nghe hiểu trắc nghiệm theo ngữ cảnh đàm thoại.'}
                 </p>
               </div>
-
-              {/* Footer thẻ: Điểm số & Nút làm bài */}
-              <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 dark:border-slate-800">
-                <div className="flex items-center space-x-1 text-xs font-semibold text-slate-600 dark:text-slate-400">
+              <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-600">
                   <Award className="h-4 w-4 text-amber-500" />
-                  <span>{item.totalPoints} điểm</span>
-                </div>
-
+                  {item.totalPoints} điểm
+                </span>
                 <button
                   type="button"
                   onClick={() => navigate(`/listening/${item.id}`)}
-                  className="inline-flex items-center space-x-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm shadow-indigo-600/30 transition hover:bg-indigo-500 active:scale-95"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-xs font-extrabold text-white cursor-pointer"
                 >
                   <span>Bắt đầu nghe</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -238,8 +341,192 @@ export const ListeningPracticeListPage: React.FC = () => {
             </div>
           ))}
         </div>
+      ) : groupedSections.length === 0 ? (
+        /* Empty State */
+        <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-12 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+            <Video className="h-7 w-7" />
+          </div>
+          <h3 className="mt-4 text-base font-extrabold text-slate-800">Không tìm thấy bài luyện nghe phù hợp</h3>
+          <p className="mx-auto mt-1.5 max-w-md text-xs sm:text-sm text-slate-500">
+            Thử đổi bộ lọc cấp độ/chủ đề hoặc tự thêm video YouTube yêu thích của bạn để luyện nghe chép chính tả ngay!
+          </p>
+          <div className="mt-5 flex items-center justify-center gap-2.5">
+            {(selectedHsk || selectedCategory !== 'ALL' || searchQuery) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedHsk(null)
+                  setSelectedCategory('ALL')
+                  setSearchQuery('')
+                }}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Đặt lại bộ lọc
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Thêm video YouTube</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        /* Grouped Video Sections (Vocapy Catalog Style) */
+        <div className="space-y-7">
+          {groupedSections.map((section) => (
+            <section key={section.key} className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base sm:text-lg font-extrabold text-slate-900 m-0">
+                  {section.label}
+                </h2>
+                <span className="text-xs font-bold text-slate-400">{section.items.length} bài nghe</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {section.items.map((video) => (
+                  <div
+                    key={video.id}
+                    onClick={() => navigate(`/listening/videos/${video.id}`)}
+                    className="group bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md hover:border-emerald-300 hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col justify-between"
+                  >
+                    <div>
+                      {/* Thumbnail 16:9 with Badges */}
+                      <div className="relative aspect-video bg-slate-900 overflow-hidden">
+                        <img
+                          src={video.thumbnailUrl}
+                          alt={video.title}
+                          loading="lazy"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/20" />
+
+                        {/* Play Count Badge (Top Left) */}
+                        <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/65 backdrop-blur-xs text-white text-[11px] font-bold">
+                          <Headphones className="w-3 h-3" />
+                          <span>{video.playCount.toLocaleString('vi-VN')}</span>
+                        </span>
+
+                        {/* HSK Badge (Top Right) */}
+                        <span
+                          className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold shadow-xs ${getHskBadgeColor(
+                            video.hskLevel
+                          )}`}
+                        >
+                          HSK {video.hskLevel}
+                        </span>
+
+                        {/* Duration Badge (Bottom Right) */}
+                        <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/75 text-white text-[11px] font-bold">
+                          {formatDurationBadge(video.durationSeconds)}
+                        </span>
+
+                        {/* Private indicator */}
+                        {video.visibility === 'PRIVATE' && (
+                          <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/90 text-white text-[10px] font-extrabold">
+                            <Lock className="w-2.5 h-2.5" />
+                            <span>Cá nhân</span>
+                          </span>
+                        )}
+
+                        {/* Hover Play Icon */}
+                        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="w-11 h-11 rounded-full bg-emerald-500/95 text-white flex items-center justify-center shadow-lg">
+                            <Play className="w-5 h-5 fill-white ml-0.5" />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Title & Cue Count */}
+                      <div className="p-3.5 pb-2">
+                        <h3 className="text-sm font-extrabold text-slate-900 line-clamp-2 group-hover:text-emerald-700 transition-colors leading-snug">
+                          {video.title}
+                        </h3>
+                      </div>
+                    </div>
+
+                    {/* Footer: Progress Bar & Owner Delete Inline */}
+                    <div className="px-3.5 pb-3.5 pt-1 space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                        <span>
+                          {video.completedCueCount}/{video.cueCount} câu lời thoại
+                        </span>
+                        <span className={video.progressPercent === 100 ? 'text-emerald-600 font-extrabold' : ''}>
+                          {video.progressPercent}%
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-500 rounded-full transition-all"
+                          style={{ width: `${video.progressPercent}%` }}
+                        />
+                      </div>
+
+                      {video.isOwner && (
+                        <div
+                          className="pt-1.5 border-t border-slate-100 flex items-center justify-end gap-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {confirmDeleteId === video.id ? (
+                            <>
+                              <span className="text-[11px] font-bold text-rose-700">Xóa bài này?</span>
+                              <button
+                                type="button"
+                                disabled={deletingId === video.id}
+                                onClick={() => void handleDeleteVideo(video.id)}
+                                className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Xác nhận
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold cursor-pointer"
+                              >
+                                Hủy
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(video.id)}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-400 hover:text-rose-600 cursor-pointer"
+                              title="Xóa video bài nghe"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Xóa</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {/* Slide-Over Drawer for Adding YouTube Videos (Zero Modal) */}
+      {user && (
+        <AddListeningVideoDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          token={user.token}
+          isTeacherOrAdmin={isTeacherOrAdmin}
+          onCreated={(created) => {
+            void loadData()
+            navigate(`/listening/videos/${created.id}`)
+          }}
+        />
       )}
     </div>
   )
 }
+
 export default ListeningPracticeListPage

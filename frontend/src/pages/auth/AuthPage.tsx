@@ -1,11 +1,13 @@
 import React, { useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, AlertCircle } from 'lucide-react'
+import { useAuth } from '../../context/AuthContext'
 import { RegisterForm } from './RegisterForm'
 import { LoginForm } from './LoginForm'
 import { ForgotPasswordView } from './ForgotPasswordView'
 import { ResetPasswordView } from './ResetPasswordView'
 
 export const AuthPage: React.FC = () => {
+  const { sessionExpiredNotice, clearSessionExpiredNotice } = useAuth()
   const [activeTab, setActiveTab] = useState<'register' | 'login' | 'forgot' | 'reset'>('login')
   const [resetToken, setResetToken] = useState('')
   const [registeredEmail, setRegisteredEmail] = useState<string>('')
@@ -29,6 +31,23 @@ export const AuthPage: React.FC = () => {
       <main className="flex-1 flex items-center justify-center px-4 py-5 sm:py-8">
         <div className="w-full max-w-[420px]">
           <div className="game-card p-5 sm:p-6 bg-white">
+            {/* Session Expired Inline Banner (Zero Modal) */}
+            {sessionExpiredNotice && (
+              <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start justify-between gap-2 text-xs text-amber-900">
+                <div className="flex items-start gap-2">
+                  <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                  <span className="font-semibold leading-snug">{sessionExpiredNotice}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={clearSessionExpiredNotice}
+                  className="text-amber-700 hover:text-amber-950 font-bold shrink-0 cursor-pointer bg-transparent border-none p-0"
+                >
+                  Đóng
+                </button>
+              </div>
+            )}
+
             {/* Pill Tabs for Register / Login (hidden if in forgot/reset view) */}
             {activeTab !== 'forgot' && activeTab !== 'reset' && (
               <div

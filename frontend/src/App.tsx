@@ -1,4 +1,5 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { useEffect } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { AuthPage } from './pages/auth/AuthPage'
 import { MainWorkspace } from './pages/dashboard/MainWorkspace'
@@ -49,6 +50,15 @@ import { AppLayout } from './layouts/AppLayout'
 
 function AppRoutes() {
   const { isLoggedIn, user } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  // Đảm bảo luôn reset đường dẫn về '/' khi đăng xuất hoặc hết phiên đăng nhập
+  useEffect(() => {
+    if (!isLoggedIn && location.pathname !== '/') {
+      navigate('/', { replace: true })
+    }
+  }, [isLoggedIn, location.pathname, navigate])
 
   if (!isLoggedIn) {
     return <AuthPage />
@@ -78,7 +88,7 @@ function AppRoutes() {
         <Route path="/private-vocab" element={<PrivateVocabManagementPage />} />
         <Route path="/questions" element={<QuestionBankPage />} />
         <Route path="/exercises" element={<ExerciseManagementPage />} />
-        <Route path="/mock-exams" element={<MockExamManagementPage />} />
+        <Route path="/mock-exams" element={isTeacher ? <MockExamManagementPage /> : <Navigate to="/hsk30/exams" replace />} />
         <Route path="/mock-exams/history" element={<MockExamHistoryPage />} />
         <Route path="/hsk30/exams" element={<Hsk30ExamManagementPage />} />
         <Route path="/classes/create" element={<CreateClassPage />} />

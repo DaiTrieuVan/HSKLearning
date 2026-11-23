@@ -205,16 +205,23 @@ export const ClassDetailPage: React.FC = () => {
   }, [user, classId, isTeacher])
 
   useEffect(() => {
+    if (classroom && user && isTeacher) {
+      loadMembers()
+    }
+  }, [classroom?.id, isTeacher])
+
+  useEffect(() => {
     if (classroom && user) {
+      setError(null)
       if (activeTab === 'VOCAB_SETS') {
         loadClassVocabSets()
       } else if (activeTab === 'ASSIGNMENTS') {
         loadClassAssignments()
-      } else {
+      } else if ((activeTab === 'MEMBERS' || activeTab === 'REMOVED') && isTeacher) {
         loadMembers()
       }
     }
-  }, [classroom, activeTab])
+  }, [classroom, activeTab, isTeacher])
 
   const loadClassAssignments = async () => {
     if (!classroom || !user) return
@@ -936,7 +943,7 @@ export const ClassDetailPage: React.FC = () => {
                   Bài tập đã giao cho lớp
                 </h3>
                 <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                  Danh sách bài tập và hạn nộp (QTN-01, QTN-09, QTN-10)
+                  Danh sách bài tập và hạn nộp
                 </p>
               </div>
 

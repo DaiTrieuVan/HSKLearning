@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, BookOpen, Check, Copy, AlertCircle, Loader2, PlusCircle } from 'lucide-react'
+import { BookOpen, Check, Copy, AlertCircle, Loader2, PlusCircle } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { createClass, type ClassItem } from '../../api/classroom'
 import { ApiError } from '../../api/auth'
@@ -53,33 +53,9 @@ export const CreateClassPage: React.FC = () => {
   }
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: 'var(--bg-page)', padding: '32px 20px' }}>
-      <div style={{ maxWidth: '680px', margin: '0 auto' }}>
-        {/* Back navigation */}
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-md)',
-            border: '1.5px solid var(--border-card)',
-            backgroundColor: '#ffffff',
-            color: 'var(--text-main)',
-            fontWeight: 700,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            marginBottom: '20px',
-            transition: 'all 0.2s',
-          }}
-        >
-          <ArrowLeft size={18} />
-          <span>Quay lại Bảng điều khiển</span>
-        </button>
-
-        <div className="game-card" style={{ padding: '36px', backgroundColor: '#ffffff' }}>
+    <div className="w-full max-w-2xl mx-auto py-2 sm:py-4">
+      <div>
+        <div className="game-card p-5 sm:p-9 bg-white">
           {createdClass ? (
             <div style={{ textAlign: 'center', padding: '16px 0' }}>
               <div

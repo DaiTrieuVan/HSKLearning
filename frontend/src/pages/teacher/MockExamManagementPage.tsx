@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
 import {
   GraduationCap,
   Clock,
@@ -48,7 +47,6 @@ interface DraftSection {
 
 export const MockExamManagementPage: React.FC = () => {
   const { user } = useAuth()
-  const navigate = useNavigate()
 
   // State danh sách đề thi thử
   const [mockExams, setMockExams] = useState<MockExamItem[]>([])
@@ -377,32 +375,21 @@ export const MockExamManagementPage: React.FC = () => {
 
   return (
     <div className="w-full max-w-6xl mx-auto pb-16 sm:pb-20 space-y-4 sm:space-y-5">
-      {/* Compact Top Action Bar (Title block removed) */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+      {/* Compact Top Action Bar */}
+      <div className={`flex flex-wrap items-center gap-2.5 sm:gap-3 ${!isCreating ? 'justify-end' : 'justify-between'}`}>
         {!isCreating ? (
-          <>
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap"
-            >
-              <ArrowLeft className="w-4 h-4 shrink-0" />
-              <span>Quay lại Bảng điều khiển</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setIsCreating(true)
-                setErrorMessage(null)
-                setSuccessMessage(null)
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--primary)] hover:opacity-95 text-white font-bold rounded-xl shadow-sm transition text-xs sm:text-sm whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Tạo đề thi mới</span>
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => {
+              setIsCreating(true)
+              setErrorMessage(null)
+              setSuccessMessage(null)
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--primary)] hover:opacity-95 text-white font-bold rounded-xl shadow-sm transition text-xs sm:text-sm whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Tạo đề thi mới</span>
+          </button>
         ) : (
           <button
             type="button"

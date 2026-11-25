@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft,
   BookOpen,
   Volume2,
   PlusCircle,
@@ -253,31 +252,8 @@ export const HskCurriculumPage: React.FC = () => {
   }
 
   return (
-    <div
-      className="min-h-screen overflow-x-hidden px-3.5 py-4 sm:px-5 sm:py-8"
-      style={{ backgroundColor: 'var(--bg-page)' }}
-    >
-      <div className="max-w-[1200px] mx-auto w-full">
-        {/* Top bar */}
-        <div className="flex flex-wrap justify-between items-center gap-3 mb-4 sm:mb-6">
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="inline-flex items-center gap-2 px-3.5 py-2 sm:px-4 cursor-pointer transition-all"
-            style={{
-              borderRadius: 'var(--radius-md)',
-              border: '1.5px solid var(--border-card)',
-              backgroundColor: '#ffffff',
-              color: 'var(--text-main)',
-              fontWeight: 700,
-              fontSize: '0.88rem',
-            }}
-          >
-            <ArrowLeft size={18} />
-            <span>Quay lại Bảng điều khiển</span>
-          </button>
-        </div>
-
+    <div className="w-full max-w-[1200px] mx-auto pb-8">
+      <div className="w-full">
         {/* Hero banner */}
         <div
           className="game-card p-4 sm:p-7 bg-white mb-5 sm:mb-6 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-4 sm:gap-5"

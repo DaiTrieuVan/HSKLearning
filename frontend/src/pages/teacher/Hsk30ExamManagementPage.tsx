@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft,
   BookOpen,
   Headphones,
   Play,
@@ -68,19 +67,9 @@ export const Hsk30ExamManagementPage: React.FC = () => {
 
   return (
     <div className="w-full max-w-6xl mx-auto space-y-4 sm:space-y-5 text-slate-800 pb-8">
-      {/* Compact Top Action Bar (Bulky hero/title block removed) */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap"
-        >
-          <ArrowLeft className="w-4 h-4 shrink-0" />
-          <span>Quay lại Bảng điều khiển</span>
-        </button>
-
-        {/* Teacher Quick Seed Button */}
-        {isTeacherOrAdmin && (
+      {/* Teacher Quick Seed Button */}
+      {isTeacherOrAdmin && (
+        <div className="flex flex-wrap items-center justify-end gap-2.5 sm:gap-3">
           <button
             type="button"
             onClick={handleSeedSampleExam}
@@ -94,8 +83,8 @@ export const Hsk30ExamManagementPage: React.FC = () => {
             )}
             <span>Tạo đề thi mẫu HSK 1 (40 câu)</span>
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Success / Error Alerts */}
       {successMessage && (

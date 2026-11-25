@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft,
   Loader2,
   Copy,
   Check,
@@ -570,32 +569,10 @@ export const ClassDetailPage: React.FC = () => {
   const removedMembers = members.filter((m) => m.status === 'REMOVED' || m.status === 'LEFT')
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: 'var(--bg-page)', padding: '32px 20px' }}>
-      <div style={{ maxWidth: '960px', margin: '0 auto' }}>
-        {/* Back navigation */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '8px 16px',
-              borderRadius: 'var(--radius-md)',
-              border: '1.5px solid var(--border-card)',
-              backgroundColor: '#ffffff',
-              color: 'var(--text-main)',
-              fontWeight: 700,
-              fontSize: '0.88rem',
-              cursor: 'pointer',
-              transition: 'all 0.2s',
-            }}
-          >
-            <ArrowLeft size={18} />
-            <span>Quay lại Bảng điều khiển</span>
-          </button>
-
+    <div className="w-full max-w-5xl mx-auto py-1 sm:py-2 pb-10">
+      <div>
+        {/* Class action bar */}
+        <div className="flex flex-wrap justify-end items-center gap-2 mb-4 sm:mb-5">
           <div style={{ display: 'flex', gap: '8px' }}>
             {isTeacher && classroom.status === 'ACTIVE' && (
               <button

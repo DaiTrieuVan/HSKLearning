@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft,
   Search,
   Filter,
   Plus,
@@ -309,14 +308,6 @@ export const PrivateVocabManagementPage: React.FC = () => {
         {/* Navigation & Header */}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-4 sm:mb-5">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[var(--radius-md)] border-[1.5px] border-[var(--border-card)] bg-white font-bold text-xs sm:text-[0.86rem] cursor-pointer whitespace-nowrap"
-            >
-              <ArrowLeft size={16} />
-              <span>Bảng điều khiển</span>
-            </button>
             <button
               type="button"
               onClick={() => navigate('/vocab-sets')}

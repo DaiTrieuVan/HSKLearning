@@ -1,7 +1,6 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft,
   User,
   Lock,
   Mail,
@@ -128,33 +127,9 @@ export const UserProfilePage: React.FC = () => {
   }
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: 'var(--bg-page)', padding: '32px 20px' }}>
-      <div style={{ maxWidth: '640px', margin: '0 auto' }}>
-        {/* Back navigation */}
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-md)',
-            border: '1.5px solid var(--border-card)',
-            backgroundColor: '#ffffff',
-            color: 'var(--text-main)',
-            fontWeight: 700,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            marginBottom: '20px',
-            transition: 'all 0.2s',
-          }}
-        >
-          <ArrowLeft size={18} />
-          <span>Quay lại Bảng điều khiển</span>
-        </button>
-
-        <div className="game-card" style={{ padding: '32px', backgroundColor: '#ffffff' }}>
+    <div className="w-full max-w-2xl mx-auto py-2 sm:py-4">
+      <div>
+        <div className="game-card p-5 sm:p-8 bg-white">
           {/* Header */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '24px' }}>
             <div
@@ -379,22 +354,6 @@ export const UserProfilePage: React.FC = () => {
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
                 <button
-                  type="button"
-                  onClick={() => navigate('/')}
-                  style={{
-                    padding: '10px 18px',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1.5px solid var(--border-card)',
-                    backgroundColor: '#ffffff',
-                    color: 'var(--text-muted)',
-                    fontWeight: 700,
-                    fontSize: '0.88rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Quay lại
-                </button>
-                <button
                   type="submit"
                   disabled={infoLoading || !fullName.trim()}
                   className="btn-gamified btn-primary"
@@ -510,22 +469,6 @@ export const UserProfilePage: React.FC = () => {
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => navigate('/')}
-                  style={{
-                    padding: '10px 18px',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1.5px solid var(--border-card)',
-                    backgroundColor: '#ffffff',
-                    color: 'var(--text-muted)',
-                    fontWeight: 700,
-                    fontSize: '0.88rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Quay lại
-                </button>
                 <button
                   type="submit"
                   disabled={passLoading || !currentPassword || !newPassword}

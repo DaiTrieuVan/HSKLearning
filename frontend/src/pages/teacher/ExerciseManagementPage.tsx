@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft,
   Plus,
   CheckCircle2,
   AlertCircle,
@@ -487,33 +486,22 @@ export const ExerciseManagementPage: React.FC = () => {
   return (
     <div className="w-full max-w-7xl mx-auto space-y-4 sm:space-y-5 text-slate-800">
       {/* Compact Top Action Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-2.5">
         <button
-          onClick={() => navigate('/')}
-          className="inline-flex items-center gap-2 self-start px-3.5 py-2 text-sm font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl shadow-xs transition whitespace-nowrap"
-          title="Quay lại bàn làm việc"
+          onClick={() => navigate('/questions')}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap"
         >
-          <ArrowLeft className="w-4 h-4 shrink-0" />
-          <span>Quay lại Bảng điều khiển</span>
+          <HelpCircle className="w-4 h-4 shrink-0 text-indigo-600" />
+          <span>Ngân hàng câu hỏi</span>
         </button>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-          <button
-            onClick={() => navigate('/questions')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap"
-          >
-            <HelpCircle className="w-4 h-4 shrink-0 text-indigo-600" />
-            <span>Ngân hàng câu hỏi</span>
-          </button>
-
-          <button
-            onClick={handleOpenCreateDrawer}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-700 text-white font-medium rounded-xl shadow-sm transition text-xs sm:text-sm whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Tạo bài tập mới</span>
-          </button>
-        </div>
+        <button
+          onClick={handleOpenCreateDrawer}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-700 text-white font-medium rounded-xl shadow-sm transition text-xs sm:text-sm whitespace-nowrap"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>Tạo bài tập mới</span>
+        </button>
       </div>
 
       {/* Main Content */}

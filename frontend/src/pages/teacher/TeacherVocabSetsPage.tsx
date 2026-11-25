@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft,
   Plus,
   Trash2,
   Share2,
@@ -381,18 +380,6 @@ export const TeacherVocabSetsPage: React.FC = () => {
   return (
     <div className="w-full max-w-[1100px] mx-auto">
       <div>
-        {/* Header & Back navigation */}
-        <div className="flex items-center justify-between mb-4 sm:mb-5">
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[var(--radius-md)] border-[1.5px] border-[var(--border-card)] bg-white text-[var(--text-main)] font-bold text-xs sm:text-sm cursor-pointer whitespace-nowrap"
-          >
-            <ArrowLeft size={16} />
-            <span>Quay lại Bảng điều khiển</span>
-          </button>
-        </div>
-
         {/* Success Alert */}
         {successMessage && (
           <div

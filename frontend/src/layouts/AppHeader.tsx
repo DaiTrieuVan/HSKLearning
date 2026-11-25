@@ -32,8 +32,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
   return (
     <header className="print:hidden h-14 sm:h-16 bg-white border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-30">
-      {/* Left: Mobile/Tablet hamburger & Greeting */}
-      <div className="flex items-center gap-2 sm:gap-3.5 min-w-0 flex-1">
+      {/* Left: Mobile/Tablet hamburger */}
+      <div className="flex items-center gap-2 min-w-0 flex-1">
         {onToggleMobileSidebar && (
           <button
             type="button"
@@ -44,42 +44,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             <Menu size={20} />
           </button>
         )}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          <span className="hidden sm:inline text-sm text-slate-500 shrink-0">
-            Xin chào,
-          </span>
-          <span className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
-            {user?.fullName || 'Bạn học'}
-          </span>
-          <span
-            className="hidden sm:inline-flex shrink-0"
-            style={{
-              fontSize: '0.72rem',
-              fontWeight: 800,
-              padding: '2px 8px',
-              borderRadius: 'var(--radius-full)',
-              backgroundColor: isAdmin ? '#fee2e2' : isTeacher ? '#fef3c7' : 'var(--primary-light)',
-              color: isAdmin ? '#991b1b' : isTeacher ? '#b45309' : 'var(--primary)',
-            }}
-          >
-            {isAdmin ? 'ADMIN' : isTeacher ? 'GIÁO VIÊN' : 'HỌC SINH'}
-          </span>
-          <span
-            className="hidden md:inline-flex items-center gap-1 shrink-0"
-            style={{
-              fontSize: '0.72rem',
-              fontWeight: 700,
-              color: 'var(--jade-green-shadow)',
-              backgroundColor: 'var(--jade-green-light)',
-              padding: '2px 8px',
-              borderRadius: 'var(--radius-full)',
-            }}
-            title="Phiên làm việc đang hoạt động và đồng bộ"
-          >
-            <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--jade-green)' }} />
-            Đang hoạt động
-          </span>
-        </div>
       </div>
 
       {/* Right: Gamification Badges & Mode Switcher */}

@@ -141,6 +141,16 @@ export const Hsk30TakeExamPage: React.FC = () => {
     }
   }
 
+  const handleJumpToQuestion = (sectionId: number | undefined, questionId: number) => {
+    if (sectionId && sectionId !== activeSectionId) {
+      setActiveSectionId(sectionId)
+      // Wait for React to mount the target section before scrolling to its question card
+      window.setTimeout(() => scrollToQuestion(questionId), 80)
+      return
+    }
+    scrollToQuestion(questionId)
+  }
+
   const handleAutoSubmit = () => {
     handleSubmit()
   }
@@ -506,9 +516,9 @@ export const Hsk30TakeExamPage: React.FC = () => {
 
       {/* Main Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-5 lg:gap-6 items-start">
-        {/* Left 3 cols: Sections & Questions */}
-        <div className="lg:col-span-3 space-y-5 sm:space-y-6 min-w-0">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px] gap-5 lg:gap-6 items-start">
+        {/* Left main column: Sections & Questions */}
+        <div className="space-y-5 sm:space-y-6 min-w-0">
           {/* Section Navigation Tabs */}
           <div className="flex flex-col sm:flex-row gap-1.5 p-1.5 bg-white rounded-2xl border border-slate-200 shadow-xs">
             {exam?.sections.map((sec) => (
@@ -785,17 +795,17 @@ export const Hsk30TakeExamPage: React.FC = () => {
             ))}
         </div>
 
-        {/* Right 1 col: Sticky Question Palette & Submit Bar */}
-        <div className="lg:col-span-1">
-          <div className="lg:sticky lg:top-20 space-y-4 sm:space-y-5">
+        {/* Right sidebar: Sticky Question Palette & Submit Bar */}
+        <aside className="lg:sticky lg:top-[84px] lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto space-y-4 sm:space-y-5">
             {/* Palette Card */}
             <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
-                  <LayoutGrid className="w-4 h-4 text-emerald-600 shrink-0" /> Bảng câu hỏi (40 câu)
+                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5 whitespace-nowrap">
+                  <LayoutGrid className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Bảng câu hỏi</span>
                 </h3>
-                <span className="text-xs text-slate-500 font-mono whitespace-nowrap">
-                  {answeredCount}/40 đã chọn
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap tabular-nums">
+                  {answeredCount}/{totalQuestionsCount} câu
                 </span>
               </div>
 
@@ -803,13 +813,13 @@ export const Hsk30TakeExamPage: React.FC = () => {
               <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                 <div
                   className="bg-emerald-500 h-full rounded-full transition-all duration-300"
-                  style={{ width: `${(answeredCount / 40) * 100}%` }}
+                  style={{ width: `${totalQuestionsCount > 0 ? (answeredCount / totalQuestionsCount) * 100 : 0}%` }}
                 />
               </div>
 
               {/* Section 1 palette (1–20) */}
               <div className="space-y-1.5">
-                <span className="text-xs font-semibold text-sky-700 flex items-center gap-1">
+                <span className="text-xs font-semibold text-sky-700 flex items-center gap-1 whitespace-nowrap">
                   <Headphones className="w-3.5 h-3.5 shrink-0" /> 听力 - Phần Nghe (1–20)
                 </span>
                 <div className="grid grid-cols-5 sm:grid-cols-10 lg:grid-cols-5 gap-1.5">
@@ -821,11 +831,8 @@ export const Hsk30TakeExamPage: React.FC = () => {
                       <button
                         key={q.questionId}
                         type="button"
-                        onClick={() => {
-                          if (exam?.sections[0]) setActiveSectionId(exam.sections[0].sectionId)
-                          scrollToQuestion(q.questionId)
-                        }}
-                        className={`h-8 rounded-lg text-xs font-bold transition flex items-center justify-center ${
+                        onClick={() => handleJumpToQuestion(exam?.sections[0]?.sectionId, q.questionId)}
+                        className={`h-8 rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
                           isAnswered
                             ? 'bg-emerald-600 text-white shadow-xs'
                             : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200'
@@ -840,7 +847,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
 
               {/* Section 2 palette (21–40) */}
               <div className="space-y-1.5 pt-2.5 border-t border-slate-100">
-                <span className="text-xs font-semibold text-emerald-700 flex items-center gap-1">
+                <span className="text-xs font-semibold text-emerald-700 flex items-center gap-1 whitespace-nowrap">
                   <BookOpen className="w-3.5 h-3.5 shrink-0" /> 阅读 - Phần Đọc (21–40)
                 </span>
                 <div className="grid grid-cols-5 sm:grid-cols-10 lg:grid-cols-5 gap-1.5">
@@ -852,11 +859,8 @@ export const Hsk30TakeExamPage: React.FC = () => {
                       <button
                         key={q.questionId}
                         type="button"
-                        onClick={() => {
-                          if (exam?.sections[1]) setActiveSectionId(exam.sections[1].sectionId)
-                          scrollToQuestion(q.questionId)
-                        }}
-                        className={`h-8 rounded-lg text-xs font-bold transition flex items-center justify-center ${
+                        onClick={() => handleJumpToQuestion(exam?.sections[1]?.sectionId, q.questionId)}
+                        className={`h-8 rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
                           isAnswered
                             ? 'bg-emerald-600 text-white shadow-xs'
                             : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200'
@@ -873,7 +877,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowSubmitConfirm(true)}
-                className="w-full mt-2 py-2.5 sm:py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition flex items-center justify-center gap-2 shadow-xs whitespace-nowrap"
+                className="w-full mt-2 py-2.5 sm:py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition flex items-center justify-center gap-2 shadow-xs whitespace-nowrap cursor-pointer"
               >
                 <Send className="w-4 h-4 shrink-0" />
                 <span>Nộp bài thi</span>
@@ -901,7 +905,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                     type="button"
                     disabled={isSubmitting}
                     onClick={() => handleSubmit()}
-                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     {isSubmitting ? (
                       <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -915,15 +919,14 @@ export const Hsk30TakeExamPage: React.FC = () => {
                     type="button"
                     disabled={isSubmitting}
                     onClick={() => setShowSubmitConfirm(false)}
-                    className="py-2.5 px-3.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold text-xs transition whitespace-nowrap"
+                    className="py-2.5 px-3.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold text-xs transition whitespace-nowrap cursor-pointer"
                   >
                     Làm tiếp
                   </button>
                 </div>
               </div>
             )}
-          </div>
-        </div>
+        </aside>
       </div>
     </main>
   </div>

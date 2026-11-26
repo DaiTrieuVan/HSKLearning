@@ -13,11 +13,13 @@ import {
   Award,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
   assessPronunciation,
-  getPronunciationHistory,
+  getPronunciationHistoryPage,
   type PronunciationAssessmentResult,
   type PronunciationHistoryItem,
 } from '../../api/pronunciation'
@@ -68,8 +70,14 @@ export const PronunciationPracticePage: React.FC = () => {
   const [assessmentError, setAssessmentError] = useState<string | null>(null)
   const [validationWarning, setValidationWarning] = useState<string | null>(null)
 
-  // Lịch sử luyện tập (TC-05)
+  // Lịch sử luyện tập có phân trang 10 lượt/trang (TC-05)
+  const HISTORY_PAGE_SIZE = 10
   const [historyList, setHistoryList] = useState<PronunciationHistoryItem[]>([])
+  const [historyPage, setHistoryPage] = useState(0)
+  const [historyTotalElements, setHistoryTotalElements] = useState(0)
+  const [historyTotalPages, setHistoryTotalPages] = useState(0)
+  const [historyHasNext, setHistoryHasNext] = useState(false)
+  const [historyHasPrevious, setHistoryHasPrevious] = useState(false)
   const [showHistory, setShowHistory] = useState(true)
   const [isLoadingHistory, setIsLoadingHistory] = useState(false)
 
@@ -80,26 +88,51 @@ export const PronunciationPracticePage: React.FC = () => {
   const timerRef = useRef<number | null>(null)
   const recordingStartTimeRef = useRef<number>(0)
 
-  // Tải lịch sử người dùng
+  // Tải trang lịch sử người dùng (10 lượt/trang)
+  const fetchHistoryPage = useCallback(
+    (targetPage: number) => {
+      if (!user) return
+      setIsLoadingHistory(true)
+      getPronunciationHistoryPage(user.token, targetPage, HISTORY_PAGE_SIZE)
+        .then((data) => {
+          setHistoryList(data.items)
+          setHistoryPage(data.page)
+          setHistoryTotalElements(data.totalElements)
+          setHistoryTotalPages(data.totalPages)
+          setHistoryHasNext(data.hasNext)
+          setHistoryHasPrevious(data.hasPrevious)
+        })
+        .catch(() => {})
+        .finally(() => setIsLoadingHistory(false))
+    },
+    [user]
+  )
+
   const refreshHistory = () => {
-    if (!user) return
-    setIsLoadingHistory(true)
-    getPronunciationHistory(user.token, 15)
-      .then((data) => setHistoryList(data))
-      .catch(() => {})
-      .finally(() => setIsLoadingHistory(false))
+    fetchHistoryPage(0)
   }
 
   useEffect(() => {
     if (!user) return
     let active = true
-    getPronunciationHistory(user.token, 15)
+    setIsLoadingHistory(true)
+    getPronunciationHistoryPage(user.token, 0, HISTORY_PAGE_SIZE)
       .then((data) => {
         if (active) {
-          setHistoryList(data)
+          setHistoryList(data.items)
+          setHistoryPage(data.page)
+          setHistoryTotalElements(data.totalElements)
+          setHistoryTotalPages(data.totalPages)
+          setHistoryHasNext(data.hasNext)
+          setHistoryHasPrevious(data.hasPrevious)
         }
       })
       .catch(() => {})
+      .finally(() => {
+        if (active) {
+          setIsLoadingHistory(false)
+        }
+      })
     return () => {
       active = false
     }
@@ -962,7 +995,7 @@ export const PronunciationPracticePage: React.FC = () => {
           <div className="flex items-center gap-2.5 min-w-0">
             <History size={20} className="shrink-0" style={{ color: 'var(--primary)' }} />
             <h3 className="m-0 text-base sm:text-[1.1rem] font-extrabold leading-snug" style={{ color: 'var(--text-main)' }}>
-              Lịch sử luyện tập gần đây ({historyList.length})
+              Lịch sử luyện tập gần đây ({historyTotalElements})
             </h3>
           </div>
           <div className="flex items-center gap-2 text-slate-500 text-sm shrink-0">
@@ -1063,6 +1096,46 @@ export const PronunciationPracticePage: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
+
+                {/* Thanh phân trang 10 lượt/trang */}
+                {historyTotalPages > 1 && (
+                  <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-slate-600">
+                    <div>
+                      Hiển thị{' '}
+                      <strong className="text-slate-800">
+                        {historyPage * HISTORY_PAGE_SIZE + 1}–
+                        {Math.min((historyPage + 1) * HISTORY_PAGE_SIZE, historyTotalElements)}
+                      </strong>{' '}
+                      trong tổng số <strong className="text-slate-800">{historyTotalElements}</strong> lượt luyện tập
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => fetchHistoryPage(historyPage - 1)}
+                        disabled={!historyHasPrevious || isLoadingHistory}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed font-semibold text-slate-700 cursor-pointer transition"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <span>Trước</span>
+                      </button>
+
+                      <span className="px-2.5 py-1 rounded-lg bg-slate-100 font-bold text-slate-700">
+                        Trang {historyPage + 1} / {historyTotalPages}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => fetchHistoryPage(historyPage + 1)}
+                        disabled={!historyHasNext || isLoadingHistory}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed font-semibold text-slate-700 cursor-pointer transition"
+                      >
+                        <span>Sau</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </div>

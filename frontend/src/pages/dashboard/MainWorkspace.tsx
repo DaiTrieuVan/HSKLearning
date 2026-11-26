@@ -782,7 +782,11 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = () => {
                 />
 
                 {/* 2. VOCAPY QUICK ACTIONS (4 Action Shortcuts) */}
-                <VocapyQuickActions onNavigate={navigate} />
+                <VocapyQuickActions
+                  onNavigate={navigate}
+                  enrolledClasses={classesList}
+                  loadingClasses={loadingClasses}
+                />
 
                 {/* 3. VOCAPY CURRICULUM HUB (Categorized Roadmap with Difficulty Meters) */}
                 <VocapyCurriculumHub onNavigate={navigate} />

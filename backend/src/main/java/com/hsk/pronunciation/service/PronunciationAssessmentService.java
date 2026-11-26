@@ -8,6 +8,7 @@ import com.hsk.pronunciation.domain.PronunciationAttemptEntity;
 import com.hsk.pronunciation.domain.ReferenceType;
 import com.hsk.pronunciation.dto.PronunciationAssessmentResponse;
 import com.hsk.pronunciation.dto.PronunciationHistoryItemResponse;
+import com.hsk.pronunciation.dto.PronunciationHistoryPageResponse;
 import com.hsk.pronunciation.port.PronunciationAssessmentProvider;
 import com.hsk.pronunciation.port.PronunciationAssessmentResult;
 import com.hsk.pronunciation.repository.PronunciationAttemptRepository;
@@ -22,6 +23,7 @@ import java.util.Locale;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -177,20 +179,55 @@ public class PronunciationAssessmentService {
 		);
 
 		return attempts.stream()
-				.map(a -> new PronunciationHistoryItemResponse(
-						a.getId(),
-						a.getReferenceType(),
-						a.getReferenceId(),
-						a.getReferenceText(),
-						a.getScore(),
-						a.getAccuracyScore(),
-						a.getFluencyScore(),
-						a.getCompletenessScore(),
-						resolveFeedbackMessage(a.getFeedbackCode(), a.getScore()),
-						a.getFeedbackCode(),
-						a.getAssessedAt()
-				))
+				.map(this::toHistoryItemResponse)
 				.toList();
+	}
+
+	/**
+	 * Lấy lịch sử luyện phát âm có phân trang (mặc định 10 lượt/trang).
+	 *
+	 * @param studentId ID tài khoản học sinh.
+	 * @param page Số trang bắt đầu từ 0.
+	 * @param size Số bản ghi mỗi trang (1 - 100).
+	 * @return Trang kết quả kèm metadata phân trang.
+	 */
+	@Transactional(readOnly = true)
+	public PronunciationHistoryPageResponse getHistoryPage(Long studentId, int page, int size) {
+		int boundedPage = Math.max(0, page);
+		int boundedSize = Math.max(1, Math.min(size, 100));
+		Page<PronunciationAttemptEntity> attemptPage = attemptRepository.findByStudentIdOrderByAssessedAtDesc(
+				studentId, PageRequest.of(boundedPage, boundedSize)
+		);
+
+		List<PronunciationHistoryItemResponse> items = attemptPage.getContent().stream()
+				.map(this::toHistoryItemResponse)
+				.toList();
+
+		return new PronunciationHistoryPageResponse(
+				items,
+				attemptPage.getNumber(),
+				attemptPage.getSize(),
+				attemptPage.getTotalElements(),
+				attemptPage.getTotalPages(),
+				attemptPage.hasNext(),
+				attemptPage.hasPrevious()
+		);
+	}
+
+	private PronunciationHistoryItemResponse toHistoryItemResponse(PronunciationAttemptEntity a) {
+		return new PronunciationHistoryItemResponse(
+				a.getId(),
+				a.getReferenceType(),
+				a.getReferenceId(),
+				a.getReferenceText(),
+				a.getScore(),
+				a.getAccuracyScore(),
+				a.getFluencyScore(),
+				a.getCompletenessScore(),
+				resolveFeedbackMessage(a.getFeedbackCode(), a.getScore()),
+				a.getFeedbackCode(),
+				a.getAssessedAt()
+		);
 	}
 
 	private void validateReferenceText(String referenceText) {

@@ -25,6 +25,18 @@ public interface ExerciseRepository extends JpaRepository<ExerciseEntity, Long> 
 	List<ExerciseEntity> findByOwnerIdAndExerciseTypeOrderByCreatedAtDesc(Long ownerId, com.hsk.exercise.domain.ExerciseType exerciseType);
 
 	/**
+	 * Lấy danh sách đề thi thử tự do (CUSTOM) của giáo viên sở hữu, loại trừ các đề chuẩn HSK_3_0 để tránh trùng lặp.
+	 */
+	@Query("""
+		SELECT e FROM ExerciseEntity e
+		WHERE e.ownerId = :ownerId
+		  AND e.exerciseType = com.hsk.exercise.domain.ExerciseType.MOCK_EXAM
+		  AND (e.hskStandard IS NULL OR e.hskStandard <> 'HSK_3_0')
+		ORDER BY e.createdAt DESC
+	""")
+	List<ExerciseEntity> findCustomMockExamsByOwnerId(@Param("ownerId") Long ownerId);
+
+	/**
 	 * Nạp bài tập kèm danh sách câu hỏi liên kết để tránh N+1 Lazy Loading.
 	 */
 	@Query("SELECT e FROM ExerciseEntity e LEFT JOIN FETCH e.questions eq LEFT JOIN FETCH eq.question q WHERE e.id = :id")

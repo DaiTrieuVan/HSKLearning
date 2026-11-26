@@ -328,4 +328,69 @@ class Hsk30ExamTemplateH2Test {
 
 		assertEquals(0, exerciseRepository.count());
 	}
+
+	@Test
+	@DisplayName("Tách bạch dữ liệu: Đề HSK 3.0 không xuất hiện ở danh sách Đề tự do (/api/exercises/mock-exams) hay Bài tập thường (/api/exercises), và ngược lại")
+	void hsk30CustomMockAndRegularExercisesAreIsolated() throws Exception {
+		// 1. Tạo đề chuẩn HSK 3.0
+		CreateHsk30ExamFromTemplateRequest hsk30Req = new CreateHsk30ExamFromTemplateRequest(
+				1, "Đề chuẩn HSK 1 (3.0) Isolation Test", null, 40, BigDecimal.valueOf(120), false
+		);
+		mockMvc.perform(post(HSK30_URL + "/from-template")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(hsk30Req)))
+				.andExpect(status().isCreated());
+
+		// 2. Tạo đề tự do (DRAFT) qua /api/exercises/mock-exams
+		String customMockJson = """
+				{
+				  "title": "Đề tự do HSK 1 Isolation Test",
+				  "hskLevel": 1,
+				  "timeLimitMinutes": 30,
+				  "status": "DRAFT",
+				  "sections": []
+				}
+				""";
+		mockMvc.perform(post("/api/exercises/mock-exams")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(customMockJson))
+				.andExpect(status().isCreated());
+
+		// 3. Tạo bài tập thường (DRAFT) qua /api/exercises
+		String regularExerciseJson = """
+				{
+				  "title": "Bài tập thường Isolation Test",
+				  "status": "DRAFT",
+				  "questions": []
+				}
+				""";
+		mockMvc.perform(post("/api/exercises")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(regularExerciseJson))
+				.andExpect(status().isCreated());
+
+		// 4. Kiểm tra từng endpoint chỉ trả đúng 1 loại tương ứng
+		mockMvc.perform(get(HSK30_URL)
+						.param("hskLevel", "1")
+						.param("includeDrafts", "true")
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(1)))
+				.andExpect(jsonPath("$[0].title", is("Đề chuẩn HSK 1 (3.0) Isolation Test")));
+
+		mockMvc.perform(get("/api/exercises/mock-exams")
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(1)))
+				.andExpect(jsonPath("$[0].title", is("Đề tự do HSK 1 Isolation Test")));
+
+		mockMvc.perform(get("/api/exercises/my")
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(1)))
+				.andExpect(jsonPath("$[0].title", is("Bài tập thường Isolation Test")));
+	}
 }

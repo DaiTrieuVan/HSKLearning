@@ -174,12 +174,12 @@ public class ExerciseService {
 	}
 
 	/**
-	 * Lấy danh sách bài tập của giáo viên đăng nhập (QTN-19).
+	 * Lấy danh sách bài tập thường (REGULAR) của giáo viên đăng nhập (QTN-19), không trộn lẫn đề thi thử MOCK_EXAM.
 	 */
 	@Transactional(readOnly = true)
 	public List<ExerciseResponse> getMyExercises(Long teacherId) {
 		assertTeacherOrAdmin(teacherId);
-		return exerciseRepository.findByOwnerIdOrderByCreatedAtDesc(teacherId).stream()
+		return exerciseRepository.findByOwnerIdAndExerciseTypeOrderByCreatedAtDesc(teacherId, ExerciseType.REGULAR).stream()
 				.map(this::mapToResponse)
 				.toList();
 	}
@@ -466,6 +466,7 @@ public class ExerciseService {
 				status
 		);
 		mockExam.setExerciseType(ExerciseType.MOCK_EXAM);
+		mockExam.setHskStandard("CUSTOM");
 		mockExam.setHskLevel(request.hskLevel());
 		mockExam.setTimeLimitMinutes(request.timeLimitMinutes());
 
@@ -530,12 +531,13 @@ public class ExerciseService {
 	}
 
 	/**
-	 * Lấy danh sách đề thi thử do giáo viên đăng nhập tạo ra (QTN-19).
+	 * Lấy danh sách đề thi thử tự do (CUSTOM) do giáo viên đăng nhập tạo ra (QTN-19).
+	 * Loại trừ đề chuẩn HSK_3_0 vì đã quản lý ở tab Đề chuẩn HSK 3.0.
 	 */
 	@Transactional(readOnly = true)
 	public List<MockExamResponse> getMyMockExams(Long teacherId) {
 		assertTeacherOrAdmin(teacherId);
-		List<ExerciseEntity> list = exerciseRepository.findByOwnerIdAndExerciseTypeOrderByCreatedAtDesc(teacherId, ExerciseType.MOCK_EXAM);
+		List<ExerciseEntity> list = exerciseRepository.findCustomMockExamsByOwnerId(teacherId);
 		return list.stream()
 				.map(this::mapToMockExamResponse)
 				.toList();

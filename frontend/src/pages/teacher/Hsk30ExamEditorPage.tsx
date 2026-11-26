@@ -317,9 +317,9 @@ export const Hsk30ExamEditorPage: React.FC = () => {
         <div className="flex items-center gap-2.5 flex-1 min-w-[240px]">
           <button
             type="button"
-            onClick={() => navigate('/hsk30/exams')}
+            onClick={() => navigate('/mock-exams')}
             className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 transition cursor-pointer shrink-0"
-            title="Quay lại danh sách đề HSK 3.0"
+            title="Quay lại danh sách Đề thi thử HSK"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>

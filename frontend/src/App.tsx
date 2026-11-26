@@ -32,7 +32,7 @@ import { PronunciationPracticePage } from './pages/learning/PronunciationPractic
 import { AiLearningAssistantPage } from './pages/learning/AiLearningAssistantPage'
 import { PrivateVocabManagementPage } from './pages/teacher/PrivateVocabManagementPage'
 import { AddWordsToVocabSetPage } from './pages/teacher/AddWordsToVocabSetPage'
-import { MockExamManagementPage } from './pages/teacher/MockExamManagementPage'
+import { UnifiedMockExamHubPage } from './pages/teacher/UnifiedMockExamHubPage'
 import { Hsk30ExamManagementPage } from './pages/teacher/Hsk30ExamManagementPage'
 import { Hsk30ExamEditorPage } from './pages/teacher/Hsk30ExamEditorPage'
 import { Hsk30TakeExamPage } from './pages/learning/Hsk30TakeExamPage'
@@ -90,9 +90,9 @@ function AppRoutes() {
         <Route path="/private-vocab" element={<PrivateVocabManagementPage />} />
         <Route path="/questions" element={<QuestionBankPage />} />
         <Route path="/exercises" element={<ExerciseManagementPage />} />
-        <Route path="/mock-exams" element={isTeacher ? <MockExamManagementPage /> : <Navigate to="/hsk30/exams" replace />} />
+        <Route path="/mock-exams" element={isTeacher || user?.roles.includes('ADMIN') ? <UnifiedMockExamHubPage /> : <Navigate to="/hsk30/exams" replace />} />
         <Route path="/mock-exams/history" element={<MockExamHistoryPage />} />
-        <Route path="/hsk30/exams" element={<Hsk30ExamManagementPage />} />
+        <Route path="/hsk30/exams" element={isTeacher || user?.roles.includes('ADMIN') ? <UnifiedMockExamHubPage /> : <Hsk30ExamManagementPage />} />
         <Route
           path="/hsk30/exams/:id/edit"
           element={

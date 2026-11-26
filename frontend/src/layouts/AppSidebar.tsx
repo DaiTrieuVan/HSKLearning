@@ -229,26 +229,21 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 {!isCollapsed && <span>Quản lý bài tập</span>}
               </button>
 
-              {/* 5. Đề thi thử HSK (HTT-09-CN-001) */}
+              {/* 5. Đề thi thử HSK (Hợp nhất Đề chuẩn HSK 3.0 & Đề tự do giao lớp) */}
               <button
                 type="button"
                 onClick={() => navigate('/mock-exams')}
-                style={navItemStyle(isActive('/mock-exams'))}
+                style={navItemStyle(isActive('/mock-exams') || isActive('/hsk30/exams'))}
                 title={isCollapsed ? 'Đề thi thử HSK' : undefined}
               >
-                <GraduationCap size={20} style={{ flexShrink: 0, color: isActive('/mock-exams') ? 'var(--primary)' : '#64748b' }} />
+                <GraduationCap
+                  size={20}
+                  style={{
+                    flexShrink: 0,
+                    color: isActive('/mock-exams') || isActive('/hsk30/exams') ? 'var(--primary)' : '#64748b',
+                  }}
+                />
                 {!isCollapsed && <span>Đề thi thử HSK</span>}
-              </button>
-
-              {/* 5.1. Thi thử Chuẩn HSK 3.0 */}
-              <button
-                type="button"
-                onClick={() => navigate('/hsk30/exams')}
-                style={navItemStyle(isActive('/hsk30/exams'))}
-                title={isCollapsed ? 'Thi thử HSK 3.0' : undefined}
-              >
-                <Award size={20} style={{ flexShrink: 0, color: isActive('/hsk30/exams') ? 'var(--primary)' : '#64748b' }} />
-                {!isCollapsed && <span>Thi thử HSK 3.0</span>}
               </button>
 
               {/* 6. Tra cứu từ vựng (Hỗ trợ soạn bài) */}

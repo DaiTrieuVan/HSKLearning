@@ -16,6 +16,7 @@ import {
   Plus,
   Save,
   Send,
+  Sparkles,
   Trash2,
   Upload,
   Volume2,
@@ -33,6 +34,10 @@ import {
 } from '../../api/hsk30'
 import { uploadQuestionMedia } from '../../api/question'
 import { AudioPlayer } from '../../components/learning/AudioPlayer'
+import {
+  Hsk30BulkImportDrawer,
+  type AppliedBulkImportData,
+} from '../../components/teacher/Hsk30BulkImportDrawer'
 
 const FORMAT_LABELS: Record<string, string> = {
   LISTEN_IMAGE_3: 'Nghe · Chọn 1 trong 3 tranh',
@@ -79,6 +84,7 @@ export const Hsk30ExamEditorPage: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false)
   const [savingTarget, setSavingTarget] = useState<Hsk30ExamStatus | null>(null)
   const [uploadingKey, setUploadingKey] = useState<string | null>(null)
+  const [showBulkImport, setShowBulkImport] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
@@ -278,6 +284,114 @@ export const Hsk30ExamEditorPage: React.FC = () => {
     setHasUnsavedChanges(true)
   }
 
+  // Áp dụng dữ liệu nhập nhanh (Thư mục ảnh/audio + Excel) vào state của Studio
+  const handleApplyBulkImport = (imported: AppliedBulkImportData) => {
+    const excelQByNum = new Map<number, NonNullable<AppliedBulkImportData['excelPreview']>['questions'][number]>()
+    imported.excelPreview?.questions.forEach((row) => excelQByNum.set(row.questionNumber, row))
+
+    const excelPoolByFormat = imported.excelPreview?.sharedPools || {}
+    const keepIfFilled = <T,>(current: T | null | undefined, incoming: T | null | undefined): T | undefined => {
+      if (incoming === null || incoming === undefined || (typeof incoming === 'string' && !incoming.trim())) {
+        return current ?? undefined
+      }
+      if (imported.onlyFillEmpty && current !== null && current !== undefined) {
+        if (typeof current !== 'string' || current.trim().length > 0) {
+          return current
+        }
+      }
+      return incoming
+    }
+
+    let updatedCount = 0
+
+    setExam((prev) => {
+      if (!prev) return prev
+      const nextSections = prev.sections.map((sec) => ({
+        ...sec,
+        parts: sec.parts.map((part) => {
+          // 1. Merge Shared Pool (A-F) cho 4 phần kho chung
+          let nextShared = part.sharedOptions
+          const hasPoolExcel = Boolean(excelPoolByFormat[part.formatCode]?.length)
+          const hasPoolMedia = Object.keys(imported.sharedPoolImageByFormatAndKey).some((k) =>
+            k.startsWith(`${part.formatCode}:`)
+          )
+          if (hasPoolExcel || hasPoolMedia) {
+            const existingMap = new Map<string, Hsk30SharedOptionItem>()
+            ;(part.sharedOptions || []).forEach((s) => existingMap.set(s.key.toUpperCase(), { ...s }))
+            const excelRows = excelPoolByFormat[part.formatCode] || []
+            const excelMap = new Map(excelRows.map((r) => [r.key.toUpperCase(), r]))
+
+            nextShared = (['A', 'B', 'C', 'D', 'E', 'F'] as const).map((k) => {
+              const curr: Hsk30SharedOptionItem = existingMap.get(k) || { key: k }
+              const exRow = excelMap.get(k)
+              const uploadedImg = imported.sharedPoolImageByFormatAndKey[`${part.formatCode}:${k}`]
+              if (exRow || uploadedImg) updatedCount++
+              const isImagePool =
+                part.formatCode === 'LISTEN_IMAGE_MATCH' || part.formatCode === 'READ_IMAGE_MATCH'
+              return {
+                key: k,
+                text: isImagePool ? curr.text : keepIfFilled(curr.text, exRow?.content),
+                description: isImagePool ? keepIfFilled(curr.description, exRow?.content) : curr.description,
+                pinyin: keepIfFilled(curr.pinyin, exRow?.pinyin),
+                imageUrl: keepIfFilled(curr.imageUrl, uploadedImg),
+              }
+            })
+          }
+
+          // 2. Merge từng câu hỏi theo questionNumber
+          const nextQuestions = part.questions.map((q) => {
+            const qNum = q.questionNumber
+            const exRow = excelQByNum.get(qNum)
+            const uploadedAudio = imported.audioByQuestionNumber[qNum]
+            const optImgA = imported.optionImageByQuestionAndLabel[`${qNum}:A`]
+            const optImgB = imported.optionImageByQuestionAndLabel[`${qNum}:B`]
+            const optImgC = imported.optionImageByQuestionAndLabel[`${qNum}:C`]
+
+            if (!exRow && !uploadedAudio && !optImgA && !optImgB && !optImgC) {
+              return q
+            }
+            updatedCount++
+
+            const nextOptions = q.options.map((opt) => {
+              const lbl = opt.label.toUpperCase()
+              const incomingText = lbl === 'A' ? exRow?.optionA : lbl === 'B' ? exRow?.optionB : lbl === 'C' ? exRow?.optionC : undefined
+              const incomingImg = lbl === 'A' ? optImgA : lbl === 'B' ? optImgB : lbl === 'C' ? optImgC : undefined
+              return {
+                ...opt,
+                content: keepIfFilled(opt.content, incomingText) ?? opt.content,
+                imageUrl: keepIfFilled(opt.imageUrl, incomingImg),
+              }
+            })
+
+            return {
+              ...q,
+              content: keepIfFilled(q.content, exRow?.content) ?? q.content,
+              pinyin: keepIfFilled(q.pinyin, exRow?.pinyin),
+              audioUrl: keepIfFilled(q.audioUrl, uploadedAudio),
+              correctKey: keepIfFilled(q.correctKey, exRow?.correctKey),
+              explanation: keepIfFilled(q.explanation, exRow?.explanation),
+              points: exRow?.points && exRow.points > 0 ? exRow.points : q.points,
+              options: nextOptions,
+            }
+          })
+
+          return {
+            ...part,
+            sharedOptions: nextShared,
+            questions: nextQuestions,
+          }
+        }),
+      }))
+
+      return renumberExam({ ...prev, sections: nextSections })
+    })
+
+    setHasUnsavedChanges(true)
+    setSuccessMessage(
+      `Đã nhập nhanh tự động vào ${updatedCount} mục câu hỏi/kho tranh! Hãy kiểm tra lại rồi bấm Lưu nháp hoặc Xuất bản đề thi.`
+    )
+  }
+
   // Upload ảnh / audio dùng lại API /api/questions/upload-media
   const handleMediaUpload = async (
     file: File | undefined,
@@ -454,8 +568,17 @@ export const Hsk30ExamEditorPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Thời gian & Điểm đạt gọn gàng */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        {/* Thời gian, Điểm đạt & Nút Nhập nhanh */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowBulkImport(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer whitespace-nowrap"
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span>Nhập nhanh (Thư mục / Excel)</span>
+          </button>
+
           <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-600">
             <Clock className="w-3.5 h-3.5 text-slate-400" />
             <input
@@ -1329,6 +1452,16 @@ export const Hsk30ExamEditorPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Slide-over Drawer Nhập nhanh (Thư mục Ảnh/Audio & Excel) - Không dùng Modal */}
+      {showBulkImport && user && (
+        <Hsk30BulkImportDrawer
+          exam={exam}
+          token={user.token}
+          onClose={() => setShowBulkImport(false)}
+          onApply={handleApplyBulkImport}
+        />
+      )}
     </div>
   )
 }

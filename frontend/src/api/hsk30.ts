@@ -400,6 +400,84 @@ export async function submitHsk30Exam(
   return data as Hsk30ExamResult
 }
 
+export interface Hsk30ExcelParsedQuestion {
+  questionNumber: number
+  partLabel?: string | null
+  content?: string | null
+  pinyin?: string | null
+  optionA?: string | null
+  optionB?: string | null
+  optionC?: string | null
+  correctKey?: string | null
+  explanation?: string | null
+  points?: number | null
+  audioFileName?: string | null
+  imageAFileName?: string | null
+  imageBFileName?: string | null
+  imageCFileName?: string | null
+}
+
+export interface Hsk30ExcelParsedSharedOption {
+  formatCode: string
+  key: string
+  content?: string | null
+  pinyin?: string | null
+  imageFileName?: string | null
+}
+
+export interface Hsk30ExcelImportPreview {
+  questions: Hsk30ExcelParsedQuestion[]
+  sharedPools: Record<string, Hsk30ExcelParsedSharedOption[]>
+  warnings: string[]
+}
+
+export async function downloadHsk30ExcelTemplate(hskLevel: number, token: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/templates/${hskLevel}/excel`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    throw new ApiError(
+      response.status,
+      data?.code || 'UNKNOWN_ERROR',
+      data?.message || 'Không thể tải file mẫu Excel HSK 3.0'
+    )
+  }
+  const blob = await response.blob()
+  const url = window.URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `HSK${hskLevel}_3.0_Mau_Nhap_Nhanh.xlsx`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.URL.revokeObjectURL(url)
+}
+
+export async function parseHsk30Excel(file: File, token: string): Promise<Hsk30ExcelImportPreview> {
+  const formData = new FormData()
+  formData.append('file', file)
+  const response = await fetch(`${API_BASE}/parse-excel`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      data?.code || 'UNKNOWN_ERROR',
+      data?.message || 'Không thể phân tích file Excel HSK 3.0'
+    )
+  }
+  return data as Hsk30ExcelImportPreview
+}
+
 export async function seedSampleHsk30Exam(token: string): Promise<Hsk30ExamDetail> {
   const response = await fetch(`${API_BASE}/seed-sample`, {
     method: 'POST',

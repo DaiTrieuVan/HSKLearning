@@ -10,16 +10,20 @@ import com.hsk.exercise.dto.hsk30.CreateHsk30ExamFromTemplateRequest;
 import com.hsk.exercise.dto.hsk30.Hsk30ExamDetailResponse;
 import com.hsk.exercise.dto.hsk30.Hsk30ExamListItemDto;
 import com.hsk.exercise.dto.hsk30.Hsk30ExamResultResponse;
+import com.hsk.exercise.dto.hsk30.Hsk30ExcelImportPreviewDto;
 import com.hsk.exercise.dto.hsk30.Hsk30SubmitExamRequest;
 import com.hsk.exercise.dto.hsk30.Hsk30TemplateSummaryDto;
 import com.hsk.exercise.dto.hsk30.UpdateHsk30ExamRequest;
 import com.hsk.exercise.service.Hsk30ExamService;
+import com.hsk.exercise.service.Hsk30ExcelImportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.security.Principal;
 import java.util.List;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -31,6 +35,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/hsk30/exams")
@@ -38,15 +43,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class Hsk30ExamController {
 
 	private final Hsk30ExamService hsk30ExamService;
+	private final Hsk30ExcelImportService hsk30ExcelImportService;
 	private final UserRepository userRepository;
 	private final UserRoleRepository userRoleRepository;
 
 	public Hsk30ExamController(
 			Hsk30ExamService hsk30ExamService,
+			Hsk30ExcelImportService hsk30ExcelImportService,
 			UserRepository userRepository,
 			UserRoleRepository userRoleRepository
 	) {
 		this.hsk30ExamService = hsk30ExamService;
+		this.hsk30ExcelImportService = hsk30ExcelImportService;
 		this.userRepository = userRepository;
 		this.userRoleRepository = userRoleRepository;
 	}
@@ -71,6 +79,26 @@ public class Hsk30ExamController {
 	@Operation(summary = "Danh sách khung mẫu đề thi chuẩn HSK", description = "Trả về cấu trúc các mẫu đề HSK chuẩn hóa để giáo viên khởi tạo nhanh")
 	public ResponseEntity<List<Hsk30TemplateSummaryDto>> getTemplates() {
 		return ResponseEntity.ok(hsk30ExamService.getTemplates());
+	}
+
+	@GetMapping("/templates/{hskLevel}/excel")
+	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
+	@Operation(summary = "Tải file mẫu Excel (.xlsx) nhập nhanh đề thi HSK 3.0")
+	public ResponseEntity<byte[]> downloadExcelTemplate(@PathVariable int hskLevel) {
+		byte[] bytes = hsk30ExcelImportService.generateExcelTemplate(hskLevel);
+		return ResponseEntity.ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"HSK" + hskLevel + "_3.0_Mau_Nhap_Nhanh.xlsx\"")
+				.contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+				.body(bytes);
+	}
+
+	@PostMapping(value = "/parse-excel", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
+	@Operation(summary = "Phân tích file Excel (.xlsx) nhập nhanh nội dung đề thi HSK 3.0")
+	public ResponseEntity<Hsk30ExcelImportPreviewDto> parseExcel(
+			@RequestParam("file") MultipartFile file
+	) {
+		return ResponseEntity.ok(hsk30ExcelImportService.parseExcelFile(file));
 	}
 
 	@GetMapping

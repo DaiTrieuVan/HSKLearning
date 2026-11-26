@@ -1,0 +1,183 @@
+package com.hsk.exercise;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hsk.account.domain.RoleCode;
+import com.hsk.account.domain.RoleEntity;
+import com.hsk.account.domain.UserEntity;
+import com.hsk.account.domain.UserRoleEntity;
+import com.hsk.account.dto.RegisterStudentRequest;
+import com.hsk.account.repository.RoleRepository;
+import com.hsk.account.repository.UserRepository;
+import com.hsk.account.repository.UserRoleRepository;
+import com.hsk.account.service.RegistrationService;
+import com.hsk.common.audit.AuditLogRepository;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("h2")
+class Hsk30ExcelImportH2Test {
+
+	private static final String LOGIN_URL = "/api/v1/auth/login";
+	private static final String HSK30_URL = "/api/hsk30/exams";
+	private static final String PASSWORD = "Password123";
+
+	@Autowired
+	private MockMvc mockMvc;
+	@Autowired
+	private RegistrationService registrationService;
+	@Autowired
+	private UserRepository userRepository;
+	@Autowired
+	private RoleRepository roleRepository;
+	@Autowired
+	private UserRoleRepository userRoleRepository;
+	@Autowired
+	private AuditLogRepository auditLogRepository;
+
+	private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+
+	private String teacherToken;
+	private String studentToken;
+
+	@BeforeEach
+	void setUp() throws Exception {
+		tearDown();
+		teacherToken = registerAndLogin("Giáo viên Import", "import_teacher@test.com", true);
+		studentToken = registerAndLogin("Học sinh Import", "import_student@test.com", false);
+	}
+
+	@AfterEach
+	void tearDown() {
+		auditLogRepository.deleteAll();
+		userRoleRepository.deleteAll();
+		userRepository.deleteAll();
+	}
+
+	private String registerAndLogin(String fullName, String email, boolean isTeacher) throws Exception {
+		registrationService.registerStudent(new RegisterStudentRequest(fullName, email, PASSWORD, PASSWORD));
+		if (isTeacher) {
+			UserEntity user = userRepository.findByEmailIgnoreCase(email).orElseThrow();
+			RoleEntity teacherRole = roleRepository.findByCode(RoleCode.TEACHER).orElseThrow();
+			userRoleRepository.save(UserRoleEntity.of(user, teacherRole, null));
+		}
+		MvcResult res = mockMvc.perform(post(LOGIN_URL)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(String.format("{\"email\":\"%s\",\"password\":\"%s\"}", email, PASSWORD)))
+				.andExpect(status().isOk())
+				.andReturn();
+		JsonNode node = objectMapper.readTree(res.getResponse().getContentAsString());
+		return node.hasNonNull("token") ? node.get("token").asText() : node.get("accessToken").asText();
+	}
+
+	@Test
+	@DisplayName("Tải file mẫu Excel HSK 1 (3.0), điền dữ liệu tiếng Trung + xuống dòng + kho A-F, và parse lại chính xác")
+	void downloadTemplateAndParseExcelRoundTrip() throws Exception {
+		// 1. Học sinh bị chặn 403
+		mockMvc.perform(get(HSK30_URL + "/templates/1/excel")
+						.header("Authorization", "Bearer " + studentToken))
+				.andExpect(status().isForbidden());
+
+		// 2. Giáo viên tải file mẫu .xlsx
+		MvcResult dlRes = mockMvc.perform(get(HSK30_URL + "/templates/1/excel")
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andReturn();
+
+		byte[] templateBytes = dlRes.getResponse().getContentAsByteArray();
+		assertTrue(templateBytes.length > 1000);
+
+		// 3. Mở file mẫu, kiểm tra 3 sheet và điền dữ liệu mẫu cho Câu 1, Câu 16 (hội thoại nhiều dòng) và KhoChung_AF
+		byte[] populatedBytes;
+		try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(templateBytes));
+			 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+			assertEquals(3, wb.getNumberOfSheets());
+			Sheet qSheet = wb.getSheet("CauHoi_1_40");
+			Sheet poolSheet = wb.getSheet("KhoChung_AF");
+			assertEquals(40, qSheet.getLastRowNum());
+			assertEquals(24, poolSheet.getLastRowNum());
+
+			// Câu 1 (Nghe P1)
+			Row r1 = qSheet.getRow(1);
+			r1.getCell(2).setCellValue("我想买一辆红车。");
+			r1.getCell(3).setCellValue("Wǒ xiǎng mǎi yí liàng hóng chē.");
+			r1.getCell(7).setCellValue("a");
+			r1.getCell(8).setCellValue("Chọn tranh xe hơi đỏ");
+			r1.getCell(10).setCellValue("track_01.mp3");
+			r1.getCell(11).setCellValue("car_red.jpg");
+
+			// Câu 16 (Hội thoại xuống dòng)
+			Row r16 = qSheet.getRow(16);
+			r16.getCell(2).setCellValue("男：你每天几点起床？\n女：六点。\n问：女的几点起床？");
+			r16.getCell(4).setCellValue("六点");
+			r16.getCell(5).setCellValue("七点");
+			r16.getCell(6).setCellValue("八点");
+			r16.getCell(7).setCellValue("A");
+
+			// KhoChung_AF dòng 1 (LISTEN_IMAGE_MATCH - A) và dòng 19 (READ_WORD_BANK - A)
+			Row p1 = poolSheet.getRow(1);
+			p1.getCell(3).setCellValue("Trường học (学校)");
+			p1.getCell(5).setCellValue("school.jpg");
+
+			Row pWord = poolSheet.getRow(19);
+			pWord.getCell(3).setCellValue("高兴");
+			pWord.getCell(4).setCellValue("gāoxìng");
+
+			wb.write(out);
+			populatedBytes = out.toByteArray();
+		}
+
+		// 4. Upload file vừa điền lên /parse-excel
+		MockMultipartFile multipartFile = new MockMultipartFile(
+				"file",
+				"HSK1_test.xlsx",
+				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+				populatedBytes
+		);
+
+		mockMvc.perform(multipart(HSK30_URL + "/parse-excel")
+						.file(multipartFile)
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.questions", hasSize(2)))
+				.andExpect(jsonPath("$.questions[0].questionNumber", is(1)))
+				.andExpect(jsonPath("$.questions[0].correctKey", is("A")))
+				.andExpect(jsonPath("$.questions[0].audioFileName", is("track_01.mp3")))
+				.andExpect(jsonPath("$.questions[0].imageAFileName", is("car_red.jpg")))
+				.andExpect(jsonPath("$.questions[1].questionNumber", is(16)))
+				.andExpect(jsonPath("$.questions[1].content", is("男：你每天几点起床？\n女：六点。\n问：女的几点起床？")))
+				.andExpect(jsonPath("$.questions[1].optionA", is("六点")))
+				.andExpect(jsonPath("$.sharedPools.LISTEN_IMAGE_MATCH[0].key", is("A")))
+				.andExpect(jsonPath("$.sharedPools.LISTEN_IMAGE_MATCH[0].imageFileName", is("school.jpg")))
+				.andExpect(jsonPath("$.sharedPools.READ_WORD_BANK[0].content", is("高兴")))
+				.andExpect(jsonPath("$.sharedPools.READ_WORD_BANK[0].pinyin", is("gāoxìng")))
+				.andExpect(jsonPath("$.warnings", hasSize(0)));
+	}
+}

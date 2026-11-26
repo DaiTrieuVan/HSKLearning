@@ -55,4 +55,36 @@ public interface ExerciseRepository extends JpaRepository<ExerciseEntity, Long> 
 		ORDER BY e.createdAt DESC
 	""")
 	List<ExerciseEntity> findHskExams(@Param("hskStandard") String hskStandard, @Param("hskLevel") Integer hskLevel);
+
+	/**
+	 * Lấy danh sách đề thi HSK theo trạng thái (học sinh chỉ thấy đề READY).
+	 */
+	@Query("""
+		SELECT DISTINCT e FROM ExerciseEntity e
+		WHERE e.hskStandard = :hskStandard
+		  AND e.status = :status
+		  AND (:hskLevel IS NULL OR e.hskLevel = :hskLevel)
+		ORDER BY e.createdAt DESC
+	""")
+	List<ExerciseEntity> findHskExamsByStatus(
+			@Param("hskStandard") String hskStandard,
+			@Param("hskLevel") Integer hskLevel,
+			@Param("status") com.hsk.exercise.domain.ExerciseStatus status
+	);
+
+	/**
+	 * Lấy danh sách đề thi HSK cho giáo viên: gồm tất cả đề READY và các đề DRAFT do chính giáo viên sở hữu.
+	 */
+	@Query("""
+		SELECT DISTINCT e FROM ExerciseEntity e
+		WHERE e.hskStandard = :hskStandard
+		  AND (:hskLevel IS NULL OR e.hskLevel = :hskLevel)
+		  AND (e.status = com.hsk.exercise.domain.ExerciseStatus.READY OR e.ownerId = :teacherId)
+		ORDER BY e.createdAt DESC
+	""")
+	List<ExerciseEntity> findHskExamsForTeacher(
+			@Param("hskStandard") String hskStandard,
+			@Param("hskLevel") Integer hskLevel,
+			@Param("teacherId") Long teacherId
+	);
 }

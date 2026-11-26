@@ -1,40 +1,54 @@
 package com.hsk.exercise.web;
 
+import com.hsk.account.domain.RoleCode;
 import com.hsk.account.domain.UserEntity;
 import com.hsk.account.repository.UserRepository;
+import com.hsk.account.repository.UserRoleRepository;
 import com.hsk.common.api.ApiErrorCode;
 import com.hsk.common.api.ApiException;
+import com.hsk.exercise.dto.hsk30.CreateHsk30ExamFromTemplateRequest;
 import com.hsk.exercise.dto.hsk30.Hsk30ExamDetailResponse;
 import com.hsk.exercise.dto.hsk30.Hsk30ExamListItemDto;
 import com.hsk.exercise.dto.hsk30.Hsk30ExamResultResponse;
 import com.hsk.exercise.dto.hsk30.Hsk30SubmitExamRequest;
+import com.hsk.exercise.dto.hsk30.Hsk30TemplateSummaryDto;
+import com.hsk.exercise.dto.hsk30.UpdateHsk30ExamRequest;
 import com.hsk.exercise.service.Hsk30ExamService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.security.Principal;
+import java.util.List;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.security.Principal;
-import java.util.List;
-
 @RestController
 @RequestMapping("/api/hsk30/exams")
-@Tag(name = "HSK 3.0 Exams", description = "Quản lý và thi thử trực tuyến đề thi chuẩn HSK 3.0 (Nghe và Đọc)")
+@Tag(name = "HSK 3.0 Exams", description = "Quản lý, khởi tạo từ mẫu chuẩn và thi thử trực tuyến đề thi HSK 3.0")
 public class Hsk30ExamController {
 
 	private final Hsk30ExamService hsk30ExamService;
 	private final UserRepository userRepository;
+	private final UserRoleRepository userRoleRepository;
 
-	public Hsk30ExamController(Hsk30ExamService hsk30ExamService, UserRepository userRepository) {
+	public Hsk30ExamController(
+			Hsk30ExamService hsk30ExamService,
+			UserRepository userRepository,
+			UserRoleRepository userRoleRepository
+	) {
 		this.hsk30ExamService = hsk30ExamService;
 		this.userRepository = userRepository;
+		this.userRoleRepository = userRoleRepository;
 	}
 
 	private UserEntity requireUser(Principal principal) {
@@ -45,22 +59,91 @@ public class Hsk30ExamController {
 				.orElseThrow(() -> new ApiException(ApiErrorCode.UNAUTHORIZED));
 	}
 
+	private boolean isAdmin(Long userId) {
+		return userRoleRepository.existsByUser_IdAndRole_Code(userId, RoleCode.ADMIN);
+	}
+
+	private boolean isTeacherOrAdmin(Long userId) {
+		return isAdmin(userId) || userRoleRepository.existsByUser_IdAndRole_Code(userId, RoleCode.TEACHER);
+	}
+
+	@GetMapping("/templates")
+	@Operation(summary = "Danh sách khung mẫu đề thi chuẩn HSK", description = "Trả về cấu trúc các mẫu đề HSK chuẩn hóa để giáo viên khởi tạo nhanh")
+	public ResponseEntity<List<Hsk30TemplateSummaryDto>> getTemplates() {
+		return ResponseEntity.ok(hsk30ExamService.getTemplates());
+	}
+
 	@GetMapping
-	@Operation(summary = "Danh sách đề thi HSK 3.0", description = "Lấy danh sách các đề thi chuẩn HSK 3.0 theo cấp độ (mặc định HSK 1)")
+	@Operation(summary = "Danh sách đề thi HSK 3.0", description = "Học sinh chỉ thấy đề đã xuất bản (READY); giáo viên/admin truyền includeDrafts=true để thấy cả bản nháp của mình")
 	public ResponseEntity<List<Hsk30ExamListItemDto>> getExams(
-			@RequestParam(required = false, defaultValue = "1") Integer hskLevel
+			@RequestParam(required = false, defaultValue = "1") Integer hskLevel,
+			@RequestParam(required = false, defaultValue = "false") boolean includeDrafts,
+			Principal principal
 	) {
-		List<Hsk30ExamListItemDto> exams = hsk30ExamService.getHskExams(hskLevel);
+		Long viewerId = null;
+		boolean admin = false;
+		boolean allowDrafts = false;
+		if (principal != null && principal.getName() != null) {
+			UserEntity user = userRepository.findByEmail(principal.getName()).orElse(null);
+			if (user != null) {
+				viewerId = user.getId();
+				admin = isAdmin(viewerId);
+				allowDrafts = includeDrafts && isTeacherOrAdmin(viewerId);
+			}
+		}
+		List<Hsk30ExamListItemDto> exams = hsk30ExamService.getHskExams(hskLevel, allowDrafts, viewerId, admin);
 		return ResponseEntity.ok(exams);
 	}
 
+	@PostMapping("/from-template")
+	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
+	@Operation(summary = "Khởi tạo đề thi mới từ mẫu chuẩn HSK", description = "Tạo sẵn toàn bộ kỹ năng, các phần nhỏ và 40 khung câu hỏi ở trạng thái Bản nháp (DRAFT)")
+	public ResponseEntity<Hsk30ExamDetailResponse> createExamFromTemplate(
+			@Valid @RequestBody CreateHsk30ExamFromTemplateRequest request,
+			Principal principal
+	) {
+		UserEntity teacher = requireUser(principal);
+		Hsk30ExamDetailResponse created = hsk30ExamService.createExamFromTemplate(teacher.getId(), request);
+		return ResponseEntity.status(HttpStatus.CREATED).body(created);
+	}
+
 	@GetMapping("/{id}")
-	@Operation(summary = "Xem chi tiết đề thi HSK 3.0", description = "Xem cấu trúc đề thi bao gồm đáp án (dành cho giáo viên/quản trị viên)")
+	@Operation(summary = "Xem chi tiết đề thi HSK 3.0", description = "Xem cấu trúc đề thi bao gồm đáp án (dành cho giáo viên/quản trị viên biên tập)")
 	public ResponseEntity<Hsk30ExamDetailResponse> getExamDetail(
 			@PathVariable Long id
 	) {
 		Hsk30ExamDetailResponse exam = hsk30ExamService.getExamDetail(id, false);
 		return ResponseEntity.ok(exam);
+	}
+
+	@PutMapping("/{id}")
+	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
+	@Operation(summary = "Lưu nháp hoặc xuất bản đề thi HSK 3.0", description = "Cập nhật nội dung, hình ảnh, audio, đáp án đúng và trạng thái DRAFT/READY của đề thi")
+	public ResponseEntity<Hsk30ExamDetailResponse> updateExam(
+			@PathVariable Long id,
+			@Valid @RequestBody UpdateHsk30ExamRequest request,
+			Principal principal
+	) {
+		UserEntity teacher = requireUser(principal);
+		Hsk30ExamDetailResponse updated = hsk30ExamService.updateExam(
+				teacher.getId(),
+				isAdmin(teacher.getId()),
+				id,
+				request
+		);
+		return ResponseEntity.ok(updated);
+	}
+
+	@DeleteMapping("/{id}")
+	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
+	@Operation(summary = "Xóa đề thi HSK 3.0", description = "Xóa đề thi nháp hoặc đề thi do giáo viên sở hữu")
+	public ResponseEntity<Void> deleteExam(
+			@PathVariable Long id,
+			Principal principal
+	) {
+		UserEntity teacher = requireUser(principal);
+		hsk30ExamService.deleteExam(teacher.getId(), isAdmin(teacher.getId()), id);
+		return ResponseEntity.noContent().build();
 	}
 
 	@GetMapping("/{id}/take")
@@ -85,6 +168,7 @@ public class Hsk30ExamController {
 	}
 
 	@PostMapping("/seed-sample")
+	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
 	@Operation(summary = "Tạo đề thi mẫu HSK 1 chuẩn HSK 3.0", description = "Tạo nhanh 1 đề thi HSK 1 gồm 40 câu hỏi chia đều 8 phần với tài nguyên hình ảnh/âm thanh đầy đủ")
 	public ResponseEntity<Hsk30ExamDetailResponse> seedSampleExam(
 			Principal principal

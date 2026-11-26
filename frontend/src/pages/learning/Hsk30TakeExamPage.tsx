@@ -548,9 +548,6 @@ export const Hsk30TakeExamPage: React.FC = () => {
                         <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
                           {part.title}
                         </span>
-                        <span className="text-[11px] text-slate-400 uppercase tracking-wider font-mono break-all">
-                          {part.formatCode}
-                        </span>
                       </div>
                       <h2 className="text-sm sm:text-base md:text-lg font-bold text-slate-900">
                         {part.instruction}
@@ -576,11 +573,13 @@ export const Hsk30TakeExamPage: React.FC = () => {
                               </span>
 
                               {opt.imageUrl && (
-                                <img
-                                  src={opt.imageUrl}
-                                  alt={`Option ${opt.key}`}
-                                  className="w-full h-24 sm:h-28 object-cover rounded-lg mb-2"
-                                />
+                                <div className="w-full aspect-[4/3] max-h-44 bg-slate-50 rounded-lg border border-slate-100 p-1.5 mb-2 flex items-center justify-center overflow-hidden">
+                                  <img
+                                    src={opt.imageUrl}
+                                    alt={`Option ${opt.key}`}
+                                    className="max-w-full max-h-full w-auto h-auto object-contain rounded"
+                                  />
+                                </div>
                               )}
 
                               {opt.text && (
@@ -660,7 +659,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
 
                             {/* Format 1: LISTEN_IMAGE_3 (Image options A/B/C) */}
                             {part.formatCode === 'LISTEN_IMAGE_3' && question.options && (
-                              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                                 {question.options.map((opt) => {
                                   const isSelected =
                                     currentAnswer?.selectedOptionId === opt.id ||
@@ -671,7 +670,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                       key={opt.id}
                                       type="button"
                                       onClick={() => handleSelectOptionId(question.questionId, opt.id, opt.label)}
-                                      className={`p-2 sm:p-3 rounded-xl border text-center flex flex-col items-center gap-1.5 sm:gap-2 transition ${
+                                      className={`p-2.5 sm:p-3 rounded-xl border text-center flex flex-col items-center gap-2 transition cursor-pointer ${
                                         isSelected
                                           ? 'bg-emerald-50 border-emerald-500 ring-1 ring-emerald-500 shadow-xs'
                                           : 'bg-white border-slate-200 hover:border-emerald-300'
@@ -687,11 +686,13 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                         {opt.label}
                                       </span>
                                       {opt.imageUrl ? (
-                                        <img
-                                          src={opt.imageUrl}
-                                          alt={`Option ${opt.label}`}
-                                          className="w-full h-20 sm:h-24 object-cover rounded-lg"
-                                        />
+                                        <div className="w-full aspect-[4/3] max-h-44 bg-slate-50 rounded-lg border border-slate-100 p-1.5 flex items-center justify-center overflow-hidden">
+                                          <img
+                                            src={opt.imageUrl}
+                                            alt={`Option ${opt.label}`}
+                                            className="max-w-full max-h-full w-auto h-auto object-contain rounded"
+                                          />
+                                        </div>
                                       ) : (
                                         <span className="text-xs text-slate-700 break-words">{opt.content}</span>
                                       )}

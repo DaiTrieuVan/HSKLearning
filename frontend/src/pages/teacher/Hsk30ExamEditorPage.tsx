@@ -566,11 +566,11 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                           </div>
 
                           {slot.imageUrl ? (
-                            <div className="relative group">
+                            <div className="relative group w-full aspect-[4/3] max-h-40 rounded-lg border border-slate-200 bg-slate-50 p-1.5 flex items-center justify-center overflow-hidden">
                               <img
                                 src={slot.imageUrl}
                                 alt={`Tranh ${slot.key}`}
-                                className="w-full h-24 object-cover rounded-lg border border-slate-200"
+                                className="max-w-full max-h-full w-auto h-auto object-contain rounded"
                               />
                               <button
                                 type="button"
@@ -587,7 +587,7 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                               </button>
                             </div>
                           ) : (
-                            <div className="h-24 rounded-lg border border-dashed border-slate-300 bg-slate-50 flex flex-col items-center justify-center text-[11px] text-slate-400">
+                            <div className="w-full aspect-[4/3] max-h-40 rounded-lg border border-dashed border-slate-300 bg-slate-50 flex flex-col items-center justify-center text-[11px] text-slate-400">
                               <ImageIcon className="w-5 h-5 mb-1 text-slate-300" />
                               <span>Chưa có ảnh {slot.key}</span>
                             </div>
@@ -945,13 +945,30 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                                   </div>
 
                                   {opt.imageUrl ? (
-                                    <img
-                                      src={opt.imageUrl}
-                                      alt={`Câu ${q.questionNumber} - ${opt.label}`}
-                                      className="w-full h-24 object-cover rounded-lg border border-slate-200 bg-white"
-                                    />
+                                    <div className="relative group w-full aspect-[4/3] max-h-40 rounded-lg border border-slate-200 bg-white p-1.5 flex items-center justify-center overflow-hidden">
+                                      <img
+                                        src={opt.imageUrl}
+                                        alt={`Câu ${q.questionNumber} - ${opt.label}`}
+                                        className="max-w-full max-h-full w-auto h-auto object-contain rounded"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                            ...item,
+                                            options: item.options.map((o, idx) =>
+                                              idx === optIdx ? { ...o, imageUrl: '' } : o
+                                            ),
+                                          }))
+                                        }
+                                        className="absolute top-1.5 right-1.5 p-1 rounded-full bg-slate-900/70 text-white hover:bg-rose-600 cursor-pointer"
+                                        title="Xóa ảnh"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </div>
                                   ) : (
-                                    <div className="h-24 rounded-lg border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-[11px] text-slate-400">
+                                    <div className="w-full aspect-[4/3] max-h-40 rounded-lg border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-[11px] text-slate-400">
                                       <ImageIcon className="w-4 h-4 mb-0.5 text-slate-300" />
                                       <span>Chưa có ảnh {opt.label}</span>
                                     </div>

@@ -383,10 +383,10 @@ export const Hsk30TakeExamPage: React.FC = () => {
                       >
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                           <div className="space-y-1 min-w-0">
-                            <span className="font-bold text-slate-900 break-words">
+                            <div className="font-bold text-slate-900 break-words whitespace-pre-line">
                               Câu {q.questionNumber}: {q.content}
-                            </span>
-                            {q.pinyin && <p className="text-xs text-slate-500 italic break-words">{q.pinyin}</p>}
+                            </div>
+                            {q.pinyin && <p className="text-xs text-slate-500 italic break-words whitespace-pre-line">{q.pinyin}</p>}
                           </div>
                           <span
                             className={`self-start shrink-0 text-xs font-bold px-2.5 py-1 rounded-md inline-flex items-center gap-1 whitespace-nowrap ${
@@ -629,15 +629,17 @@ export const Hsk30TakeExamPage: React.FC = () => {
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2.5 mb-3">
-                              <div className="min-w-0">
-                                <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-white text-slate-700 border border-slate-200 mr-2">
-                                  Câu {question.questionNumber}
-                                </span>
-                                <span className="text-sm sm:text-base font-semibold text-slate-900 break-words">
-                                  {question.content}
-                                </span>
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-start gap-2">
+                                  <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-white text-slate-700 border border-slate-200 shrink-0 mt-0.5">
+                                    Câu {question.questionNumber}
+                                  </span>
+                                  <span className="text-sm sm:text-base font-semibold text-slate-900 break-words whitespace-pre-line leading-relaxed">
+                                    {question.content}
+                                  </span>
+                                </div>
                                 {question.pinyin && (
-                                  <p className="text-xs text-slate-500 italic mt-0.5 break-words">{question.pinyin}</p>
+                                  <p className="text-xs text-slate-500 italic mt-0.5 break-words whitespace-pre-line">{question.pinyin}</p>
                                 )}
                               </div>
                               <span className="shrink-0 text-xs text-slate-500 font-mono whitespace-nowrap">

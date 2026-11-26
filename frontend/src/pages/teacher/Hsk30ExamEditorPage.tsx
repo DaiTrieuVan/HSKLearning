@@ -816,18 +816,24 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                         </div>
                       )}
 
-                      {/* Nội dung câu hỏi & Pinyin */}
+                      {/* Nội dung câu hỏi & Pinyin (hỗ trợ Enter xuống dòng cho hội thoại 男/女/问) */}
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                         <div>
                           <label className="block text-[11px] font-bold text-slate-600 mb-1">
                             {isListeningPart
-                              ? 'Nội dung băng nghe / Câu hỏi'
+                              ? 'Nội dung băng nghe / Câu hỏi (nhấn Enter để xuống dòng)'
                               : activePart.formatCode === 'READ_WORD_BANK'
                               ? 'Câu có chỗ trống (dùng ______ cho chỗ trống)'
-                              : 'Nội dung câu (chữ Hán)'}
+                              : 'Nội dung câu (chữ Hán · hỗ trợ xuống dòng)'}
                           </label>
-                          <input
-                            type="text"
+                          <textarea
+                            rows={
+                              activePart.formatCode === 'LISTEN_COMPREHENSION' ||
+                              activePart.formatCode === 'LISTEN_IMAGE_MATCH' ||
+                              activePart.formatCode === 'READ_COMPREHENSION'
+                                ? 3
+                                : 2
+                            }
                             value={q.content || ''}
                             onChange={(e) =>
                               updateQuestion(activePart.groupId, q.questionId, (item) => ({
@@ -837,21 +843,27 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                             }
                             placeholder={
                               isListeningPart
-                                ? `Nhập nội dung câu nghe ${q.questionNumber}...`
+                                ? 'VD:\n男：王小姐，你每天几点起床？\n女：我每天早上六点起床。\n问：王小姐每天几点起床？'
                                 : activePart.formatCode === 'READ_WORD_BANK'
                                 ? 'VD: 今天认识你，我非常______。'
                                 : `Nhập nội dung câu ${q.questionNumber}...`
                             }
-                            className="w-full px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            className="w-full px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-y leading-relaxed"
                           />
                         </div>
 
                         <div>
                           <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                            Pinyin (tùy chọn)
+                            Pinyin (tùy chọn · hỗ trợ xuống dòng)
                           </label>
-                          <input
-                            type="text"
+                          <textarea
+                            rows={
+                              activePart.formatCode === 'LISTEN_COMPREHENSION' ||
+                              activePart.formatCode === 'LISTEN_IMAGE_MATCH' ||
+                              activePart.formatCode === 'READ_COMPREHENSION'
+                                ? 3
+                                : 2
+                            }
                             value={q.pinyin || ''}
                             onChange={(e) =>
                               updateQuestion(activePart.groupId, q.questionId, (item) => ({
@@ -859,8 +871,8 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                                 pinyin: e.target.value,
                               }))
                             }
-                            placeholder="VD: Nǐ hǎo!"
-                            className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-600"
+                            placeholder={'VD:\nNán: Nǐ hǎo!\nNǚ: Nǐ hǎo!'}
+                            className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-600 resize-y leading-relaxed"
                           />
                         </div>
                       </div>

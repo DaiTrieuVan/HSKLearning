@@ -26,6 +26,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFShape;
 import org.apache.poi.xslf.usermodel.XSLFSlide;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -190,28 +191,25 @@ public class SlideRenderService {
 		verifyPptxZipStructure(pptxPath);
 
 		// 2. Nếu môi trường có LibreOffice headless, chuyển PPTX -> PDF để đạt độ chuẩn xác font/layout 100%
-		String soffice = properties.getSofficePath();
-		if (soffice != null && !soffice.isBlank()) {
-			Path sofficeExec = Paths.get(soffice.trim());
-			if (Files.isExecutable(sofficeExec)) {
-				Path convertedPdf = convertPptxViaLibreOffice(sofficeExec, pptxPath);
-				if (convertedPdf != null) {
+		Path sofficeExec = resolveLibreOfficeExecutable();
+		if (sofficeExec != null) {
+			Path convertedPdf = convertPptxViaLibreOffice(sofficeExec, pptxPath);
+			if (convertedPdf != null) {
+				try {
+					return renderPdfPages(teacherId, bundleUuid, convertedPdf);
+				} catch (LinkageError err) {
+					log.warn("Apache PDFBox unavailable for LibreOffice PDF rasterization ({}); falling back to POI", err.getMessage());
+				} finally {
 					try {
-						return renderPdfPages(teacherId, bundleUuid, convertedPdf);
-					} catch (LinkageError err) {
-						log.warn("Apache PDFBox unavailable for LibreOffice PDF rasterization ({}); falling back to POI", err.getMessage());
-					} finally {
-						try {
-							Files.deleteIfExists(convertedPdf);
-						} catch (IOException ignored) {
-							// temp file cleanup best-effort
-						}
+						Files.deleteIfExists(convertedPdf);
+					} catch (IOException ignored) {
+						// temp file cleanup best-effort
 					}
 				}
 			}
 		}
 
-		// 3. Fallback thuần Java dùng Apache POI XMLSlideShow + Graphics2D
+		// 3. Fallback thuần Java dùng Apache POI XMLSlideShow + Graphics2D (hỗ trợ SVG/Batik + EMF/WMF)
 		try (InputStream is = Files.newInputStream(pptxPath); XMLSlideShow ppt = new XMLSlideShow(is)) {
 			List<XSLFSlide> slides = ppt.getSlides();
 			int total = slides.size();
@@ -230,14 +228,19 @@ public class SlideRenderService {
 				BufferedImage img = new BufferedImage(imgWidth, imgHeight, BufferedImage.TYPE_INT_RGB);
 				Graphics2D graphics = img.createGraphics();
 				try {
-					graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-					graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-					graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-					graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-					graphics.setPaint(Color.WHITE);
-					graphics.fill(new Rectangle2D.Double(0, 0, imgWidth, imgHeight));
-					graphics.scale(scale, scale);
-					slide.draw(graphics);
+					configureSlideGraphics(graphics, imgWidth, imgHeight, scale);
+					try {
+						slide.draw(graphics);
+					} catch (Throwable slideErr) {
+						// Nếu một đối tượng nhúng phức tạp (EMF/SVG/SmartArt lạ) lỗi trên slide này,
+						// vẽ lại từng shape hợp lệ để không làm hỏng toàn bộ bài giảng.
+						log.warn("Slide {} full draw failed ({}), retrying per-shape fallback for {}",
+								index + 1, slideErr.toString(), pptxPath);
+						graphics.dispose();
+						graphics = img.createGraphics();
+						configureSlideGraphics(graphics, imgWidth, imgHeight, scale);
+						drawSlideShapesSafely(slide, graphics, index + 1);
+					}
 				} finally {
 					graphics.dispose();
 				}
@@ -250,10 +253,63 @@ public class SlideRenderService {
 			return results;
 		} catch (ApiException ex) {
 			throw ex;
-		} catch (Exception ex) {
+		} catch (Throwable ex) {
 			log.error("Failed to render PPTX material {}", pptxPath, ex);
 			throw new ApiException(ApiErrorCode.MATERIAL_INVALID_FORMAT, "Không thể xử lý tệp PowerPoint (.pptx), vui lòng xuất ra PDF hoặc kiểm tra lại tệp");
 		}
+	}
+
+	private void configureSlideGraphics(Graphics2D graphics, int imgWidth, int imgHeight, double scale) {
+		graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+		graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+		graphics.setPaint(Color.WHITE);
+		graphics.fill(new Rectangle2D.Double(0, 0, imgWidth, imgHeight));
+		graphics.scale(scale, scale);
+	}
+
+	private void drawSlideShapesSafely(XSLFSlide slide, Graphics2D graphics, int pageNumber) {
+		try {
+			if (slide.getBackground() != null) {
+				slide.getBackground().draw(graphics, null);
+			}
+		} catch (Throwable bgErr) {
+			log.debug("Skipping unrenderable background on slide {}: {}", pageNumber, bgErr.getMessage());
+		}
+
+		for (XSLFShape shape : slide.getShapes()) {
+			try {
+				shape.draw(graphics, null);
+			} catch (Throwable shapeErr) {
+				log.warn("Skipping unrenderable shape '{}' on slide {}: {}",
+						shape.getShapeName(), pageNumber, shapeErr.toString());
+			}
+		}
+	}
+
+	private Path resolveLibreOfficeExecutable() {
+		String configured = properties.getSofficePath();
+		if (configured != null && !configured.isBlank()) {
+			Path exec = Paths.get(configured.trim());
+			if (Files.isExecutable(exec)) {
+				return exec;
+			}
+		}
+		List<String> candidates = List.of(
+				"C:\\Program Files\\LibreOffice\\program\\soffice.exe",
+				"C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe",
+				"/usr/bin/soffice",
+				"/usr/local/bin/soffice",
+				"/Applications/LibreOffice.app/Contents/MacOS/soffice"
+		);
+		for (String candidate : candidates) {
+			Path path = Paths.get(candidate);
+			if (Files.isExecutable(path)) {
+				return path;
+			}
+		}
+		return null;
 	}
 
 	private Path convertPptxViaLibreOffice(Path sofficeExec, Path pptxPath) {

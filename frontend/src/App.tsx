@@ -35,6 +35,7 @@ import { AddWordsToVocabSetPage } from './pages/teacher/AddWordsToVocabSetPage'
 import { UnifiedMockExamHubPage } from './pages/teacher/UnifiedMockExamHubPage'
 import { Hsk30ExamManagementPage } from './pages/teacher/Hsk30ExamManagementPage'
 import { Hsk30ExamEditorPage } from './pages/teacher/Hsk30ExamEditorPage'
+import { Hsk30ExamOverviewPage } from './pages/learning/Hsk30ExamOverviewPage'
 import { Hsk30TakeExamPage } from './pages/learning/Hsk30TakeExamPage'
 import { StudentVocabSetsPage } from './pages/learning/StudentVocabSetsPage'
 import { StudentWordsListPage } from './pages/learning/StudentWordsListPage'
@@ -93,6 +94,7 @@ function AppRoutes() {
         <Route path="/mock-exams" element={isTeacher || user?.roles.includes('ADMIN') ? <UnifiedMockExamHubPage /> : <Navigate to="/hsk30/exams" replace />} />
         <Route path="/mock-exams/history" element={<MockExamHistoryPage />} />
         <Route path="/hsk30/exams" element={isTeacher || user?.roles.includes('ADMIN') ? <UnifiedMockExamHubPage /> : <Hsk30ExamManagementPage />} />
+        <Route path="/hsk30/exams/:id" element={<Hsk30ExamOverviewPage />} />
         <Route
           path="/hsk30/exams/:id/edit"
           element={

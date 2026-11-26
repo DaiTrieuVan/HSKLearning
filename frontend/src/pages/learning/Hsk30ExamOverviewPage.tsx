@@ -1,0 +1,323 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import {
+  ArrowLeft,
+  ArrowRight,
+  AlertCircle,
+  Pencil,
+  Headphones,
+  BookOpen,
+  CheckCircle2,
+  Loader2,
+} from 'lucide-react'
+import { useAuth } from '../../context/AuthContext'
+import { takeHsk30Exam, type Hsk30ExamDetail, type Hsk30PartItem } from '../../api/hsk30'
+
+const FORMAT_LABELS: Record<string, string> = {
+  LISTEN_IMAGE_3: 'Nghe câu, chọn 1 trong 3 tranh',
+  LISTEN_MCQ_3: 'Nghe câu hỏi, chọn câu đáp phù hợp',
+  LISTEN_IMAGE_MATCH: 'Nghe hội thoại, ghép tranh (A–F)',
+  LISTEN_COMPREHENSION: 'Nghe đoạn ngắn, trả lời câu hỏi',
+  READ_IMAGE_MATCH: 'Đọc câu, ghép tranh (A–F)',
+  READ_QA_MATCH: 'Ghép câu hỏi với câu trả lời (A–F)',
+  READ_FILL_BLANK: 'Chọn từ điền vào chỗ trống (A–F)',
+  READ_COMPREHENSION: 'Đọc 1–2 câu, chọn đáp án đúng',
+}
+
+function summarizePartFormats(parts: Hsk30PartItem[]): string {
+  if (!parts || parts.length === 0) return 'Trắc nghiệm tổng hợp'
+  return parts
+    .map((p) => {
+      const mapped = p.formatCode ? FORMAT_LABELS[p.formatCode] : null
+      if (mapped) return mapped
+      return p.title
+    })
+    .join(' · ')
+}
+
+export const Hsk30ExamOverviewPage: React.FC = () => {
+  const { id } = useParams<{ id: string }>()
+  const examId = Number(id)
+  const { user } = useAuth()
+  const navigate = useNavigate()
+
+  const [exam, setExam] = useState<Hsk30ExamDetail | null>(null)
+  const [isLoading, setIsLoading] = useState<boolean>(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const isTeacherOrAdmin = Boolean(
+    user?.activeMode === 'TEACHER' || user?.roles?.includes('ADMIN')
+  )
+  const isAdmin = Boolean(user?.roles?.includes('ADMIN'))
+
+  useEffect(() => {
+    if (!user || !examId) return
+    let cancelled = false
+    setIsLoading(true)
+    setError(null)
+    takeHsk30Exam(examId, user.token)
+      .then((data) => {
+        if (!cancelled) setExam(data)
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Không thể tải thông tin đề thi HSK 3.0')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [examId, user])
+
+  const backPath = isTeacherOrAdmin ? '/mock-exams' : '/hsk30/exams'
+
+  const sectionSummaries = useMemo(() => {
+    if (!exam) return []
+    return exam.sections.map((sec) => {
+      const isListening = sec.name.toLowerCase().includes('nghe') || sec.name.includes('听力')
+      const questionCount = sec.parts.reduce((acc, p) => acc + p.questions.length, 0)
+      const totalSectionPoints = sec.parts.reduce(
+        (acc, p) => acc + p.questions.reduce((qAcc, q) => qAcc + (Number(q.points) || 0), 0),
+        0
+      )
+      // HSK 1 (3.0) standard timing: Listening ~12m, Reading 20m; otherwise proportional
+      let estimatedMinutes = Math.max(1, Math.round((exam.timeLimitMinutes || 40) / Math.max(1, exam.sections.length)))
+      if (exam.hskLevel === 1 && exam.sections.length === 2) {
+        estimatedMinutes = isListening ? 12 : 20
+      }
+
+      return {
+        sectionId: sec.sectionId,
+        shortLabel: isListening ? 'Nghe' : 'Đọc',
+        isListening,
+        formatsText: summarizePartFormats(sec.parts),
+        questionCount,
+        estimatedMinutes,
+        points: Math.round(totalSectionPoints),
+      }
+    })
+  }, [exam])
+
+  const totalQuestions = useMemo(
+    () => sectionSummaries.reduce((acc, s) => acc + s.questionCount, 0),
+    [sectionSummaries]
+  )
+
+  if (isLoading) {
+    return (
+      <div className="max-w-4xl mx-auto py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
+        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
+        <p className="text-sm font-medium">Đang tải thông tin cấu trúc đề thi...</p>
+      </div>
+    )
+  }
+
+  if (error || !exam) {
+    return (
+      <div className="max-w-2xl mx-auto py-12">
+        <div className="bg-white border border-rose-200 rounded-2xl p-6 text-center space-y-4 shadow-xs">
+          <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 mx-auto flex items-center justify-center">
+            <AlertCircle className="w-6 h-6" />
+          </div>
+          <h2 className="text-base font-bold text-slate-900">Không thể mở đề thi</h2>
+          <p className="text-sm text-slate-500">{error || 'Đề thi không tồn tại hoặc đã bị xóa.'}</p>
+          <button
+            type="button"
+            onClick={() => navigate(backPath)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold transition cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Quay lại danh sách đề</span>
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const isDraft = exam.status === 'DRAFT'
+  const canEdit = isAdmin || (isTeacherOrAdmin && user?.id === exam.ownerId)
+
+  return (
+    <div className="max-w-4xl mx-auto w-full space-y-4 sm:space-y-5 pb-10 text-slate-800">
+      {/* Card 1: Tiêu đề, mô tả và 4 ô thông số ngang */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight m-0">
+              {exam.title}
+            </h1>
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+              HSK {exam.hskLevel} · 3.0
+            </span>
+            {isTeacherOrAdmin && (
+              <span
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold whitespace-nowrap ${
+                  isDraft
+                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                    : 'bg-sky-50 text-sky-700 border border-sky-200'
+                }`}
+              >
+                {isDraft ? 'Bản nháp' : 'Đã xuất bản'}
+              </span>
+            )}
+          </div>
+
+          {exam.description && (
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed m-0">
+              {exam.description}
+            </p>
+          )}
+        </div>
+
+        {/* 4 Stat Tiles */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="rounded-xl bg-amber-50/70 border border-amber-200/70 px-4 py-3 text-center">
+            <div className="text-lg sm:text-xl font-extrabold text-amber-600 tabular-nums">
+              {exam.timeLimitMinutes}&prime;
+            </div>
+            <div className="text-xs text-slate-500 font-medium mt-0.5">Tổng thời gian</div>
+          </div>
+
+          <div className="rounded-xl bg-amber-50/70 border border-amber-200/70 px-4 py-3 text-center">
+            <div className="text-lg sm:text-xl font-extrabold text-amber-600 tabular-nums">
+              {totalQuestions}
+            </div>
+            <div className="text-xs text-slate-500 font-medium mt-0.5">Câu hỏi</div>
+          </div>
+
+          <div className="rounded-xl bg-amber-50/70 border border-amber-200/70 px-4 py-3 text-center">
+            <div className="text-lg sm:text-xl font-extrabold text-amber-600 tabular-nums">
+              {exam.totalPoints}
+            </div>
+            <div className="text-xs text-slate-500 font-medium mt-0.5">Điểm tối đa</div>
+          </div>
+
+          <div className="rounded-xl bg-amber-50/70 border border-amber-200/70 px-4 py-3 text-center">
+            <div className="text-lg sm:text-xl font-extrabold text-emerald-600 tabular-nums">
+              {exam.passingScore}
+            </div>
+            <div className="text-xs text-slate-500 font-medium mt-0.5">Điểm đạt</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Card 2: Action CTA Card */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1 min-w-0">
+          <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold text-slate-900">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            <span>
+              {isDraft ? 'Đề thi đang ở trạng thái Bản nháp' : 'Sẵn sàng làm bài thi thử?'}
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-500 m-0 leading-relaxed">
+            {isDraft
+              ? 'Hoàn thiện đầy đủ nội dung câu hỏi, hình ảnh, audio và xuất bản để học sinh có thể tham gia thi.'
+              : 'Đồng hồ sẽ bắt đầu đếm ngược khi vào phòng thi. Hãy kiểm tra loa hoặc tai nghe trước khi làm phần Nghe.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {canEdit && !isDraft && (
+            <button
+              type="button"
+              onClick={() => navigate(`/hsk30/exams/${exam.id}/edit`)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm transition cursor-pointer whitespace-nowrap"
+            >
+              <Pencil className="w-4 h-4 shrink-0" />
+              <span>Chỉnh sửa đề</span>
+            </button>
+          )}
+
+          {isDraft ? (
+            <button
+              type="button"
+              onClick={() => navigate(`/hsk30/exams/${exam.id}/edit`)}
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm shadow-xs transition cursor-pointer whitespace-nowrap"
+            >
+              <Pencil className="w-4 h-4 shrink-0" />
+              <span>Tiếp tục soạn đề</span>
+              <ArrowRight className="w-4 h-4 shrink-0" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigate(`/hsk30/exams/${exam.id}/take`)}
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-xs transition cursor-pointer whitespace-nowrap"
+            >
+              <span>Bắt đầu làm bài</span>
+              <ArrowRight className="w-4 h-4 shrink-0" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Card 3: Bảng Cấu trúc đề thi */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+        <h2 className="text-base font-extrabold text-slate-900 m-0">Cấu trúc đề thi</h2>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <th className="py-2.5 pr-4 whitespace-nowrap">Phần thi</th>
+                <th className="py-2.5 px-4">Dạng câu hỏi</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Số câu</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Thời gian</th>
+                <th className="py-2.5 pl-3 text-right whitespace-nowrap">Điểm</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+              {sectionSummaries.map((sec) => (
+                <tr key={sec.sectionId} className="align-top">
+                  <td className="py-3.5 pr-4 font-bold text-slate-900 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          sec.isListening ? 'bg-sky-500' : 'bg-amber-500'
+                        }`}
+                      />
+                      {sec.isListening ? (
+                        <Headphones className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                      ) : (
+                        <BookOpen className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      )}
+                      <span>{sec.shortLabel}</span>
+                    </span>
+                  </td>
+                  <td className="py-3.5 px-4 text-slate-600 leading-relaxed">
+                    {sec.formatsText}
+                  </td>
+                  <td className="py-3.5 px-3 text-right font-semibold text-slate-700 whitespace-nowrap tabular-nums">
+                    {sec.questionCount} câu
+                  </td>
+                  <td className="py-3.5 px-3 text-right text-slate-600 whitespace-nowrap tabular-nums">
+                    {sec.isListening ? `~${sec.estimatedMinutes} phút` : `${sec.estimatedMinutes} phút`}
+                  </td>
+                  <td className="py-3.5 pl-3 text-right font-bold text-slate-900 whitespace-nowrap tabular-nums">
+                    {sec.points}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Bottom Back Button */}
+      <div>
+        <button
+          type="button"
+          onClick={() => navigate(backPath)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4 shrink-0" />
+          <span>Danh sách đề</span>
+        </button>
+      </div>
+    </div>
+  )
+}

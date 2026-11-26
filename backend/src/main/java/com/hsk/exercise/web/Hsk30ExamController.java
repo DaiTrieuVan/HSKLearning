@@ -108,11 +108,14 @@ public class Hsk30ExamController {
 	}
 
 	@GetMapping("/{id}")
-	@Operation(summary = "Xem chi tiết đề thi HSK 3.0", description = "Xem cấu trúc đề thi bao gồm đáp án (dành cho giáo viên/quản trị viên biên tập)")
+	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
+	@Operation(summary = "Xem chi tiết đề thi HSK 3.0", description = "Xem cấu trúc đề thi bao gồm đáp án (chỉ chủ sở hữu hoặc quản trị viên)")
 	public ResponseEntity<Hsk30ExamDetailResponse> getExamDetail(
-			@PathVariable Long id
+			@PathVariable Long id,
+			Principal principal
 	) {
-		Hsk30ExamDetailResponse exam = hsk30ExamService.getExamDetail(id, false);
+		UserEntity viewer = requireUser(principal);
+		Hsk30ExamDetailResponse exam = hsk30ExamService.getExamDetail(id, false, viewer.getId());
 		return ResponseEntity.ok(exam);
 	}
 
@@ -147,11 +150,13 @@ public class Hsk30ExamController {
 	}
 
 	@GetMapping("/{id}/take")
-	@Operation(summary = "Vào phòng thi HSK 3.0", description = "Lấy đề thi cho thí sinh làm bài, ẩn toàn bộ đáp án và lời giải")
+	@Operation(summary = "Vào phòng thi HSK 3.0", description = "Lấy đề thi cho thí sinh làm bài (chỉ mở cho đề chung của Admin hoặc đề Giáo viên đã giao cho lớp của học sinh), ẩn toàn bộ đáp án và lời giải")
 	public ResponseEntity<Hsk30ExamDetailResponse> takeExam(
-			@PathVariable Long id
+			@PathVariable Long id,
+			Principal principal
 	) {
-		Hsk30ExamDetailResponse exam = hsk30ExamService.getExamDetail(id, true);
+		UserEntity viewer = requireUser(principal);
+		Hsk30ExamDetailResponse exam = hsk30ExamService.getExamDetail(id, true, viewer.getId());
 		return ResponseEntity.ok(exam);
 	}
 

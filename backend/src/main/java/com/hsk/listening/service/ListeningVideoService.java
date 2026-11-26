@@ -220,9 +220,9 @@ public class ListeningVideoService {
 			}
 		}
 
-		boolean canPublishPublic = hasRole(currentUser.getId(), RoleCode.TEACHER) || hasRole(currentUser.getId(), RoleCode.ADMIN);
+		boolean canPublishPublic = hasRole(currentUser.getId(), RoleCode.ADMIN);
 		ListeningVideoVisibility requestedVis = parseVisibilityOrDefault(request.visibility(), canPublishPublic);
-		// Học sinh chỉ được tạo video cá nhân PRIVATE; Giáo viên/Admin được phép chọn PUBLIC hoặc PRIVATE
+		// Chỉ ADMIN được phép xuất bản video PUBLIC chung toàn hệ thống; Giáo viên và Học sinh tạo ở chế độ PRIVATE
 		ListeningVideoVisibility finalVisibility = canPublishPublic ? requestedVis : ListeningVideoVisibility.PRIVATE;
 
 		ListeningVideoCategory category = parseCategoryOrNull(request.category());

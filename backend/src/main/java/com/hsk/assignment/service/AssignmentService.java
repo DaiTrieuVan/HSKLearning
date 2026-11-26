@@ -130,6 +130,12 @@ public class AssignmentService {
 			throw new ApiException(ApiErrorCode.ASSIGNMENT_EXERCISE_EMPTY);
 		}
 
+		// Đề chuẩn HSK 3.0 phải được xuất bản (READY) mới được giao cho lớp
+		if ("HSK_3_0".equalsIgnoreCase(exercise.getHskStandard())
+				&& exercise.getStatus() == com.hsk.exercise.domain.ExerciseStatus.DRAFT) {
+			throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Đề thi HSK 3.0 đang ở trạng thái Bản nháp, vui lòng xuất bản trước khi giao cho lớp");
+		}
+
 		// 2. Kiểm tra lớp học
 		ClassEntity classroom = classRepository.findById(request.classId())
 				.orElseThrow(() -> new ApiException(ApiErrorCode.CLASS_NOT_FOUND));
@@ -365,7 +371,10 @@ public class AssignmentService {
 							canStart,
 							submissionId,
 							submittedAt,
-							maxScore
+							maxScore,
+							a.getExercise().getExerciseType(),
+							a.getExercise().getHskStandard(),
+							a.getExercise().getHskLevel()
 					);
 				})
 				.toList();
@@ -596,7 +605,10 @@ public class AssignmentService {
 				entity.getTotalPoints(),
 				resolveCurrentStatus(entity),
 				questionCount,
-				entity.getCreatedAt()
+				entity.getCreatedAt(),
+				entity.getExercise().getExerciseType(),
+				entity.getExercise().getHskStandard(),
+				entity.getExercise().getHskLevel()
 		);
 	}
 

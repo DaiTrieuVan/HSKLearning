@@ -3,8 +3,20 @@ package com.hsk.exercise.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hsk.account.domain.RoleCode;
 import com.hsk.account.domain.UserEntity;
 import com.hsk.account.repository.UserRepository;
+import com.hsk.account.repository.UserRoleRepository;
+import com.hsk.assignment.domain.AssignmentEntity;
+import com.hsk.assignment.domain.AssignmentStatus;
+import com.hsk.assignment.domain.AssignmentStudentOverrideEntity;
+import com.hsk.assignment.domain.AssignmentSubmissionEntity;
+import com.hsk.assignment.repository.AssignmentRepository;
+import com.hsk.assignment.repository.AssignmentStudentOverrideRepository;
+import com.hsk.assignment.repository.AssignmentSubmissionRepository;
+import com.hsk.classroom.domain.ClassMemberEntity;
+import com.hsk.classroom.domain.ClassMemberStatus;
+import com.hsk.classroom.repository.ClassMemberRepository;
 import com.hsk.common.api.ApiErrorCode;
 import com.hsk.common.api.ApiException;
 import com.hsk.exercise.domain.ExerciseEntity;
@@ -55,11 +67,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class Hsk30ExamService {
@@ -72,6 +86,11 @@ public class Hsk30ExamService {
 	private final ExerciseQuestionRepository exerciseQuestionRepository;
 	private final QuestionRepository questionRepository;
 	private final UserRepository userRepository;
+	private final UserRoleRepository userRoleRepository;
+	private final AssignmentRepository assignmentRepository;
+	private final AssignmentSubmissionRepository assignmentSubmissionRepository;
+	private final AssignmentStudentOverrideRepository assignmentStudentOverrideRepository;
+	private final ClassMemberRepository classMemberRepository;
 	private final XpLevelService xpLevelService;
 	private final StreakService streakService;
 	private final ObjectMapper objectMapper;
@@ -83,6 +102,11 @@ public class Hsk30ExamService {
 			ExerciseQuestionRepository exerciseQuestionRepository,
 			QuestionRepository questionRepository,
 			UserRepository userRepository,
+			UserRoleRepository userRoleRepository,
+			AssignmentRepository assignmentRepository,
+			AssignmentSubmissionRepository assignmentSubmissionRepository,
+			AssignmentStudentOverrideRepository assignmentStudentOverrideRepository,
+			ClassMemberRepository classMemberRepository,
 			XpLevelService xpLevelService,
 			StreakService streakService
 	) {
@@ -92,9 +116,38 @@ public class Hsk30ExamService {
 		this.exerciseQuestionRepository = exerciseQuestionRepository;
 		this.questionRepository = questionRepository;
 		this.userRepository = userRepository;
+		this.userRoleRepository = userRoleRepository;
+		this.assignmentRepository = assignmentRepository;
+		this.assignmentSubmissionRepository = assignmentSubmissionRepository;
+		this.assignmentStudentOverrideRepository = assignmentStudentOverrideRepository;
+		this.classMemberRepository = classMemberRepository;
 		this.xpLevelService = xpLevelService;
 		this.streakService = streakService;
 		this.objectMapper = new ObjectMapper();
+	}
+
+	private boolean isUserAdmin(Long userId) {
+		return userId != null && userRoleRepository.existsByUser_IdAndRole_Code(userId, RoleCode.ADMIN);
+	}
+
+	private void assertCanAccessForTakeOrSubmit(Long viewerId, ExerciseEntity exercise) {
+		boolean viewerIsAdmin = isUserAdmin(viewerId);
+		boolean viewerIsOwner = viewerId != null && Objects.equals(exercise.getOwnerId(), viewerId);
+		if (viewerIsAdmin || viewerIsOwner) {
+			return;
+		}
+		if (exercise.getStatus() != ExerciseStatus.READY) {
+			throw new ApiException(ApiErrorCode.FORBIDDEN, "Đề thi này đang ở trạng thái bản nháp, chưa mở cho học sinh");
+		}
+		boolean ownerIsAdmin = isUserAdmin(exercise.getOwnerId());
+		if (ownerIsAdmin) {
+			return;
+		}
+		boolean hasClassAccess = viewerId != null
+				&& assignmentRepository.existsActiveAssignmentAccessForStudent(viewerId, exercise.getId());
+		if (!hasClassAccess) {
+			throw new ApiException(ApiErrorCode.FORBIDDEN, "Đề thi này của giáo viên chỉ mở cho học sinh trong lớp được giao bài");
+		}
 	}
 
 	/**
@@ -107,18 +160,20 @@ public class Hsk30ExamService {
 	}
 
 	/**
-	 * Lấy danh sách các đề thi HSK 3.0.
-	 * Học sinh chỉ thấy các đề READY; giáo viên/admin có thể xem thêm các đề DRAFT của mình.
+	 * Lấy danh sách các đề thi HSK 3.0 theo phạm vi quyền rõ ràng:
+	 * - Học sinh (includeDrafts=false): CHỈ thấy đề READY của ADMIN (kho đề chung toàn hệ thống).
+	 * - Giáo viên (includeDrafts=true, !isAdmin): CHỈ thấy đề do chính mình tạo.
+	 * - Admin (includeDrafts=true, isAdmin): thấy toàn bộ kho đề của ADMIN.
 	 */
 	@Transactional(readOnly = true)
 	public List<Hsk30ExamListItemDto> getHskExams(Integer hskLevel, boolean includeDrafts, Long viewerId, boolean isAdmin) {
 		List<ExerciseEntity> exercises;
 		if (includeDrafts && viewerId != null) {
 			exercises = isAdmin
-					? exerciseRepository.findHskExams("HSK_3_0", hskLevel)
-					: exerciseRepository.findHskExamsForTeacher("HSK_3_0", hskLevel, viewerId);
+					? exerciseRepository.findAdminHskExams("HSK_3_0", hskLevel)
+					: exerciseRepository.findTeacherOwnHskExams("HSK_3_0", hskLevel, viewerId);
 		} else {
-			exercises = exerciseRepository.findHskExamsByStatus("HSK_3_0", hskLevel, ExerciseStatus.READY);
+			exercises = exerciseRepository.findSystemPublicHskExams("HSK_3_0", hskLevel);
 		}
 
 		List<Hsk30ExamListItemDto> result = new ArrayList<>();
@@ -255,13 +310,24 @@ public class Hsk30ExamService {
 			}
 		}
 
-		List<ExerciseQuestionEntity> eqList = exerciseQuestionRepository.findByExerciseIdWithDetails(examId);
+		List<ExerciseQuestionEntity> eqList = new ArrayList<>(exerciseQuestionRepository.findByExerciseIdWithDetails(examId));
 		Map<Long, ExerciseQuestionEntity> eqByQuestionId = new HashMap<>();
+		Map<Long, List<ExerciseQuestionEntity>> existingByGroupId = new HashMap<>();
 		for (ExerciseQuestionEntity eq : eqList) {
 			if (eq.getQuestion() != null) {
 				eqByQuestionId.put(eq.getQuestion().getId(), eq);
 			}
+			if (eq.getGroup() != null) {
+				existingByGroupId.computeIfAbsent(eq.getGroup().getId(), k -> new ArrayList<>()).add(eq);
+			}
 		}
+
+		Map<Long, List<ExerciseQuestionEntity>> orderedGroupQuestions = new LinkedHashMap<>();
+		for (Map.Entry<Long, List<ExerciseQuestionEntity>> entry : existingByGroupId.entrySet()) {
+			orderedGroupQuestions.put(entry.getKey(), new ArrayList<>(entry.getValue()));
+		}
+
+		List<ExerciseQuestionEntity> toDeleteEqs = new ArrayList<>();
 
 		if (request.parts() != null) {
 			for (UpdateHsk30PartRequest partReq : request.parts()) {
@@ -283,8 +349,62 @@ public class Hsk30ExamService {
 				questionGroupRepository.save(grp);
 
 				if (partReq.questions() != null) {
+					Set<Long> keptEqIds = new HashSet<>();
+					List<ExerciseQuestionEntity> newOrderedForGroup = new ArrayList<>();
+
 					for (UpdateHsk30QuestionRequest qReq : partReq.questions()) {
-						if (qReq.questionId() == null) continue;
+						String normalizedCorrectKey = trimToNull(qReq.correctKey());
+						if (normalizedCorrectKey != null) {
+							normalizedCorrectKey = normalizedCorrectKey.toUpperCase();
+						}
+						BigDecimal qPoints = (qReq.points() != null && qReq.points().compareTo(BigDecimal.ZERO) > 0)
+								? qReq.points().setScale(2, RoundingMode.HALF_UP)
+								: BigDecimal.valueOf(5.00).setScale(2, RoundingMode.HALF_UP);
+
+						if (qReq.questionId() == null) {
+							// Tạo mới câu hỏi tùy chỉnh trong phần này
+							QuestionEntity createdQ = new QuestionEntity();
+							createdQ.setOwnerId(exam.getOwnerId());
+							createdQ.setType(QuestionType.MCQ);
+							createdQ.setHskLevel(exam.getHskLevel() != null ? exam.getHskLevel() : 1);
+							createdQ.setContent(qReq.content() != null ? qReq.content().trim() : "");
+							createdQ.setExplanation(qReq.explanation() != null ? qReq.explanation().trim() : null);
+							createdQ.setPayload(buildQuestionPayload(
+									trimToNull(qReq.audioUrl()),
+									trimToNull(qReq.pinyin()),
+									normalizedCorrectKey
+							));
+
+							if (qReq.options() != null && !qReq.options().isEmpty()) {
+								for (int i = 0; i < qReq.options().size(); i++) {
+									UpdateHsk30OptionRequest optReq = qReq.options().get(i);
+									String label = (optReq.label() != null && !optReq.label().isBlank())
+											? optReq.label().trim().toUpperCase()
+											: String.valueOf((char) ('A' + i));
+									boolean isCorrect = normalizedCorrectKey != null && label.equalsIgnoreCase(normalizedCorrectKey);
+									String optContent = optReq.content() != null ? optReq.content().trim() : "";
+									String optImageUrl = trimToNull(optReq.imageUrl());
+									QuestionOptionEntity createdOpt = new QuestionOptionEntity(optContent, isCorrect, i + 1, optImageUrl);
+									createdOpt.setQuestion(createdQ);
+									createdQ.getOptions().add(createdOpt);
+								}
+							}
+							questionRepository.save(createdQ);
+
+							ExerciseQuestionEntity createdEq = new ExerciseQuestionEntity(
+									exam,
+									grp.getSection(),
+									grp,
+									createdQ,
+									qPoints,
+									newOrderedForGroup.size() + 1
+							);
+							exerciseQuestionRepository.save(createdEq);
+							keptEqIds.add(createdEq.getId());
+							newOrderedForGroup.add(createdEq);
+							continue;
+						}
+
 						ExerciseQuestionEntity eq = eqByQuestionId.get(qReq.questionId());
 						if (eq == null || eq.getQuestion() == null) {
 							throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Câu hỏi không thuộc đề thi hiện tại");
@@ -293,20 +413,12 @@ public class Hsk30ExamService {
 						QuestionEntity q = eq.getQuestion();
 						q.setContent(qReq.content() != null ? qReq.content().trim() : "");
 						q.setExplanation(qReq.explanation() != null ? qReq.explanation().trim() : null);
-
-						String normalizedCorrectKey = trimToNull(qReq.correctKey());
-						if (normalizedCorrectKey != null) {
-							normalizedCorrectKey = normalizedCorrectKey.toUpperCase();
-						}
 						q.setPayload(buildQuestionPayload(
 								trimToNull(qReq.audioUrl()),
 								trimToNull(qReq.pinyin()),
 								normalizedCorrectKey
 						));
-
-						if (qReq.points() != null && qReq.points().compareTo(BigDecimal.ZERO) > 0) {
-							eq.setPoints(qReq.points().setScale(2, RoundingMode.HALF_UP));
-						}
+						eq.setPoints(qPoints);
 
 						if (qReq.options() != null && !qReq.options().isEmpty()) {
 							List<QuestionOptionEntity> existingOptions = q.getOptions();
@@ -347,13 +459,43 @@ public class Hsk30ExamService {
 
 						questionRepository.save(q);
 						exerciseQuestionRepository.save(eq);
+						keptEqIds.add(eq.getId());
+						newOrderedForGroup.add(eq);
 					}
+
+					// Xóa các câu hỏi đã bị giáo viên gỡ khỏi phần này
+					for (ExerciseQuestionEntity prevEq : existingByGroupId.getOrDefault(grp.getId(), Collections.emptyList())) {
+						if (!keptEqIds.contains(prevEq.getId())) {
+							toDeleteEqs.add(prevEq);
+						}
+					}
+					orderedGroupQuestions.put(grp.getId(), newOrderedForGroup);
 				}
 			}
 		}
 
-		// Tính lại tổng điểm từ tất cả câu hỏi
-		BigDecimal computedTotalPoints = eqList.stream()
+		if (!toDeleteEqs.isEmpty()) {
+			exerciseQuestionRepository.deleteAll(toDeleteEqs);
+			exerciseQuestionRepository.flush();
+		}
+
+		// Đánh lại số thứ tự câu hỏi (1..N) liên tục toàn đề và gom danh sách câu hiện hữu
+		List<ExerciseQuestionEntity> finalEqList = new ArrayList<>();
+		int runningNumber = 1;
+		for (ExerciseSectionEntity sec : sections) {
+			List<QuestionGroupEntity> secGroups = questionGroupRepository.findBySection_IdOrderByPartNumberAsc(sec.getId());
+			for (QuestionGroupEntity grp : secGroups) {
+				List<ExerciseQuestionEntity> gEqs = orderedGroupQuestions.getOrDefault(grp.getId(), Collections.emptyList());
+				for (ExerciseQuestionEntity eq : gEqs) {
+					eq.setSortOrder(runningNumber++);
+					exerciseQuestionRepository.save(eq);
+					finalEqList.add(eq);
+				}
+			}
+		}
+
+		// Tính lại tổng điểm từ tất cả câu hỏi hiện có
+		BigDecimal computedTotalPoints = finalEqList.stream()
 				.map(eq -> eq.getPoints() != null ? eq.getPoints() : BigDecimal.valueOf(5.00))
 				.reduce(BigDecimal.ZERO, BigDecimal::add)
 				.setScale(2, RoundingMode.HALF_UP);
@@ -361,7 +503,7 @@ public class Hsk30ExamService {
 
 		ExerciseStatus targetStatus = request.status() != null ? request.status() : exam.getStatus();
 		if (targetStatus == ExerciseStatus.READY) {
-			validateExamReadyForPublish(sections, groupById, eqList);
+			validateExamReadyForPublish(sections, groupById, finalEqList);
 		}
 		exam.setStatus(targetStatus);
 		exerciseRepository.save(exam);
@@ -526,8 +668,26 @@ public class Hsk30ExamService {
 	}
 
 	/**
-	 * Lấy chi tiết đề thi HSK 3.0 với đầy đủ sections, parts, groups và câu hỏi.
-	 * Khi hideAnswers = true (dành cho /take), các trường đáp án sẽ bị ẩn đi.
+	 * Lấy chi tiết đề thi HSK 3.0 kèm kiểm tra quyền truy cập của người gọi.
+	 */
+	@Transactional(readOnly = true)
+	public Hsk30ExamDetailResponse getExamDetail(Long examId, boolean hideAnswers, Long viewerId) {
+		ExerciseEntity exercise = exerciseRepository.findById(examId)
+				.orElseThrow(() -> new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND));
+
+		if (!hideAnswers) {
+			if (viewerId == null || (!isUserAdmin(viewerId) && !Objects.equals(exercise.getOwnerId(), viewerId))) {
+				throw new ApiException(ApiErrorCode.FORBIDDEN, "Bạn không có quyền xem đáp án hoặc biên tập đề thi này");
+			}
+		} else {
+			assertCanAccessForTakeOrSubmit(viewerId, exercise);
+		}
+
+		return buildExamDetailResponse(exercise, hideAnswers);
+	}
+
+	/**
+	 * Lấy chi tiết đề thi HSK 3.0 (dùng nội bộ sau khi đã xác thực quyền sở hữu).
 	 */
 	@Transactional(readOnly = true)
 	public Hsk30ExamDetailResponse getExamDetail(Long examId, boolean hideAnswers) {
@@ -538,6 +698,11 @@ public class Hsk30ExamService {
 			throw new ApiException(ApiErrorCode.FORBIDDEN, "Đề thi này đang ở trạng thái bản nháp, chưa mở cho học sinh");
 		}
 
+		return buildExamDetailResponse(exercise, hideAnswers);
+	}
+
+	private Hsk30ExamDetailResponse buildExamDetailResponse(ExerciseEntity exercise, boolean hideAnswers) {
+		Long examId = exercise.getId();
 		List<ExerciseQuestionEntity> eqList = exerciseQuestionRepository.findByExerciseIdWithDetails(examId);
 
 		// Nhóm các câu hỏi theo Section -> Group
@@ -650,6 +815,53 @@ public class Hsk30ExamService {
 		UserEntity student = userRepository.findById(studentId)
 				.orElseThrow(() -> new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND));
 
+		assertCanAccessForTakeOrSubmit(studentId, exercise);
+
+		AssignmentEntity targetAssignment = null;
+		int nextAttemptNumber = 1;
+		if (request.assignmentId() != null) {
+			targetAssignment = assignmentRepository.findById(request.assignmentId())
+					.orElseThrow(() -> new ApiException(ApiErrorCode.ASSIGNMENT_NOT_FOUND));
+			if (!Objects.equals(targetAssignment.getExercise().getId(), examId)) {
+				throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Đợt giao bài không khớp với đề thi hiện tại");
+			}
+			if (targetAssignment.getStatus() == AssignmentStatus.CANCELLED
+					|| targetAssignment.getStatus() == AssignmentStatus.ARCHIVED) {
+				throw new ApiException(ApiErrorCode.FORBIDDEN, "Đợt giao bài này đã bị hủy hoặc đóng");
+			}
+			ClassMemberEntity member = classMemberRepository
+					.findByClassroom_IdAndStudent_Id(targetAssignment.getClassroom().getId(), studentId)
+					.orElseThrow(() -> new ApiException(ApiErrorCode.FORBIDDEN, "Bạn không thuộc lớp học của đợt giao bài này"));
+			if (member.getStatus() != ClassMemberStatus.ACTIVE) {
+				throw new ApiException(ApiErrorCode.FORBIDDEN, "Bạn không còn là thành viên hoạt động của lớp học này");
+			}
+			Instant now = Instant.now();
+			if (targetAssignment.getStartTime().isAfter(now)) {
+				throw new ApiException(ApiErrorCode.ASSIGNMENT_NOT_YET_STARTED);
+			}
+			Optional<AssignmentStudentOverrideEntity> overrideOpt = assignmentStudentOverrideRepository
+					.findByAssignment_IdAndStudent_Id(targetAssignment.getId(), studentId);
+			Instant effectiveDueTime = overrideOpt
+					.map(AssignmentStudentOverrideEntity::getExtendedDueTime)
+					.filter(Objects::nonNull)
+					.orElse(targetAssignment.getDueTime());
+			int allowedAttempts = overrideOpt
+					.map(AssignmentStudentOverrideEntity::getAllowedAttempts)
+					.filter(Objects::nonNull)
+					.orElse(1);
+
+			List<AssignmentSubmissionEntity> existingSubs = assignmentSubmissionRepository
+					.findByAssignment_IdAndStudent_IdOrderByAttemptNumberDesc(targetAssignment.getId(), studentId);
+			long completedCount = existingSubs.stream().filter(s -> s.getStatus().isCompleted()).count();
+			if (completedCount >= allowedAttempts) {
+				throw new ApiException(ApiErrorCode.ASSIGNMENT_ALREADY_SUBMITTED);
+			}
+			if (now.isAfter(effectiveDueTime)) {
+				throw new ApiException(ApiErrorCode.ASSIGNMENT_ALREADY_EXPIRED);
+			}
+			nextAttemptNumber = existingSubs.isEmpty() ? 1 : (existingSubs.get(0).getAttemptNumber() + 1);
+		}
+
 		List<ExerciseQuestionEntity> eqList = exerciseQuestionRepository.findByExerciseIdWithDetails(examId);
 
 		// Bản đồ câu trả lời của thí sinh theo questionId
@@ -692,7 +904,9 @@ public class Hsk30ExamService {
 			int secCorrectCount = 0;
 			int secTotalCount = secQuestions.size();
 			BigDecimal secScore = BigDecimal.ZERO;
-			BigDecimal secMaxScore = BigDecimal.valueOf(100.0);
+			BigDecimal secMaxScore = secQuestions.stream()
+					.map(eq -> eq.getPoints() != null ? eq.getPoints() : BigDecimal.valueOf(5.00))
+					.reduce(BigDecimal.ZERO, BigDecimal::add);
 
 			for (QuestionGroupEntity grp : groups) {
 				List<ExerciseQuestionEntity> grpQuestions = grpMap.getOrDefault(grp.getId(), Collections.emptyList());
@@ -815,6 +1029,26 @@ public class Hsk30ExamService {
 			log.warn("Could not update streak: {}", e.getMessage());
 		}
 
+		Long savedSubmissionId = null;
+		if (targetAssignment != null) {
+			AssignmentSubmissionEntity submission = AssignmentSubmissionEntity.createAttempt(
+					targetAssignment,
+					student,
+					nextAttemptNumber
+			);
+			if (request.timeSpentSeconds() != null && request.timeSpentSeconds() > 0) {
+				submission.setStartedAt(Instant.now().minusSeconds(request.timeSpentSeconds()));
+			}
+			String serializedAnswers = "[]";
+			try {
+				serializedAnswers = objectMapper.writeValueAsString(request.answers() != null ? request.answers() : List.of());
+			} catch (Exception ignored) {
+			}
+			submission.submit(totalEarnedScore.setScale(2, RoundingMode.HALF_UP), serializedAnswers);
+			AssignmentSubmissionEntity savedSub = assignmentSubmissionRepository.save(submission);
+			savedSubmissionId = savedSub.getId();
+		}
+
 		return new Hsk30ExamResultResponse(
 				exercise.getId(),
 				exercise.getTitle(),
@@ -831,7 +1065,7 @@ public class Hsk30ExamService {
 				request.timeSpentSeconds(),
 				gradedSections,
 				Instant.now(),
-				null
+				savedSubmissionId
 		);
 	}
 

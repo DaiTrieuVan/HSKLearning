@@ -174,12 +174,17 @@ public class ExerciseService {
 	}
 
 	/**
-	 * Lấy danh sách bài tập thường (REGULAR) của giáo viên đăng nhập (QTN-19), không trộn lẫn đề thi thử MOCK_EXAM.
+	 * Lấy danh sách thống nhất Bài tập & Đề thi (REGULAR + MOCK_EXAM) do giáo viên đăng nhập sở hữu (QTN-19).
 	 */
 	@Transactional(readOnly = true)
 	public List<ExerciseResponse> getMyExercises(Long teacherId) {
 		assertTeacherOrAdmin(teacherId);
-		return exerciseRepository.findByOwnerIdAndExerciseTypeOrderByCreatedAtDesc(teacherId, ExerciseType.REGULAR).stream()
+		return exerciseRepository
+				.findByOwnerIdAndExerciseTypeInOrderByCreatedAtDesc(
+						teacherId,
+						List.of(ExerciseType.REGULAR, ExerciseType.MOCK_EXAM)
+				)
+				.stream()
 				.map(this::mapToResponse)
 				.toList();
 	}
@@ -393,7 +398,12 @@ public class ExerciseService {
 				questionResponses.size(),
 				questionResponses,
 				entity.getCreatedAt(),
-				entity.getUpdatedAt()
+				entity.getUpdatedAt(),
+				entity.getExerciseType(),
+				entity.getHskStandard(),
+				entity.getHskLevel(),
+				entity.getTimeLimitMinutes(),
+				entity.getPassingScore()
 		);
 	}
 

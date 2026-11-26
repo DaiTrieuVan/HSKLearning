@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   GraduationCap,
   Clock,
@@ -17,6 +18,8 @@ import {
   Search,
   X,
   Calendar,
+  Sparkles,
+  Loader2,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
@@ -26,6 +29,7 @@ import {
   type MockExamItem,
   type CreateMockExamPayload,
 } from '../../api/mockExam'
+import { createHsk30ExamFromTemplate } from '../../api/hsk30'
 import { getMyQuestions, type QuestionItem } from '../../api/question'
 import { getTeachingClasses, type ClassItem } from '../../api/classroom'
 import { assignExercise } from '../../api/assignment'
@@ -47,6 +51,8 @@ interface DraftSection {
 
 export const MockExamManagementPage: React.FC = () => {
   const { user } = useAuth()
+  const navigate = useNavigate()
+  const [isCreatingFromTemplate, setIsCreatingFromTemplate] = useState<boolean>(false)
 
   // State danh sách đề thi thử
   const [mockExams, setMockExams] = useState<MockExamItem[]>([])
@@ -451,7 +457,7 @@ export const MockExamManagementPage: React.FC = () => {
                       key={lvl}
                       type="button"
                       onClick={() => setHskLevel(lvl)}
-                      className={`py-2 px-2 rounded-xl border text-xs sm:text-sm font-bold transition whitespace-nowrap ${
+                      className={`py-2 px-2 rounded-xl border text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
                         hskLevel === lvl
                           ? 'border-[var(--primary)] bg-[var(--primary-light)] text-[var(--primary)]'
                           : 'border-[var(--border-card)] bg-white text-[var(--text-main)] hover:bg-slate-50'
@@ -461,6 +467,60 @@ export const MockExamManagementPage: React.FC = () => {
                     </button>
                   ))}
                 </div>
+
+                {/* Gợi ý khởi tạo nhanh theo khung mẫu chuẩn HSK 1 (3.0) */}
+                {hskLevel === 1 && (
+                  <div className="mt-3 p-3.5 sm:p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-emerald-900">
+                        <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>Dùng khung mẫu đề chuẩn HSK 1 (Bản 3.0)</span>
+                      </div>
+                      <p className="text-xs text-emerald-800/90 leading-relaxed">
+                        Tạo sẵn <strong>2 kỹ năng (Nghe + Đọc) · 8 phần nhỏ · 40 khung câu hỏi</strong> (40 phút / 200 điểm). Bạn chỉ cần thêm ảnh, audio và hoàn thiện nội dung từng câu.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isCreatingFromTemplate}
+                      onClick={async () => {
+                        if (!user || isCreatingFromTemplate) return
+                        setIsCreatingFromTemplate(true)
+                        setErrorMessage(null)
+                        try {
+                          const created = await createHsk30ExamFromTemplate(
+                            {
+                              hskLevel: 1,
+                              title: title.trim() || 'Đề thi thử HSK 1 - Chuẩn 3.0',
+                              description: description.trim() || undefined,
+                              timeLimitMinutes: 40,
+                              passingScore: 120,
+                              prefillSampleContent: false,
+                            },
+                            user.token
+                          )
+                          navigate(`/hsk30/exams/${created.id}/edit`)
+                        } catch (err: unknown) {
+                          const msg =
+                            err instanceof Error
+                              ? err.message
+                              : 'Không thể khởi tạo khung đề mẫu HSK 1'
+                          setErrorMessage(msg)
+                        } finally {
+                          setIsCreatingFromTemplate(false)
+                        }
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-xs transition disabled:opacity-60 cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      {isCreatingFromTemplate ? (
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      ) : (
+                        <Sparkles className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>Khởi tạo mẫu HSK 1 (40 câu)</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -589,7 +649,7 @@ export const MockExamManagementPage: React.FC = () => {
                         <HelpCircle className="w-7 h-7 mx-auto mb-2 opacity-50" />
                         <p className="font-semibold">Phần này chưa có câu hỏi nào</p>
                         <p className="mt-1 text-xs text-red-500">
-                          (Cần ít nhất 1 câu hỏi để có thể xuất bản ở trạng thái READY theo quy tắc TC-05)
+                          (Cần ít nhất 1 câu hỏi để có thể xuất bản đề thi)
                         </p>
                       </div>
                     ) : (

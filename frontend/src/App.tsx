@@ -34,6 +34,7 @@ import { PrivateVocabManagementPage } from './pages/teacher/PrivateVocabManageme
 import { AddWordsToVocabSetPage } from './pages/teacher/AddWordsToVocabSetPage'
 import { MockExamManagementPage } from './pages/teacher/MockExamManagementPage'
 import { Hsk30ExamManagementPage } from './pages/teacher/Hsk30ExamManagementPage'
+import { Hsk30ExamEditorPage } from './pages/teacher/Hsk30ExamEditorPage'
 import { Hsk30TakeExamPage } from './pages/learning/Hsk30TakeExamPage'
 import { StudentVocabSetsPage } from './pages/learning/StudentVocabSetsPage'
 import { StudentWordsListPage } from './pages/learning/StudentWordsListPage'
@@ -92,6 +93,14 @@ function AppRoutes() {
         <Route path="/mock-exams" element={isTeacher ? <MockExamManagementPage /> : <Navigate to="/hsk30/exams" replace />} />
         <Route path="/mock-exams/history" element={<MockExamHistoryPage />} />
         <Route path="/hsk30/exams" element={<Hsk30ExamManagementPage />} />
+        <Route
+          path="/hsk30/exams/:id/edit"
+          element={
+            isTeacher || user?.roles.includes('ADMIN')
+              ? <Hsk30ExamEditorPage />
+              : <Navigate to="/hsk30/exams" replace />
+          }
+        />
         <Route path="/classes/create" element={<CreateClassPage />} />
         <Route path="/classes/join" element={<JoinClassPage />} />
         <Route path="/classes/:classId" element={<ClassDetailPage />} />

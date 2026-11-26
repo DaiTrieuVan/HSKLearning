@@ -1,0 +1,1186 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Clock,
+  Award,
+  Headphones,
+  Image as ImageIcon,
+  Loader2,
+  Play,
+  Save,
+  Send,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide-react'
+import { useAuth } from '../../context/AuthContext'
+import {
+  getHsk30ExamDetail,
+  updateHsk30Exam,
+  type Hsk30ExamDetail,
+  type Hsk30ExamStatus,
+  type Hsk30PartItem,
+  type Hsk30QuestionItem,
+  type Hsk30SharedOptionItem,
+} from '../../api/hsk30'
+import { uploadQuestionMedia } from '../../api/question'
+import { AudioPlayer } from '../../components/learning/AudioPlayer'
+
+const FORMAT_LABELS: Record<string, string> = {
+  LISTEN_IMAGE_3: 'Nghe · Chọn 1 trong 3 tranh',
+  LISTEN_MCQ_3: 'Nghe câu hỏi · Chọn câu đáp A/B/C',
+  LISTEN_IMAGE_MATCH: 'Nghe hội thoại · Ghép 6 tranh A–F',
+  LISTEN_COMPREHENSION: 'Nghe đoạn ngắn · Chọn A/B/C',
+  READ_IMAGE_MATCH: 'Đọc · Ghép câu với 6 tranh A–F',
+  READ_QA_MATCH: 'Đọc · Ghép câu hỏi & đáp án A–F',
+  READ_WORD_BANK: 'Đọc · Chọn từ điền chỗ trống A–F',
+  READ_COMPREHENSION: 'Đọc 1–2 câu · Chọn A/B/C',
+}
+
+function isQuestionComplete(part: Hsk30PartItem, q: Hsk30QuestionItem): boolean {
+  if (!q.correctKey || !q.correctKey.trim()) return false
+  const hasContentOrAudio = Boolean(q.content?.trim() || q.audioUrl?.trim())
+
+  if (part.formatCode === 'LISTEN_IMAGE_3') {
+    const hasOptionImage = q.options.some((o) => Boolean(o.imageUrl?.trim()))
+    return hasContentOrAudio || hasOptionImage
+  }
+
+  if (
+    part.formatCode === 'LISTEN_MCQ_3' ||
+    part.formatCode === 'LISTEN_COMPREHENSION' ||
+    part.formatCode === 'READ_COMPREHENSION'
+  ) {
+    const allOptsFilled =
+      q.options.length >= 2 && q.options.every((o) => Boolean(o.content?.trim()))
+    return hasContentOrAudio && allOptsFilled
+  }
+
+  return hasContentOrAudio
+}
+
+export const Hsk30ExamEditorPage: React.FC = () => {
+  const { id } = useParams<{ id: string }>()
+  const examId = id ? parseInt(id, 10) : 0
+  const { user } = useAuth()
+  const navigate = useNavigate()
+
+  const [exam, setExam] = useState<Hsk30ExamDetail | null>(null)
+  const [activeGroupId, setActiveGroupId] = useState<number | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [savingTarget, setSavingTarget] = useState<Hsk30ExamStatus | null>(null)
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
+
+  useEffect(() => {
+    if (!user || !examId) return
+    setIsLoading(true)
+    setError(null)
+    getHsk30ExamDetail(examId, user.token)
+      .then((data) => {
+        setExam(data)
+        const firstGroupId = data.sections?.[0]?.parts?.[0]?.groupId ?? null
+        setActiveGroupId(firstGroupId)
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : 'Không thể tải dữ liệu đề thi'
+        setError(msg)
+      })
+      .finally(() => setIsLoading(false))
+  }, [examId, user])
+
+  const flatParts = useMemo(() => {
+    if (!exam) return []
+    const list: Array<{ sectionName: string; part: Hsk30PartItem }> = []
+    for (const sec of exam.sections) {
+      for (const p of sec.parts) {
+        list.push({ sectionName: sec.name, part: p })
+      }
+    }
+    return list
+  }, [exam])
+
+  const activePartIndex = useMemo(
+    () => flatParts.findIndex((item) => item.part.groupId === activeGroupId),
+    [flatParts, activeGroupId]
+  )
+
+  const activeEntry = activePartIndex >= 0 ? flatParts[activePartIndex] : flatParts[0] || null
+  const activePart = activeEntry?.part || null
+
+  // Thống kê mức độ hoàn thiện toàn đề
+  const completionStats = useMemo(() => {
+    let completed = 0
+    let total = 0
+    let totalPoints = 0
+    let missingAudio = 0
+    for (const { part } of flatParts) {
+      for (const q of part.questions) {
+        total++
+        totalPoints += Number(q.points) || 0
+        if (isQuestionComplete(part, q)) completed++
+        if (part.formatCode.startsWith('LISTEN') && !q.audioUrl?.trim()) {
+          missingAudio++
+        }
+      }
+    }
+    return { completed, total, totalPoints, missingAudio }
+  }, [flatParts])
+
+  // Helpers cập nhật state immutable
+  const updateExamField = <K extends keyof Hsk30ExamDetail>(key: K, value: Hsk30ExamDetail[K]) => {
+    setExam((prev) => (prev ? { ...prev, [key]: value } : prev))
+    setHasUnsavedChanges(true)
+  }
+
+  const updatePart = (groupId: number, updater: (part: Hsk30PartItem) => Hsk30PartItem) => {
+    setExam((prev) => {
+      if (!prev) return prev
+      return {
+        ...prev,
+        sections: prev.sections.map((sec) => ({
+          ...sec,
+          parts: sec.parts.map((p) => (p.groupId === groupId ? updater(p) : p)),
+        })),
+      }
+    })
+    setHasUnsavedChanges(true)
+  }
+
+  const updateQuestion = (
+    groupId: number,
+    questionId: number,
+    updater: (q: Hsk30QuestionItem) => Hsk30QuestionItem
+  ) => {
+    updatePart(groupId, (part) => ({
+      ...part,
+      questions: part.questions.map((q) => (q.questionId === questionId ? updater(q) : q)),
+    }))
+  }
+
+  const updateSharedOption = (
+    groupId: number,
+    slotIndex: number,
+    updater: (opt: Hsk30SharedOptionItem) => Hsk30SharedOptionItem
+  ) => {
+    updatePart(groupId, (part) => {
+      const current: Hsk30SharedOptionItem[] = part.sharedOptions && part.sharedOptions.length > 0
+        ? [...part.sharedOptions]
+        : ['A', 'B', 'C', 'D', 'E', 'F'].map((key): Hsk30SharedOptionItem => ({ key }))
+      current[slotIndex] = updater(current[slotIndex])
+      return { ...part, sharedOptions: current }
+    })
+  }
+
+  // Upload ảnh / audio dùng lại API /api/questions/upload-media
+  const handleMediaUpload = async (
+    file: File | undefined,
+    uploadId: string,
+    onSuccessUrl: (url: string) => void
+  ) => {
+    if (!file || !user) return
+    setUploadingKey(uploadId)
+    setError(null)
+    try {
+      const url = await uploadQuestionMedia(file, user.token)
+      onSuccessUrl(url)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Không thể tải tệp lên máy chủ'
+      setError(msg)
+    } finally {
+      setUploadingKey(null)
+    }
+  }
+
+  // Lưu nháp hoặc Xuất bản
+  const handleSave = async (targetStatus: Hsk30ExamStatus) => {
+    if (!user || !exam || isSaving) return
+    if (!exam.title.trim()) {
+      setError('Tên đề thi không được để trống.')
+      return
+    }
+
+    setIsSaving(true)
+    setSavingTarget(targetStatus)
+    setError(null)
+    setSuccessMessage(null)
+
+    try {
+      const partsPayload = flatParts.map(({ part }) => ({
+        groupId: part.groupId,
+        title: part.title,
+        instruction: part.instruction,
+        sharedOptions: part.sharedOptions ?? null,
+        passage: part.passage ?? null,
+        questions: part.questions.map((q) => ({
+          questionId: q.questionId,
+          content: q.content ?? '',
+          pinyin: q.pinyin ?? null,
+          audioUrl: q.audioUrl ?? null,
+          correctKey: q.correctKey ?? null,
+          explanation: q.explanation ?? null,
+          points: Number(q.points) > 0 ? Number(q.points) : 5,
+          options: q.options.map((opt) => ({
+            id: opt.id,
+            label: opt.label,
+            content: opt.content ?? '',
+            imageUrl: opt.imageUrl ?? null,
+          })),
+        })),
+      }))
+
+      const updated = await updateHsk30Exam(
+        exam.id,
+        {
+          title: exam.title.trim(),
+          description: exam.description?.trim() || null,
+          timeLimitMinutes: Number(exam.timeLimitMinutes) || 40,
+          passingScore: Number(exam.passingScore) || 120,
+          status: targetStatus,
+          parts: partsPayload,
+        },
+        user.token
+      )
+
+      setExam(updated)
+      setHasUnsavedChanges(false)
+      setSuccessMessage(
+        targetStatus === 'READY'
+          ? 'Đã xuất bản đề thi thành công! Học sinh đã có thể vào phòng thi thử ngay.'
+          : 'Đã lưu bản nháp đề thi. Bạn có thể tiếp tục bổ sung ảnh, audio hoặc câu hỏi bất cứ lúc nào.'
+      )
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Không thể lưu đề thi'
+      setError(msg)
+    } finally {
+      setIsSaving(false)
+      setSavingTarget(null)
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <div className="w-full max-w-7xl mx-auto py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
+        <Loader2 className="w-8 h-8 text-emerald-600 animate-spin" />
+        <p className="text-sm font-medium">Đang mở Trình biên tập đề thi HSK...</p>
+      </div>
+    )
+  }
+
+  if (!exam) {
+    return (
+      <div className="w-full max-w-xl mx-auto py-16 text-center space-y-4">
+        <AlertCircle className="w-10 h-10 text-rose-500 mx-auto" />
+        <h2 className="text-lg font-bold text-slate-800">Không tìm thấy đề thi</h2>
+        <p className="text-sm text-slate-500">{error || 'Đề thi không tồn tại hoặc bạn không có quyền truy cập.'}</p>
+        <button
+          type="button"
+          onClick={() => navigate('/hsk30/exams')}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-bold cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Quay lại danh sách đề</span>
+        </button>
+      </div>
+    )
+  }
+
+  // Phát hiện trùng khóa A–F trong cùng 1 phần ghép cặp
+  const keyUsageCount: Record<string, number> = {}
+  if (
+    activePart &&
+    (activePart.formatCode === 'LISTEN_IMAGE_MATCH' ||
+      activePart.formatCode === 'READ_IMAGE_MATCH' ||
+      activePart.formatCode === 'READ_QA_MATCH' ||
+      activePart.formatCode === 'READ_WORD_BANK')
+  ) {
+    for (const q of activePart.questions) {
+      if (q.correctKey) {
+        keyUsageCount[q.correctKey] = (keyUsageCount[q.correctKey] || 0) + 1
+      }
+    }
+  }
+
+  return (
+    <div className="w-full max-w-7xl mx-auto flex flex-col bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden lg:h-[calc(100vh-56px)] lg:min-h-[580px]">
+      {/* 1. HEADER BAR: Tên đề, thời gian, điểm đạt, trạng thái */}
+      <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 flex-1 min-w-[240px]">
+          <button
+            type="button"
+            onClick={() => navigate('/hsk30/exams')}
+            className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 transition cursor-pointer shrink-0"
+            title="Quay lại danh sách đề HSK 3.0"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-emerald-100 text-emerald-800 shrink-0">
+                HSK {exam.hskLevel} · 3.0
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
+                  exam.status === 'READY'
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border border-amber-200'
+                }`}
+              >
+                {exam.status === 'READY' ? 'Đã xuất bản' : 'Bản nháp'}
+              </span>
+              {hasUnsavedChanges && (
+                <span className="text-[11px] font-semibold text-amber-600 hidden sm:inline">
+                  &bull; Chưa lưu
+                </span>
+              )}
+            </div>
+            <input
+              type="text"
+              value={exam.title}
+              onChange={(e) => updateExamField('title', e.target.value)}
+              placeholder="Nhập tên đề thi HSK..."
+              className="w-full mt-1 px-2.5 py-1 rounded-lg border border-transparent hover:border-slate-300 focus:border-emerald-500 focus:bg-white bg-transparent text-sm sm:text-base font-extrabold text-slate-900 outline-none transition"
+            />
+          </div>
+        </div>
+
+        {/* Thời gian & Điểm đạt gọn gàng */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-600">
+            <Clock className="w-3.5 h-3.5 text-slate-400" />
+            <input
+              type="number"
+              min={5}
+              max={240}
+              value={exam.timeLimitMinutes}
+              onChange={(e) => updateExamField('timeLimitMinutes', Number(e.target.value))}
+              className="w-12 text-center font-bold text-slate-900 outline-none"
+            />
+            <span>phút</span>
+          </label>
+
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-600">
+            <Award className="w-3.5 h-3.5 text-amber-500" />
+            <span>Đạt ≥</span>
+            <input
+              type="number"
+              min={0}
+              step={5}
+              value={exam.passingScore}
+              onChange={(e) => updateExamField('passingScore', Number(e.target.value))}
+              className="w-14 text-center font-bold text-slate-900 outline-none"
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Thông báo lỗi / thành công inline */}
+      {(error || successMessage) && (
+        <div className="px-4 py-2 border-b border-slate-200 shrink-0">
+          {error && (
+            <div className="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span className="break-words">{error}</span>
+              </div>
+              <button type="button" onClick={() => setError(null)} className="text-rose-500 hover:text-rose-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+          {successMessage && (
+            <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                <span className="break-words">{successMessage}</span>
+              </div>
+              <button type="button" onClick={() => setSuccessMessage(null)} className="text-emerald-600 hover:text-emerald-800 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. MAIN 2-COLUMN WORKSPACE: Trái = Cây 8 phần | Phải = Biên tập phần đang chọn */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] divide-y lg:divide-y-0 lg:divide-x divide-slate-200 overflow-hidden">
+        {/* CỘT TRÁI: Điều hướng 2 kỹ năng -> 8 phần nhỏ */}
+        <aside className="overflow-y-auto p-3 space-y-4 bg-slate-50/50">
+          {exam.sections.map((sec) => {
+            const isListening = sec.name.includes('Nghe')
+            return (
+              <div key={sec.sectionId} className="space-y-1.5">
+                <div className="px-2 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-600">
+                  {isListening ? (
+                    <Headphones className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                  ) : (
+                    <BookOpen className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  )}
+                  <span className="truncate">{sec.name}</span>
+                </div>
+
+                <div className="space-y-1">
+                  {sec.parts.map((part) => {
+                    const isActive = part.groupId === activePart?.groupId
+                    const doneCount = part.questions.filter((q) => isQuestionComplete(part, q)).length
+                    const allDone = doneCount === part.questions.length && part.questions.length > 0
+
+                    return (
+                      <button
+                        key={part.groupId}
+                        type="button"
+                        onClick={() => setActiveGroupId(part.groupId)}
+                        className={`w-full text-left px-3 py-2 rounded-xl border transition cursor-pointer flex items-start justify-between gap-2 ${
+                          isActive
+                            ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-300 shadow-2xs'
+                            : 'bg-white border-slate-200/80 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div
+                            className={`text-xs font-bold truncate ${
+                              isActive ? 'text-emerald-900' : 'text-slate-800'
+                            }`}
+                          >
+                            {part.title}
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                            {FORMAT_LABELS[part.formatCode] || part.formatCode}
+                          </div>
+                        </div>
+
+                        <span
+                          className={`shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
+                            allDone
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : doneCount > 0
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {doneCount}/{part.questions.length}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+        </aside>
+
+        {/* CỘT PHẢI: Biên tập chi tiết Phần đang chọn (cuộn độc lập) */}
+        <div className="overflow-y-auto p-4 sm:p-5 space-y-5 bg-white">
+          {activePart && (
+            <>
+              {/* Tiêu đề & Hướng dẫn Phần */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-600 text-white">
+                      {activePart.title}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-500">
+                      {FORMAT_LABELS[activePart.formatCode] || activePart.formatCode}
+                    </span>
+                  </div>
+                  <span className="text-xs font-semibold text-slate-500">
+                    {activePart.questions.length} câu hỏi
+                  </span>
+                </div>
+
+                <input
+                  type="text"
+                  value={activePart.instruction || ''}
+                  onChange={(e) =>
+                    updatePart(activePart.groupId, (p) => ({ ...p, instruction: e.target.value }))
+                  }
+                  placeholder="Hướng dẫn làm bài cho phần này..."
+                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-700 font-medium"
+                />
+              </div>
+
+              {/* NGÂN HÀNG 6 ẢNH DÙNG CHUNG A-F (Nghe Phần 3 & Đọc Phần 1) */}
+              {(activePart.formatCode === 'LISTEN_IMAGE_MATCH' ||
+                activePart.formatCode === 'READ_IMAGE_MATCH') && (
+                <div className="p-4 rounded-2xl border border-amber-200 bg-amber-50/40 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-amber-900">
+                      <ImageIcon className="w-4 h-4 text-amber-600" />
+                      <span>Kho 6 tranh dùng chung (A–F) cho 5 câu hỏi bên dưới</span>
+                    </div>
+                    <span className="text-[11px] text-amber-700 font-medium">Gồm 5 tranh đúng + 1 tranh gây nhiễu</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {(activePart.sharedOptions && activePart.sharedOptions.length > 0
+                      ? activePart.sharedOptions
+                      : ['A', 'B', 'C', 'D', 'E', 'F'].map((key): Hsk30SharedOptionItem => ({ key }))
+                    ).map((slot, sIdx) => {
+                      const uploadId = `shared-img-${activePart.groupId}-${slot.key}`
+                      const isUploading = uploadingKey === uploadId
+                      return (
+                        <div
+                          key={slot.key}
+                          className="p-3 rounded-xl bg-white border border-slate-200 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-xs font-black">
+                              Tranh {slot.key}
+                            </span>
+
+                            <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold cursor-pointer transition">
+                              {isUploading ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="w-3.5 h-3.5" />
+                              )}
+                              <span>{isUploading ? 'Đang tải...' : 'Tải ảnh'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                disabled={isUploading}
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0]
+                                  e.target.value = ''
+                                  void handleMediaUpload(f, uploadId, (url) =>
+                                    updateSharedOption(activePart.groupId, sIdx, (o) => ({
+                                      ...o,
+                                      imageUrl: url,
+                                    }))
+                                  )
+                                }}
+                              />
+                            </label>
+                          </div>
+
+                          {slot.imageUrl ? (
+                            <div className="relative group">
+                              <img
+                                src={slot.imageUrl}
+                                alt={`Tranh ${slot.key}`}
+                                className="w-full h-24 object-cover rounded-lg border border-slate-200"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateSharedOption(activePart.groupId, sIdx, (o) => ({
+                                    ...o,
+                                    imageUrl: '',
+                                  }))
+                                }
+                                className="absolute top-1.5 right-1.5 p-1 rounded-full bg-slate-900/70 text-white hover:bg-rose-600 cursor-pointer"
+                                title="Xóa ảnh"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="h-24 rounded-lg border border-dashed border-slate-300 bg-slate-50 flex flex-col items-center justify-center text-[11px] text-slate-400">
+                              <ImageIcon className="w-5 h-5 mb-1 text-slate-300" />
+                              <span>Chưa có ảnh {slot.key}</span>
+                            </div>
+                          )}
+
+                          <input
+                            type="text"
+                            value={slot.imageUrl || ''}
+                            onChange={(e) =>
+                              updateSharedOption(activePart.groupId, sIdx, (o) => ({
+                                ...o,
+                                imageUrl: e.target.value,
+                              }))
+                            }
+                            placeholder="Hoặc dán URL ảnh..."
+                            className="w-full px-2.5 py-1 text-[11px] rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          />
+                          <input
+                            type="text"
+                            value={slot.description || ''}
+                            onChange={(e) =>
+                              updateSharedOption(activePart.groupId, sIdx, (o) => ({
+                                ...o,
+                                description: e.target.value,
+                              }))
+                            }
+                            placeholder="Ghi chú ngắn (tùy chọn)..."
+                            className="w-full px-2.5 py-1 text-[11px] rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* KHO 6 CÂU ĐÁP / TỪ VỰNG DÙNG CHUNG A-F (Đọc Phần 2 & Đọc Phần 3) */}
+              {(activePart.formatCode === 'READ_QA_MATCH' ||
+                activePart.formatCode === 'READ_WORD_BANK') && (
+                <div className="p-4 rounded-2xl border border-amber-200 bg-amber-50/40 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs sm:text-sm font-extrabold text-amber-900">
+                      {activePart.formatCode === 'READ_QA_MATCH'
+                        ? 'Kho 6 câu trả lời dùng chung (A–F)'
+                        : 'Kho 6 từ vựng điền chỗ trống (A–F)'}
+                    </span>
+                    <span className="text-[11px] text-amber-700 font-medium">5 đáp án đúng + 1 lựa chọn dư</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {(activePart.sharedOptions && activePart.sharedOptions.length > 0
+                      ? activePart.sharedOptions
+                      : ['A', 'B', 'C', 'D', 'E', 'F'].map((key): Hsk30SharedOptionItem => ({ key }))
+                    ).map((slot, sIdx) => (
+                      <div
+                        key={slot.key}
+                        className="p-2.5 rounded-xl bg-white border border-slate-200 flex items-start gap-2.5"
+                      >
+                        <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-black flex items-center justify-center shrink-0 mt-0.5">
+                          {slot.key}
+                        </span>
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          <input
+                            type="text"
+                            value={slot.text || ''}
+                            onChange={(e) =>
+                              updateSharedOption(activePart.groupId, sIdx, (o) => ({
+                                ...o,
+                                text: e.target.value,
+                              }))
+                            }
+                            placeholder={
+                              activePart.formatCode === 'READ_QA_MATCH'
+                                ? `Nhập câu trả lời ${slot.key} (chữ Hán)...`
+                                : `Nhập từ vựng ${slot.key} (chữ Hán)...`
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          />
+                          <input
+                            type="text"
+                            value={slot.pinyin || ''}
+                            onChange={(e) =>
+                              updateSharedOption(activePart.groupId, sIdx, (o) => ({
+                                ...o,
+                                pinyin: e.target.value,
+                              }))
+                            }
+                            placeholder="Pinyin (tùy chọn)..."
+                            className="w-full px-2.5 py-1 text-[11px] rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500 text-slate-600"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* ĐOẠN VĂN CHUNG TÙY CHỌN CHO ĐỌC PHẦN 4 */}
+              {activePart.formatCode === 'READ_COMPREHENSION' && (
+                <div className="p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/40 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-extrabold text-emerald-900">
+                      Đoạn văn dùng chung (tùy chọn)
+                    </label>
+                    <span className="text-[11px] text-emerald-700">
+                      Để trống nếu mỗi câu 36–40 là 1–2 câu đọc độc lập
+                    </span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={activePart.passage || ''}
+                    onChange={(e) =>
+                      updatePart(activePart.groupId, (p) => ({ ...p, passage: e.target.value }))
+                    }
+                    placeholder="Nhập đoạn văn ngắn dùng chung cho cả 5 câu (hoặc bỏ trống)..."
+                    className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-emerald-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              )}
+
+              {/* DANH SÁCH 5 CÂU HỎI CỦA PHẦN ĐANG CHỌN */}
+              <div className="space-y-4">
+                {activePart.questions.map((q) => {
+                  const done = isQuestionComplete(activePart, q)
+                  const isListeningPart = activePart.formatCode.startsWith('LISTEN')
+                  const audioUploadId = `audio-${q.questionId}`
+                  const isAudioUploading = uploadingKey === audioUploadId
+
+                  return (
+                    <div
+                      key={q.questionId}
+                      className={`p-4 rounded-2xl border space-y-3 transition ${
+                        done
+                          ? 'bg-white border-slate-200'
+                          : 'bg-amber-50/20 border-amber-200/80'
+                      }`}
+                    >
+                      {/* Header câu hỏi */}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-lg bg-slate-900 text-white text-xs font-extrabold">
+                            Câu {q.questionNumber}
+                          </span>
+                          {done ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Đã hoàn thiện
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-semibold text-amber-700">
+                              Cần điền nội dung / đáp án đúng
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                          <span>Điểm:</span>
+                          <input
+                            type="number"
+                            min={0.5}
+                            step={0.5}
+                            value={q.points}
+                            onChange={(e) =>
+                              updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                ...item,
+                                points: Number(e.target.value) || 0,
+                              }))
+                            }
+                            className="w-14 px-2 py-1 text-xs font-bold text-center rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Khu vực tải Audio (chỉ hiện với 4 phần Nghe) */}
+                      {isListeningPart && (
+                        <div className="p-3 rounded-xl bg-sky-50/60 border border-sky-200/80 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Volume2 className="w-4 h-4 text-sky-600 shrink-0" />
+                            <span className="text-xs font-bold text-sky-900">Audio Câu {q.questionNumber}:</span>
+
+                            <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold cursor-pointer transition">
+                              {isAudioUploading ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="w-3.5 h-3.5" />
+                              )}
+                              <span>{isAudioUploading ? 'Đang tải audio...' : 'Tải file Audio'}</span>
+                              <input
+                                type="file"
+                                accept="audio/*"
+                                className="hidden"
+                                disabled={isAudioUploading}
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0]
+                                  e.target.value = ''
+                                  void handleMediaUpload(f, audioUploadId, (url) =>
+                                    updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                      ...item,
+                                      audioUrl: url,
+                                    }))
+                                  )
+                                }}
+                              />
+                            </label>
+
+                            <input
+                              type="text"
+                              value={q.audioUrl || ''}
+                              onChange={(e) =>
+                                updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                  ...item,
+                                  audioUrl: e.target.value,
+                                }))
+                              }
+                              placeholder="Hoặc dán đường dẫn audio (.mp3, .wav, .ogg)..."
+                              className="flex-1 min-w-[180px] px-2.5 py-1 text-xs rounded-lg border border-sky-200 bg-white focus:outline-none focus:ring-1 focus:ring-sky-500"
+                            />
+                          </div>
+
+                          {q.audioUrl && (
+                            <AudioPlayer
+                              variant="light"
+                              src={q.audioUrl}
+                              title={`Nghe thử Câu ${q.questionNumber}`}
+                            />
+                          )}
+                        </div>
+                      )}
+
+                      {/* Nội dung câu hỏi & Pinyin */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                            {isListeningPart
+                              ? 'Nội dung băng nghe / Câu hỏi'
+                              : activePart.formatCode === 'READ_WORD_BANK'
+                              ? 'Câu có chỗ trống (dùng ______ cho chỗ trống)'
+                              : 'Nội dung câu (chữ Hán)'}
+                          </label>
+                          <input
+                            type="text"
+                            value={q.content || ''}
+                            onChange={(e) =>
+                              updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                ...item,
+                                content: e.target.value,
+                              }))
+                            }
+                            placeholder={
+                              isListeningPart
+                                ? `Nhập nội dung câu nghe ${q.questionNumber}...`
+                                : activePart.formatCode === 'READ_WORD_BANK'
+                                ? 'VD: 今天认识你，我非常______。'
+                                : `Nhập nội dung câu ${q.questionNumber}...`
+                            }
+                            className="w-full px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                            Pinyin (tùy chọn)
+                          </label>
+                          <input
+                            type="text"
+                            value={q.pinyin || ''}
+                            onChange={(e) =>
+                              updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                ...item,
+                                pinyin: e.target.value,
+                              }))
+                            }
+                            placeholder="VD: Nǐ hǎo!"
+                            className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-600"
+                          />
+                        </div>
+                      </div>
+
+                      {/* DẠNG 1: NGHE PHẦN 1 — 3 TRANH A/B/C */}
+                      {activePart.formatCode === 'LISTEN_IMAGE_3' && (
+                        <div className="space-y-2">
+                          <span className="block text-[11px] font-bold text-slate-600">
+                            3 tranh lựa chọn (bấm vào nhãn A / B / C để chọn đáp án đúng):
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            {q.options.map((opt, optIdx) => {
+                              const isCorrect = q.correctKey === opt.label
+                              const optUploadId = `opt-img-${q.questionId}-${opt.label}`
+                              const isOptUploading = uploadingKey === optUploadId
+                              return (
+                                <div
+                                  key={opt.id || opt.label}
+                                  className={`p-2.5 rounded-xl border space-y-2 transition ${
+                                    isCorrect
+                                      ? 'border-emerald-500 bg-emerald-50/50 ring-1 ring-emerald-400'
+                                      : 'border-slate-200 bg-slate-50/50'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                          ...item,
+                                          correctKey: opt.label,
+                                        }))
+                                      }
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-extrabold cursor-pointer transition ${
+                                        isCorrect
+                                          ? 'bg-emerald-600 text-white'
+                                          : 'bg-white border border-slate-300 text-slate-700 hover:border-emerald-400'
+                                      }`}
+                                    >
+                                      {isCorrect && <Check className="w-3 h-3" />}
+                                      <span>Đáp án {opt.label}</span>
+                                    </button>
+
+                                    <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer">
+                                      {isOptUploading ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      ) : (
+                                        <Upload className="w-3 h-3 text-emerald-600" />
+                                      )}
+                                      <span>Ảnh</span>
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        className="hidden"
+                                        disabled={isOptUploading}
+                                        onChange={(e) => {
+                                          const f = e.target.files?.[0]
+                                          e.target.value = ''
+                                          void handleMediaUpload(f, optUploadId, (url) =>
+                                            updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                              ...item,
+                                              options: item.options.map((o, idx) =>
+                                                idx === optIdx ? { ...o, imageUrl: url } : o
+                                              ),
+                                            }))
+                                          )
+                                        }}
+                                      />
+                                    </label>
+                                  </div>
+
+                                  {opt.imageUrl ? (
+                                    <img
+                                      src={opt.imageUrl}
+                                      alt={`Câu ${q.questionNumber} - ${opt.label}`}
+                                      className="w-full h-24 object-cover rounded-lg border border-slate-200 bg-white"
+                                    />
+                                  ) : (
+                                    <div className="h-24 rounded-lg border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-[11px] text-slate-400">
+                                      <ImageIcon className="w-4 h-4 mb-0.5 text-slate-300" />
+                                      <span>Chưa có ảnh {opt.label}</span>
+                                    </div>
+                                  )}
+
+                                  <input
+                                    type="text"
+                                    value={opt.imageUrl || ''}
+                                    onChange={(e) =>
+                                      updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                        ...item,
+                                        options: item.options.map((o, idx) =>
+                                          idx === optIdx ? { ...o, imageUrl: e.target.value } : o
+                                        ),
+                                      }))
+                                    }
+                                    placeholder="URL ảnh..."
+                                    className="w-full px-2 py-1 text-[11px] rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                                  />
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* DẠNG 2: 3 ĐÁP ÁN TEXT A/B/C (Nghe Phần 2, Nghe Phần 4, Đọc Phần 4) */}
+                      {(activePart.formatCode === 'LISTEN_MCQ_3' ||
+                        activePart.formatCode === 'LISTEN_COMPREHENSION' ||
+                        activePart.formatCode === 'READ_COMPREHENSION') && (
+                        <div className="space-y-2">
+                          <span className="block text-[11px] font-bold text-slate-600">
+                            3 đáp án A / B / C (bấm vào chữ cái để chọn đáp án đúng):
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            {q.options.map((opt, optIdx) => {
+                              const isCorrect = q.correctKey === opt.label
+                              return (
+                                <div
+                                  key={opt.id || opt.label}
+                                  className={`p-2 rounded-xl border flex items-center gap-2 transition ${
+                                    isCorrect
+                                      ? 'border-emerald-500 bg-emerald-50/50 ring-1 ring-emerald-400'
+                                      : 'border-slate-200 bg-white'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                        ...item,
+                                        correctKey: opt.label,
+                                      }))
+                                    }
+                                    title={`Chọn ${opt.label} làm đáp án đúng`}
+                                    className={`w-7 h-7 rounded-lg font-extrabold text-xs flex items-center justify-center shrink-0 cursor-pointer transition ${
+                                      isCorrect
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-slate-100 text-slate-600 hover:bg-emerald-100 hover:text-emerald-700'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                  <input
+                                    type="text"
+                                    value={opt.content || ''}
+                                    onChange={(e) =>
+                                      updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                        ...item,
+                                        options: item.options.map((o, idx) =>
+                                          idx === optIdx ? { ...o, content: e.target.value } : o
+                                        ),
+                                      }))
+                                    }
+                                    placeholder={`Nhập đáp án ${opt.label}...`}
+                                    className="flex-1 min-w-0 px-2 py-1 text-xs font-medium bg-transparent outline-none"
+                                  />
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* DẠNG 3: GHÉP THẺ A-F (Nghe Phần 3, Đọc Phần 1-3) */}
+                      {(activePart.formatCode === 'LISTEN_IMAGE_MATCH' ||
+                        activePart.formatCode === 'READ_IMAGE_MATCH' ||
+                        activePart.formatCode === 'READ_QA_MATCH' ||
+                        activePart.formatCode === 'READ_WORD_BANK') && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-bold text-slate-600">Đáp án đúng:</span>
+                          {['A', 'B', 'C', 'D', 'E', 'F'].map((key) => {
+                            const isSelected = q.correctKey === key
+                            const isDuplicate = isSelected && (keyUsageCount[key] || 0) > 1
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() =>
+                                  updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                    ...item,
+                                    correctKey: key,
+                                  }))
+                                }
+                                className={`px-3 py-1.5 rounded-lg border text-xs font-extrabold cursor-pointer transition inline-flex items-center gap-1 ${
+                                  isDuplicate
+                                    ? 'bg-amber-500 text-white border-amber-600'
+                                    : isSelected
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400'
+                                }`}
+                              >
+                                <span>{key}</span>
+                                {isSelected && <Check className="w-3 h-3" />}
+                              </button>
+                            )
+                          })}
+                          {q.correctKey && (keyUsageCount[q.correctKey] || 0) > 1 && (
+                            <span className="text-[11px] font-semibold text-amber-700">
+                              Lưu ý: Thẻ {q.correctKey} đang được chọn ở nhiều hơn 1 câu trong phần này
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Giải thích đáp án */}
+                      <input
+                        type="text"
+                        value={q.explanation || ''}
+                        onChange={(e) =>
+                          updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                            ...item,
+                            explanation: e.target.value,
+                          }))
+                        }
+                        placeholder="Giải thích đáp án cho học sinh sau khi nộp bài (tùy chọn)..."
+                        className="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 text-slate-600"
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+
+              {/* Điều hướng Phần trước / Phần tiếp theo */}
+              <div className="pt-2 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  disabled={activePartIndex <= 0}
+                  onClick={() => {
+                    if (activePartIndex > 0) {
+                      setActiveGroupId(flatParts[activePartIndex - 1].part.groupId)
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs font-bold text-slate-700 cursor-pointer disabled:cursor-default transition"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Phần trước</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={activePartIndex < 0 || activePartIndex >= flatParts.length - 1}
+                  onClick={() => {
+                    if (activePartIndex < flatParts.length - 1) {
+                      setActiveGroupId(flatParts[activePartIndex + 1].part.groupId)
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs font-bold text-slate-700 cursor-pointer disabled:cursor-default transition"
+                >
+                  <span>Phần tiếp theo</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* 3. STICKY FOOTER BAR: Tiến độ hoàn thiện + Lưu nháp / Xuất bản */}
+      <div className="px-4 py-3 border-t border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span
+            className={`px-2.5 py-1 rounded-lg font-extrabold ${
+              completionStats.completed === completionStats.total && completionStats.total > 0
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-amber-50 text-amber-800 border border-amber-200'
+            }`}
+          >
+            Hoàn thiện {completionStats.completed}/{completionStats.total} câu
+          </span>
+          <span className="font-bold text-slate-700">
+            Tổng {completionStats.totalPoints} điểm
+          </span>
+          {completionStats.missingAudio > 0 && (
+            <span className="text-slate-400 hidden md:inline">
+              &bull; {completionStats.missingAudio} câu Nghe chưa gắn file audio
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {exam.status === 'READY' && (
+            <button
+              type="button"
+              onClick={() => navigate(`/hsk30/exams/${exam.id}/take`)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer transition whitespace-nowrap"
+            >
+              <Play className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Xem phòng thi</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleSave('DRAFT')}
+            disabled={isSaving}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-50 transition whitespace-nowrap"
+          >
+            {isSaving && savingTarget === 'DRAFT' ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Save className="w-4 h-4" />
+            )}
+            <span>Lưu nháp</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleSave('READY')}
+            disabled={isSaving}
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer disabled:opacity-50 transition whitespace-nowrap"
+          >
+            {isSaving && savingTarget === 'READY' ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Send className="w-4 h-4" />
+            )}
+            <span>Xuất bản đề thi</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

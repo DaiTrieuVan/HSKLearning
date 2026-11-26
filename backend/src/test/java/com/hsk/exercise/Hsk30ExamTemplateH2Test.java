@@ -22,8 +22,18 @@ import com.hsk.account.repository.RoleRepository;
 import com.hsk.account.repository.UserRepository;
 import com.hsk.account.repository.UserRoleRepository;
 import com.hsk.account.service.RegistrationService;
+import com.hsk.assignment.dto.AssignExerciseRequest;
+import com.hsk.assignment.repository.AssignmentRepository;
+import com.hsk.assignment.repository.AssignmentStudentOverrideRepository;
+import com.hsk.assignment.repository.AssignmentSubmissionRepository;
+import com.hsk.classroom.domain.ClassEntity;
+import com.hsk.classroom.domain.ClassMemberEntity;
+import com.hsk.classroom.repository.ClassMemberRepository;
+import com.hsk.classroom.repository.ClassRepository;
 import com.hsk.common.audit.AuditLogRepository;
 import com.hsk.exercise.domain.ExerciseStatus;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import com.hsk.exercise.dto.hsk30.CreateHsk30ExamFromTemplateRequest;
 import com.hsk.exercise.dto.hsk30.Hsk30SharedOptionItem;
 import com.hsk.exercise.dto.hsk30.Hsk30StudentAnswerDto;
@@ -89,10 +99,21 @@ class Hsk30ExamTemplateH2Test {
 	private QuestionOptionRepository questionOptionRepository;
 	@Autowired
 	private AuditLogRepository auditLogRepository;
+	@Autowired
+	private ClassRepository classRepository;
+	@Autowired
+	private ClassMemberRepository classMemberRepository;
+	@Autowired
+	private AssignmentRepository assignmentRepository;
+	@Autowired
+	private AssignmentSubmissionRepository assignmentSubmissionRepository;
+	@Autowired
+	private AssignmentStudentOverrideRepository assignmentStudentOverrideRepository;
 
 	private String teacher1Token;
 	private String teacher2Token;
 	private String studentToken;
+	private String outsiderStudentToken;
 
 	@BeforeEach
 	void setUp() throws Exception {
@@ -100,10 +121,16 @@ class Hsk30ExamTemplateH2Test {
 		teacher1Token = registerAndLogin("Giáo viên 1", "tpl_teacher1@test.com", true);
 		teacher2Token = registerAndLogin("Giáo viên 2", "tpl_teacher2@test.com", true);
 		studentToken = registerAndLogin("Học sinh 1", "tpl_student1@test.com", false);
+		outsiderStudentToken = registerAndLogin("Học sinh ngoài lớp", "tpl_outsider@test.com", false);
 	}
 
 	@AfterEach
 	void tearDown() {
+		assignmentSubmissionRepository.deleteAll();
+		assignmentStudentOverrideRepository.deleteAll();
+		assignmentRepository.deleteAll();
+		classMemberRepository.deleteAll();
+		classRepository.deleteAll();
 		exerciseQuestionRepository.deleteAll();
 		questionGroupRepository.deleteAll();
 		exerciseSectionRepository.deleteAll();
@@ -295,7 +322,45 @@ class Hsk30ExamTemplateH2Test {
 				.andExpect(jsonPath("$.totalPoints", is(200.0)))
 				.andExpect(jsonPath("$.sections[0].parts[0].questions[0].options[0].imageUrl", is("/uploads/part1_q1_A.png")));
 
-		// 7. Học sinh thấy đề READY, vào phòng thi thấy imageUrl của đáp án Nghe Phần 1, và nộp bài đạt 200/200
+		// 7. Cô lập tài liệu Giáo viên: Học sinh CHƯA vào lớp được giao KHÔNG thấy đề ở thư viện chung và bị chặn 403 khi gọi /take hoặc /submit
+		mockMvc.perform(get(HSK30_URL)
+						.param("hskLevel", "1")
+						.header("Authorization", "Bearer " + studentToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(0)));
+
+		mockMvc.perform(get(HSK30_URL + "/" + examId + "/take")
+						.header("Authorization", "Bearer " + studentToken))
+				.andExpect(status().isForbidden());
+
+		mockMvc.perform(post(HSK30_URL + "/" + examId + "/submit")
+						.header("Authorization", "Bearer " + studentToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(new Hsk30SubmitExamRequest(perfectAnswers, 900))))
+				.andExpect(status().isForbidden());
+
+		// 7b. Giáo viên 1 tạo lớp, thêm Học sinh 1 vào lớp và Giao đề HSK 3.0 cho lớp qua /api/assignments
+		UserEntity teacher1User = userRepository.findByEmailIgnoreCase("tpl_teacher1@test.com").orElseThrow();
+		UserEntity student1User = userRepository.findByEmailIgnoreCase("tpl_student1@test.com").orElseThrow();
+		ClassEntity classroom = classRepository.save(ClassEntity.create(teacher1User, "Lớp HSK 1A", "Lớp test", "CLS101"));
+		classMemberRepository.save(ClassMemberEntity.create(classroom, student1User));
+
+		AssignExerciseRequest assignReq = new AssignExerciseRequest(
+				examId,
+				classroom.getId(),
+				null,
+				Instant.now().plus(3, ChronoUnit.DAYS)
+		);
+		MvcResult assignRes = mockMvc.perform(post("/api/assignments")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(assignReq)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.hskStandard", is("HSK_3_0")))
+				.andReturn();
+		long assignmentId = objectMapper.readTree(assignRes.getResponse().getContentAsString()).get("id").asLong();
+
+		// 7c. Học sinh 1 trong lớp vào /take thành công, nộp bài kèm assignmentId đạt 200/200 và tự lưu AssignmentSubmission
 		mockMvc.perform(get(HSK30_URL + "/" + examId + "/take")
 						.header("Authorization", "Bearer " + studentToken))
 				.andExpect(status().isOk())
@@ -305,12 +370,27 @@ class Hsk30ExamTemplateH2Test {
 		mockMvc.perform(post(HSK30_URL + "/" + examId + "/submit")
 						.header("Authorization", "Bearer " + studentToken)
 						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(new Hsk30SubmitExamRequest(perfectAnswers, 900))))
+						.content(objectMapper.writeValueAsString(new Hsk30SubmitExamRequest(perfectAnswers, 900, assignmentId))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.totalScore", is(200.0)))
 				.andExpect(jsonPath("$.listeningScore", is(100.0)))
 				.andExpect(jsonPath("$.readingScore", is(100.0)))
-				.andExpect(jsonPath("$.passed", is(true)));
+				.andExpect(jsonPath("$.passed", is(true)))
+				.andExpect(jsonPath("$.attemptId", notNullValue()));
+
+		// Kiểm tra tab Bài tập & Đề thi của Học sinh 1 trong lớp đã cập nhật trạng thái SUBMITTED + điểm 200
+		mockMvc.perform(get("/api/assignments/classes/" + classroom.getId() + "/student")
+						.header("Authorization", "Bearer " + studentToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(1)))
+				.andExpect(jsonPath("$[0].hskStandard", is("HSK_3_0")))
+				.andExpect(jsonPath("$[0].studentStatus", is("SUBMITTED")))
+				.andExpect(jsonPath("$[0].score", is(200.0)));
+
+		// Học sinh ngoài lớp vẫn bị chặn 403 FORBIDDEN
+		mockMvc.perform(get(HSK30_URL + "/" + examId + "/take")
+						.header("Authorization", "Bearer " + outsiderStudentToken))
+				.andExpect(status().isForbidden());
 
 		// 8. Kiểm tra phân quyền: Học sinh & Giáo viên 2 không được sửa hoặc xóa đề của Giáo viên 1
 		mockMvc.perform(delete(HSK30_URL + "/" + examId)
@@ -321,6 +401,10 @@ class Hsk30ExamTemplateH2Test {
 						.header("Authorization", "Bearer " + teacher2Token))
 				.andExpect(status().isForbidden());
 
+		// Dọn assignment trước khi kiểm tra xóa đề gốc
+		assignmentSubmissionRepository.deleteAll();
+		assignmentRepository.deleteAll();
+
 		// 9. Giáo viên 1 xóa đề thành công
 		mockMvc.perform(delete(HSK30_URL + "/" + examId)
 						.header("Authorization", "Bearer " + teacher1Token))
@@ -330,38 +414,25 @@ class Hsk30ExamTemplateH2Test {
 	}
 
 	@Test
-	@DisplayName("Tách bạch dữ liệu: Đề HSK 3.0 không xuất hiện ở danh sách Đề tự do (/api/exercises/mock-exams) hay Bài tập thường (/api/exercises), và ngược lại")
-	void hsk30CustomMockAndRegularExercisesAreIsolated() throws Exception {
-		// 1. Tạo đề chuẩn HSK 3.0
+	@DisplayName("Hợp nhất Bài tập & Đề thi của Giáo viên + Tự do thêm/xóa câu hỏi trong đề mẫu HSK 3.0")
+	void unifiedTeacherExercisesAndCustomAddRemoveQuestionsWork() throws Exception {
+		// 1. Tạo đề chuẩn HSK 3.0 từ mẫu (40 câu)
 		CreateHsk30ExamFromTemplateRequest hsk30Req = new CreateHsk30ExamFromTemplateRequest(
-				1, "Đề chuẩn HSK 1 (3.0) Isolation Test", null, 40, BigDecimal.valueOf(120), false
+				1, "Đề chuẩn HSK 1 (3.0) Linh hoạt", null, 40, BigDecimal.valueOf(120), false
 		);
-		mockMvc.perform(post(HSK30_URL + "/from-template")
+		MvcResult createdRes = mockMvc.perform(post(HSK30_URL + "/from-template")
 						.header("Authorization", "Bearer " + teacher1Token)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(objectMapper.writeValueAsString(hsk30Req)))
-				.andExpect(status().isCreated());
+				.andExpect(status().isCreated())
+				.andReturn();
+		JsonNode createdNode = objectMapper.readTree(createdRes.getResponse().getContentAsString());
+		long hsk30Id = createdNode.get("id").asLong();
 
-		// 2. Tạo đề tự do (DRAFT) qua /api/exercises/mock-exams
-		String customMockJson = """
-				{
-				  "title": "Đề tự do HSK 1 Isolation Test",
-				  "hskLevel": 1,
-				  "timeLimitMinutes": 30,
-				  "status": "DRAFT",
-				  "sections": []
-				}
-				""";
-		mockMvc.perform(post("/api/exercises/mock-exams")
-						.header("Authorization", "Bearer " + teacher1Token)
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(customMockJson))
-				.andExpect(status().isCreated());
-
-		// 3. Tạo bài tập thường (DRAFT) qua /api/exercises
+		// 2. Tạo bài tập thường (DRAFT) qua /api/exercises
 		String regularExerciseJson = """
 				{
-				  "title": "Bài tập thường Isolation Test",
+				  "title": "Bài tập thường Hợp nhất",
 				  "status": "DRAFT",
 				  "questions": []
 				}
@@ -372,25 +443,71 @@ class Hsk30ExamTemplateH2Test {
 						.content(regularExerciseJson))
 				.andExpect(status().isCreated());
 
-		// 4. Kiểm tra từng endpoint chỉ trả đúng 1 loại tương ứng
-		mockMvc.perform(get(HSK30_URL)
-						.param("hskLevel", "1")
-						.param("includeDrafts", "true")
-						.header("Authorization", "Bearer " + teacher1Token))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(1)))
-				.andExpect(jsonPath("$[0].title", is("Đề chuẩn HSK 1 (3.0) Isolation Test")));
-
-		mockMvc.perform(get("/api/exercises/mock-exams")
-						.header("Authorization", "Bearer " + teacher1Token))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(1)))
-				.andExpect(jsonPath("$[0].title", is("Đề tự do HSK 1 Isolation Test")));
-
+		// 3. Kiểm tra /api/exercises/my trả về thống nhất cả Bài tập thường lẫn Đề chuẩn HSK 3.0 của Giáo viên
 		mockMvc.perform(get("/api/exercises/my")
 						.header("Authorization", "Bearer " + teacher1Token))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(1)))
-				.andExpect(jsonPath("$[0].title", is("Bài tập thường Isolation Test")));
+				.andExpect(jsonPath("$", hasSize(2)));
+
+		// 4. Tự do THÊM 1 câu mới (questionId = null) vào Phần 1 Nghe và XÓA 2 câu ở Phần 2 Nghe -> tổng 39 câu, 195 điểm
+		JsonNode part1 = createdNode.get("sections").get(0).get("parts").get(0);
+		JsonNode part2 = createdNode.get("sections").get(0).get("parts").get(1);
+
+		List<UpdateHsk30QuestionRequest> part1UpdatedQs = new ArrayList<>();
+		for (JsonNode q : part1.get("questions")) {
+			part1UpdatedQs.add(new UpdateHsk30QuestionRequest(
+					q.get("questionId").asLong(), "Nội dung cũ", null, null, "A", null, BigDecimal.valueOf(5),
+					List.of(
+							new UpdateHsk30OptionRequest(null, "A", "A", "/img/a.png"),
+							new UpdateHsk30OptionRequest(null, "B", "B", "/img/b.png"),
+							new UpdateHsk30OptionRequest(null, "C", "C", "/img/c.png")
+					)
+			));
+		}
+		// Thêm 1 câu nâng cao mới (questionId = null)
+		part1UpdatedQs.add(new UpdateHsk30QuestionRequest(
+				null, "Câu nâng cao mới thêm", "Xīn tímù", "/uploads/extra.mp3", "B", "Giải thích", BigDecimal.valueOf(5),
+				List.of(
+						new UpdateHsk30OptionRequest(null, "A", "A", "/img/a2.png"),
+						new UpdateHsk30OptionRequest(null, "B", "B", "/img/b2.png"),
+						new UpdateHsk30OptionRequest(null, "C", "C", "/img/c2.png")
+				)
+		));
+
+		// Phần 2 giữ lại 3/5 câu (xóa 2 câu cuối)
+		List<UpdateHsk30QuestionRequest> part2TrimmedQs = new ArrayList<>();
+		for (int i = 0; i < 3; i++) {
+			JsonNode q = part2.get("questions").get(i);
+			part2TrimmedQs.add(new UpdateHsk30QuestionRequest(
+					q.get("questionId").asLong(), "Câu nghe phần 2", null, null, "A", null, BigDecimal.valueOf(5),
+					List.of(
+							new UpdateHsk30OptionRequest(null, "A", "Đáp án A", null),
+							new UpdateHsk30OptionRequest(null, "B", "Đáp án B", null),
+							new UpdateHsk30OptionRequest(null, "C", "Đáp án C", null)
+					)
+			));
+		}
+
+		UpdateHsk30ExamRequest flexUpdate = new UpdateHsk30ExamRequest(
+				"Đề HSK 1 tùy biến (39 câu)",
+				"Đã thêm 1 câu phần 1 và giảm 2 câu phần 2",
+				40,
+				BigDecimal.valueOf(120),
+				ExerciseStatus.DRAFT,
+				List.of(
+						new UpdateHsk30PartRequest(part1.get("groupId").asLong(), part1.get("title").asText(), part1.get("instruction").asText(), null, null, part1UpdatedQs),
+						new UpdateHsk30PartRequest(part2.get("groupId").asLong(), part2.get("title").asText(), part2.get("instruction").asText(), null, null, part2TrimmedQs)
+				)
+		);
+
+		mockMvc.perform(put(HSK30_URL + "/" + hsk30Id)
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(flexUpdate)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalQuestions", is(39)))
+				.andExpect(jsonPath("$.totalPoints", is(195.0)))
+				.andExpect(jsonPath("$.sections[0].parts[0].questions", hasSize(6)))
+				.andExpect(jsonPath("$.sections[0].parts[1].questions", hasSize(3)));
 	}
 }

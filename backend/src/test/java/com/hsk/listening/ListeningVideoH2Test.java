@@ -112,8 +112,8 @@ class ListeningVideoH2Test {
 		registrationService.registerStudent(new RegisterStudentRequest(fullName, email, PASSWORD, PASSWORD));
 		if (isTeacher) {
 			UserEntity user = userRepository.findByEmailIgnoreCase(email).orElseThrow();
-			RoleEntity teacherRole = roleRepository.findByCode(RoleCode.TEACHER).orElseThrow();
-			userRoleRepository.save(UserRoleEntity.of(user, teacherRole, null));
+			RoleEntity adminRole = roleRepository.findByCode(RoleCode.ADMIN).orElseThrow();
+			userRoleRepository.save(UserRoleEntity.of(user, adminRole, null));
 		}
 	}
 

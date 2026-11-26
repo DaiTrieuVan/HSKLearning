@@ -10,6 +10,9 @@ import {
   Loader2,
   Eye,
   EyeOff,
+  GraduationCap,
+  BookOpen,
+  ArrowLeftRight,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { updateProfile, uploadAvatar, changePassword } from '../../api/profile'
@@ -17,7 +20,7 @@ import { ApiError } from '../../api/auth'
 import { PasswordStrengthMeter } from '../../components/auth/PasswordStrengthMeter'
 
 export const UserProfilePage: React.FC = () => {
-  const { user } = useAuth()
+  const { user, switchMode } = useAuth()
   const navigate = useNavigate()
 
   const [activeTab, setActiveTab] = useState<'INFO' | 'PASSWORD'>('INFO')
@@ -482,6 +485,54 @@ export const UserProfilePage: React.FC = () => {
             </form>
           )}
         </div>
+
+        {/* Chuyển đổi Không gian làm việc (chỉ hiển thị cho tài khoản có cả vai trò Giáo viên & Học sinh) */}
+        {user.roles.includes('TEACHER') && user.roles.includes('STUDENT') && !user.roles.includes('ADMIN') && (
+          <div className="game-card p-5 sm:p-6 bg-white mt-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                  <ArrowLeftRight size={20} />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-extrabold text-slate-800 m-0">
+                    Chế độ không gian làm việc
+                  </h2>
+                  <p className="text-xs text-slate-500 m-0 mt-0.5">
+                    Chuyển đổi nhanh giữa giao diện quản lý lớp học và giao diện tự học HSK
+                  </p>
+                </div>
+              </div>
+
+              <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => switchMode('TEACHER')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                    user.activeMode === 'TEACHER'
+                      ? 'bg-white text-emerald-700 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <BookOpen size={14} />
+                  <span>Giáo viên</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchMode('STUDENT')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                    user.activeMode !== 'TEACHER'
+                      ? 'bg-white text-amber-700 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <GraduationCap size={14} />
+                  <span>Học sinh</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

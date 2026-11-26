@@ -236,7 +236,7 @@ export const ExerciseBuilderPanel: React.FC<ExerciseBuilderPanelProps> = ({
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-lg overflow-hidden flex flex-col lg:h-[calc(100vh-104px)] lg:min-h-[540px]">
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-lg overflow-hidden flex flex-col lg:h-[calc(100vh-56px)] lg:min-h-[540px]">
       {/* 1. Header gọn */}
       <div className="bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600 px-4 py-3 sm:px-5 flex items-center justify-between gap-3 text-white shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">

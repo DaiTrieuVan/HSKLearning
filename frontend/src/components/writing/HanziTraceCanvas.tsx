@@ -18,20 +18,25 @@ import {
 } from '../../utils/strokeMatching'
 import { StrokeFeedback } from './StrokeFeedback'
 
+export type ViewMode = 'compare' | 'handwriting' | 'system'
+
 export interface HanziTraceCanvasProps {
   hanzi: string
   strokes: string[]
   medians: number[][][]
+  viewMode?: ViewMode
+  onViewModeChange?: (mode: ViewMode) => void
   onCompleted?: (totalScore: number) => void
 }
 
 type GridType = 'mi' | 'tian' | 'none'
-export type ViewMode = 'compare' | 'handwriting' | 'system'
 
 export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
   hanzi,
   strokes,
   medians,
+  viewMode: controlledViewMode,
+  onViewModeChange,
   onCompleted,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -42,14 +47,11 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
   const pointsRef = useRef<Point[]>([])
   const isDrawingRef = useRef<boolean>(false)
 
-  // Lưu lịch sử các nét người dùng đã viết dưới dạng tọa độ chuẩn hóa [0..1]
   const [userStrokesHistory, setUserStrokesHistory] = useState<Point[][]>([])
+  const [internalViewMode, setInternalViewMode] = useState<ViewMode>('compare')
 
-  // Chế độ hiển thị:
-  // - compare: Chữ mẫu mờ bên dưới + chữ người dùng viết bên trên (Mặc định)
-  // - handwriting: Chỉ hiển thị nét chữ người dùng tự viết trên lưới
-  // - system: Hiển thị nét mẫu chuẩn của hệ thống
-  const [viewMode, setViewMode] = useState<ViewMode>('compare')
+  const viewMode = controlledViewMode ?? internalViewMode
+  const setViewMode = onViewModeChange ?? setInternalViewMode
 
   const [feedbackStatus, setFeedbackStatus] = useState<
     'idle' | 'drawing' | 'success_stroke' | 'error_stroke' | 'completed'
@@ -64,13 +66,8 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
 
   const totalStrokes = strokes.length
 
-  // Hàm vẽ lại toàn bộ nét trên canvas: các nét đã lưu trong lịch sử + nét đang vẽ hiện thời
   const redrawCanvas = useCallback(
-    (
-      activePoints: Point[],
-      history: Point[][],
-      mode: ViewMode
-    ) => {
+    (activePoints: Point[], history: Point[][], mode: ViewMode) => {
       const canvas = canvasRef.current
       const area = innerAreaRef.current
       if (!canvas || !area) return
@@ -90,10 +87,8 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
 
-      // Nếu ở chế độ 'compare' hoặc 'handwriting', vẽ các nét đã viết trong lịch sử của người dùng
       if (mode === 'compare' || mode === 'handwriting') {
-        ctx.lineWidth = 13
-        // Chế độ đối chiếu: mực xanh ngọc đậm; Chế độ chữ viết tay: mực đen thư pháp
+        ctx.lineWidth = 11
         ctx.strokeStyle = mode === 'compare' ? '#047857' : '#0f172a'
 
         history.forEach(stroke => {
@@ -107,10 +102,9 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
         })
       }
 
-      // Vẽ nét hiện tại mà người dùng đang rê chuột / chạm bút
       if (activePoints.length >= 2) {
-        ctx.lineWidth = 14
-        ctx.strokeStyle = '#10b981' // Màu mực vẽ trực tiếp: xanh lá tươi sáng
+        ctx.lineWidth = 12
+        ctx.strokeStyle = '#10b981'
         ctx.beginPath()
         ctx.moveTo(activePoints[0].x, activePoints[0].y)
         for (let i = 1; i < activePoints.length; i++) {
@@ -124,7 +118,18 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
     []
   )
 
-  // Cập nhật kích thước canvas theo đúng tỷ lệ pixel thiết bị (DPI) và vùng chứa
+  // Reset bảng luyện viết chỉ khi chuyển sang chữ Hán khác (không xóa nét khi đổi viewMode)
+  useEffect(() => {
+    isDrawingRef.current = false
+    pointsRef.current = []
+    setCurrentStrokeIndex(0)
+    setUserStrokesHistory([])
+    setFeedbackStatus('idle')
+    setErrorMessage('')
+    setStrokeScores([])
+    setShowScoreDetails(false)
+  }, [hanzi])
+
   const updateCanvasSize = useCallback(() => {
     const canvas = canvasRef.current
     const area = innerAreaRef.current
@@ -134,7 +139,6 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
       const dpr = window.devicePixelRatio || 1
       canvas.width = Math.round(rect.width * dpr)
       canvas.height = Math.round(rect.height * dpr)
-      // Vẽ lại lịch sử sau khi co giãn
       redrawCanvas(pointsRef.current, userStrokesHistory, viewMode)
     }
   }, [userStrokesHistory, viewMode, redrawCanvas])
@@ -158,12 +162,10 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
     }
   }, [updateCanvasSize])
 
-  // Vẽ lại canvas mỗi khi đổi chế độ xem (viewMode) hoặc lịch sử nét thay đổi
   useEffect(() => {
     redrawCanvas(pointsRef.current, userStrokesHistory, viewMode)
   }, [viewMode, userStrokesHistory, redrawCanvas])
 
-  // Xử lý bắt đầu vẽ
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.preventDefault()
     if (feedbackStatus === 'completed') return
@@ -190,7 +192,6 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
     redrawCanvas([startPoint], userStrokesHistory, viewMode)
   }
 
-  // Xử lý đang vẽ
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawingRef.current) return
     e.preventDefault()
@@ -208,7 +209,6 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
     redrawCanvas(pointsRef.current, userStrokesHistory, viewMode)
   }
 
-  // Xử lý nhấc bút / kết thúc nét
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawingRef.current) return
     e.preventDefault()
@@ -237,7 +237,6 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
       return
     }
 
-    // So khớp nét vẽ với trung tuyến chuẩn
     const expectedMedian = medians[currentStrokeIndex] as Array<[number, number]>
     const matchResult = matchStroke(
       drawnPoints,
@@ -248,11 +247,9 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
     )
 
     if (matchResult.isMatch) {
-      // Đúng nét!
       setFlashColor('green')
       setTimeout(() => setFlashColor('none'), 400)
 
-      // Chuẩn hóa tọa độ nét người dùng để lưu vào lịch sử (tỷ lệ 0..1 để co giãn tự do)
       const normalizedStroke: Point[] = drawnPoints.map(p => ({
         x: p.x / width,
         y: p.y / height,
@@ -264,11 +261,9 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
       const newScores = [...strokeScores, matchResult.score]
       setStrokeScores(newScores)
 
-      // Vẽ lại canvas chứa toàn bộ nét chữ viết của người dùng
       redrawCanvas([], newHistory, viewMode)
 
       if (nextIndex >= totalStrokes) {
-        // Đã hoàn thành toàn bộ chữ
         setCurrentStrokeIndex(totalStrokes)
         setFeedbackStatus('completed')
         const avgScore = Math.round(
@@ -282,7 +277,6 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
         setFeedbackStatus('success_stroke')
       }
     } else {
-      // Vẽ sai nét: không lưu vào lịch sử, vẽ lại lịch sử hiện tại
       setFlashColor('red')
       setTimeout(() => setFlashColor('none'), 400)
       setFeedbackStatus('error_stroke')
@@ -291,7 +285,6 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
     }
   }
 
-  // Reset về trạng thái ban đầu
   const handleReset = () => {
     isDrawingRef.current = false
     pointsRef.current = []
@@ -300,10 +293,10 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
     setFeedbackStatus('idle')
     setErrorMessage('')
     setStrokeScores([])
+    setShowScoreDetails(false)
     redrawCanvas([], [], viewMode)
   }
 
-  // Xóa lùi 1 nét vừa viết
   const handleUndo = () => {
     if (currentStrokeIndex > 0) {
       isDrawingRef.current = false
@@ -319,7 +312,6 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
     }
   }
 
-  // Điểm bắt đầu gợi ý cho nét hiện tại trong hệ tọa độ font
   const currentMedian = medians[currentStrokeIndex]
   const hintStartFont =
     showHint &&
@@ -329,7 +321,6 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
       ? currentMedian[0]
       : null
 
-  // Đánh giá xếp loại điểm hoàn thành
   const avgTotalScore =
     strokeScores.length > 0
       ? Math.round(strokeScores.reduce((a, b) => a + b, 0) / strokeScores.length)
@@ -343,70 +334,56 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
   }
 
   return (
-    <div className="flex flex-col items-center gap-4 sm:gap-[18px] w-full max-w-[520px] mx-auto min-w-0">
-      {/* Bộ chọn Chế độ hiển thị nét (View Mode Switcher) */}
-      <div
-        className="flex items-center justify-center bg-slate-100 p-1 rounded-xl gap-1 w-full max-w-[420px] box-border"
-      >
-        <button
-          type="button"
-          onClick={() => setViewMode('compare')}
-          className="flex-1 flex items-center justify-center gap-1 sm:gap-1.5 px-2 py-1.5 sm:px-2.5 sm:py-[7px] rounded-[9px] border-0 text-xs sm:text-[0.82rem] cursor-pointer transition-all whitespace-nowrap"
-          style={{
-            backgroundColor: viewMode === 'compare' ? '#ffffff' : 'transparent',
-            color: viewMode === 'compare' ? '#059669' : '#64748b',
-            fontWeight: viewMode === 'compare' ? 700 : 600,
-            boxShadow:
-              viewMode === 'compare' ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
-          }}
-          title="Xem cả nét mẫu chuẩn và nét bạn vừa viết để đối chiếu độ chính xác"
-        >
-          <Layers size={15} className="shrink-0" />
-          <span>Đối chiếu</span>
-        </button>
+    <div className="flex flex-col items-center gap-2.5 w-full max-w-[460px] mx-auto min-w-0">
+      {/* Chỉ render switcher nội bộ khi component không được control từ Header */}
+      {!controlledViewMode && (
+        <div className="flex items-center justify-center bg-slate-100 p-1 rounded-xl gap-1 w-full max-w-[360px] box-border">
+          <button
+            type="button"
+            onClick={() => setViewMode('compare')}
+            className={`flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-xs cursor-pointer transition whitespace-nowrap ${
+              viewMode === 'compare'
+                ? 'bg-white text-emerald-600 font-bold shadow-xs'
+                : 'text-slate-500 font-semibold'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0" />
+            <span>Đối chiếu</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('handwriting')}
+            className={`flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-xs cursor-pointer transition whitespace-nowrap ${
+              viewMode === 'handwriting'
+                ? 'bg-white text-slate-900 font-bold shadow-xs'
+                : 'text-slate-500 font-semibold'
+            }`}
+          >
+            <PenTool className="w-3.5 h-3.5 shrink-0" />
+            <span>Chữ tôi viết</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('system')}
+            className={`flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-xs cursor-pointer transition whitespace-nowrap ${
+              viewMode === 'system'
+                ? 'bg-white text-sky-600 font-bold shadow-xs'
+                : 'text-slate-500 font-semibold'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+            <span>Mẫu chuẩn</span>
+          </button>
+        </div>
+      )}
 
-        <button
-          type="button"
-          onClick={() => setViewMode('handwriting')}
-          className="flex-1 flex items-center justify-center gap-1 sm:gap-1.5 px-2 py-1.5 sm:px-2.5 sm:py-[7px] rounded-[9px] border-0 text-xs sm:text-[0.82rem] cursor-pointer transition-all whitespace-nowrap"
-          style={{
-            backgroundColor: viewMode === 'handwriting' ? '#ffffff' : 'transparent',
-            color: viewMode === 'handwriting' ? '#0f172a' : '#64748b',
-            fontWeight: viewMode === 'handwriting' ? 700 : 600,
-            boxShadow:
-              viewMode === 'handwriting' ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
-          }}
-          title="Chỉ hiển thị chữ thật do bạn tự tay viết"
-        >
-          <PenTool size={15} className="shrink-0" />
-          <span>Chữ tôi viết</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setViewMode('system')}
-          className="flex-1 flex items-center justify-center gap-1 sm:gap-1.5 px-2 py-1.5 sm:px-2.5 sm:py-[7px] rounded-[9px] border-0 text-xs sm:text-[0.82rem] cursor-pointer transition-all whitespace-nowrap"
-          style={{
-            backgroundColor: viewMode === 'system' ? '#ffffff' : 'transparent',
-            color: viewMode === 'system' ? '#0284c7' : '#64748b',
-            fontWeight: viewMode === 'system' ? 700 : 600,
-            boxShadow:
-              viewMode === 'system' ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
-          }}
-          title="Hiển thị nét font chữ chuẩn hệ thống"
-        >
-          <BookOpen size={15} className="shrink-0" />
-          <span>Mẫu chuẩn</span>
-        </button>
-      </div>
-
-      {/* Vùng card viền ngoài tương tác tập viết */}
+      {/* Vùng ô luyện viết — kích thước đồng nhất 1:1 với Animator bên trái */}
       <div
         ref={containerRef}
-        className="relative w-full aspect-square max-w-[320px] sm:max-w-[400px] lg:max-w-[420px] bg-white rounded-2xl overflow-hidden select-none touch-none box-border p-2.5 sm:p-3 transition-colors"
+        className="relative w-full aspect-square max-w-[250px] sm:max-w-[280px] xl:max-w-[300px] bg-white rounded-2xl overflow-hidden select-none touch-none box-border p-2 transition-colors"
         style={{
-          boxShadow: '0 4px 20px rgba(0, 0, 0, 0.06)',
-          border: `2.5px solid ${
+          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.05)',
+          border: `2px solid ${
             flashColor === 'green'
               ? '#10b981'
               : flashColor === 'red'
@@ -416,32 +393,17 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
           WebkitUserSelect: 'none',
         }}
       >
-        {/* Khung nội dung tập viết chung toạ độ 1:1 cho cả SVG và Canvas */}
         <div
           ref={innerAreaRef}
-          style={{
-            position: 'relative',
-            width: '100%',
-            height: '100%',
-            userSelect: 'none',
-            WebkitUserSelect: 'none',
-            touchAction: 'none',
-          }}
+          className="relative w-full h-full select-none touch-none"
+          style={{ WebkitUserSelect: 'none' }}
         >
-          {/* Layer 1: Lưới ô chữ & Nét chuẩn dạng SVG */}
+          {/* Layer 1: Lưới & nét mẫu SVG */}
           <svg
             viewBox="0 0 1024 1024"
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              width: '100%',
-              height: '100%',
-              pointerEvents: 'none',
-            }}
+            className="absolute inset-0 w-full h-full pointer-events-none"
             aria-hidden="true"
           >
-            {/* Lưới ô chữ Mễ tự / Điền tự */}
             {gridType !== 'none' && (
               <g stroke="#cbd5e1" strokeWidth="2" strokeDasharray="8 8">
                 <rect
@@ -465,19 +427,13 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
               </g>
             )}
 
-            {/* SVG các nét chữ Hán */}
             <g transform="scale(1, -1) translate(0, -900)">
-              {/* 1. Bóng mờ toàn bộ chữ (Ghost) - hiện mờ ở mode compare/system, cực mờ ở handwriting */}
-              <g
-                fill="#f1f5f9"
-                opacity={viewMode === 'handwriting' ? '0.2' : '0.8'}
-              >
+              <g fill="#f1f5f9" opacity={viewMode === 'handwriting' ? '0.2' : '0.8'}>
                 {strokes.map((path, idx) => (
                   <path key={`ghost-${idx}`} d={path} />
                 ))}
               </g>
 
-              {/* 2. Gợi ý nét hiện tại khi bật showHint */}
               {showHint && currentStrokeIndex < totalStrokes && (
                 <path
                   d={strokes[currentStrokeIndex]}
@@ -489,8 +445,6 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
                 />
               )}
 
-              {/* 3. Nét mẫu chuẩn (SVG) */}
-              {/* Ở chế độ 'system': nét màu đen chuẩn */}
               {viewMode === 'system' && (
                 <g fill="#0f172a">
                   {strokes.slice(0, currentStrokeIndex).map((path, idx) => (
@@ -499,7 +453,6 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
                 </g>
               )}
 
-              {/* Ở chế độ 'compare': nét mẫu chuẩn hiển thị mờ đục 35% làm nền tham chiếu đối chiếu */}
               {viewMode === 'compare' && (
                 <g fill="#94a3b8" opacity="0.35">
                   {strokes.slice(0, currentStrokeIndex).map((path, idx) => (
@@ -508,7 +461,6 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
                 </g>
               )}
 
-              {/* 4. Điểm chấm gợi ý vị trí bắt đầu nét trong hệ tọa độ font */}
               {hintStartFont && (
                 <g>
                   <circle
@@ -533,51 +485,31 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
             </g>
           </svg>
 
-          {/* Layer 2: HTML5 Canvas nhận thao tác vẽ và giữ nguyên nét viết của người dùng */}
+          {/* Layer 2: Canvas nhận thao tác vẽ */}
           <canvas
             ref={canvasRef}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
+            className="absolute inset-0 w-full h-full select-none touch-none"
             style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              width: '100%',
-              height: '100%',
               cursor: feedbackStatus === 'completed' ? 'default' : 'crosshair',
-              userSelect: 'none',
               WebkitUserSelect: 'none',
-              touchAction: 'none',
             }}
           />
 
-          {/* Badge thứ tự nét góc dưới */}
+          {/* Badge thứ tự nét */}
           <div
+            className="absolute bottom-1.5 right-1.5 bg-white/95 backdrop-blur-xs border border-slate-200 rounded-full px-2.5 py-0.5 text-[11px] font-bold flex items-center gap-1 pointer-events-none shadow-xs"
             style={{
-              position: 'absolute',
-              bottom: '8px',
-              right: '8px',
-              backgroundColor: 'rgba(255, 255, 255, 0.94)',
-              backdropFilter: 'blur(4px)',
-              border: '1px solid #e2e8f0',
-              borderRadius: '16px',
-              padding: '3px 10px',
-              fontSize: '0.78rem',
-              fontWeight: 700,
               color: currentStrokeIndex >= totalStrokes ? '#10b981' : '#475569',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              pointerEvents: 'none',
-              boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
             }}
           >
             {currentStrokeIndex >= totalStrokes ? (
               <>
-                <CheckCircle2 size={14} color="#10b981" />
-                <span>Hoàn thành ({totalStrokes} nét)</span>
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                <span>Xong ({totalStrokes} nét)</span>
               </>
             ) : (
               <span>
@@ -588,16 +520,63 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
         </div>
       </div>
 
-      {/* Thông điệp phản hồi kết quả nét vẽ */}
-      <div
-        style={{
-          width: '100%',
-          minHeight: '68px',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'center',
-        }}
-      >
+      {/* Thanh công cụ thao tác gọn trên 1 hàng */}
+      <div className="flex flex-wrap items-center justify-center sm:justify-between w-full gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={currentStrokeIndex === 0 || feedbackStatus === 'completed'}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed text-slate-700 text-xs font-semibold cursor-pointer transition"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>Lùi 1 nét</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer transition"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Viết lại</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowHint(!showHint)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition ${
+              showHint
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <Lightbulb className={`w-3.5 h-3.5 ${showHint ? 'text-emerald-500' : 'text-slate-400'}`} />
+            <span>{showHint ? 'Gợi ý: Bật' : 'Gợi ý: Tắt'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next: GridType =
+                gridType === 'mi' ? 'tian' : gridType === 'tian' ? 'none' : 'mi'
+              setGridType(next)
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer transition"
+            title="Đổi kiểu lưới chữ"
+          >
+            <Grid className="w-3.5 h-3.5 text-emerald-500" />
+            <span>
+              {gridType === 'mi' ? 'Lưới 米' : gridType === 'tian' ? 'Lưới 田' : 'Tắt lưới'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Thông điệp phản hồi kết quả nét vẽ — siêu gọn */}
+      <div className="w-full min-h-[36px] flex flex-col justify-center">
         <StrokeFeedback
           status={feedbackStatus}
           currentStrokeIndex={currentStrokeIndex}
@@ -609,112 +588,45 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
         />
       </div>
 
-      {/* Bảng tổng kết kết quả tập viết khi đã hoàn thành (Inline Comparison Card) */}
+      {/* Chi tiết điểm từng nét dạng Accordion gọn khi đã hoàn thành */}
       {feedbackStatus === 'completed' && (
-        <div
-          style={{
-            width: '100%',
-            backgroundColor: '#f8fafc',
-            border: '1.5px solid #e2e8f0',
-            borderRadius: '14px',
-            padding: '16px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '12px',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '8px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Award size={20} color="#10b981" />
-              <span style={{ fontWeight: 800, fontSize: '0.92rem', color: '#1e293b' }}>
-                Đánh giá chất lượng nét viết
+        <div className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 flex flex-col gap-2">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-1.5">
+              <Award className="w-4 h-4 text-emerald-500" />
+              <span className="font-bold text-xs text-slate-800">Đánh giá chất lượng nét</span>
+              <span
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[11px]"
+                style={{
+                  backgroundColor: getScoreRating(avgTotalScore).bg,
+                  color: getScoreRating(avgTotalScore).color,
+                }}
+              >
+                {getScoreRating(avgTotalScore).label} · {avgTotalScore}/100
               </span>
             </div>
 
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '4px 10px',
-                borderRadius: '8px',
-                backgroundColor: getScoreRating(avgTotalScore).bg,
-                color: getScoreRating(avgTotalScore).color,
-                fontWeight: 700,
-                fontSize: '0.82rem',
-              }}
+            <button
+              type="button"
+              onClick={() => setShowScoreDetails(!showScoreDetails)}
+              className="inline-flex items-center gap-1 bg-white border border-slate-300 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
             >
-              <span>{getScoreRating(avgTotalScore).label}</span>
-              <span>&bull;</span>
-              <span>{avgTotalScore}/100 điểm</span>
-            </div>
+              <span>Chi tiết {strokeScores.length} nét</span>
+              {showScoreDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
           </div>
 
-          <p style={{ margin: 0, fontSize: '0.82rem', color: '#64748b', lineHeight: 1.5 }}>
-            Bạn có thể dùng thanh chuyển <strong>[Đối chiếu]</strong>,{' '}
-            <strong>[Chữ tôi viết]</strong> hoặc <strong>[Mẫu chuẩn]</strong> ở trên để ngắm nhìn lại chữ mình viết và so sánh với phông chữ gốc!
-          </p>
-
-          {/* Chi tiết từng nét (Accordion) */}
-          <button
-            type="button"
-            onClick={() => setShowScoreDetails(!showScoreDetails)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              background: '#ffffff',
-              border: '1px solid #cbd5e1',
-              borderRadius: '8px',
-              padding: '8px 12px',
-              fontSize: '0.8rem',
-              fontWeight: 600,
-              color: '#475569',
-              cursor: 'pointer',
-            }}
-          >
-            <span>Chi tiết độ chính xác từng nét ({strokeScores.length} nét)</span>
-            {showScoreDetails ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-          </button>
-
           {showScoreDetails && (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))',
-                gap: '8px',
-                backgroundColor: '#ffffff',
-                padding: '10px',
-                borderRadius: '8px',
-                border: '1px solid #e2e8f0',
-              }}
-            >
+            <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 bg-white p-2 rounded-lg border border-slate-200">
               {strokeScores.map((sc, i) => (
                 <div
                   key={`score-item-${i}`}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    padding: '6px 4px',
-                    backgroundColor: '#f8fafc',
-                    borderRadius: '6px',
-                    border: '1px solid #f1f5f9',
-                  }}
+                  className="flex flex-col items-center py-1 px-1 bg-slate-50 rounded-md border border-slate-100"
                 >
-                  <span style={{ fontSize: '0.72rem', color: '#64748b' }}>Nét {i + 1}</span>
+                  <span className="text-[10px] text-slate-500">Nét {i + 1}</span>
                   <span
+                    className="text-xs font-bold"
                     style={{
-                      fontSize: '0.85rem',
-                      fontWeight: 700,
                       color: sc >= 80 ? '#059669' : sc >= 60 ? '#d97706' : '#ea580c',
                     }}
                   >
@@ -726,117 +638,6 @@ export const HanziTraceCanvas: React.FC<HanziTraceCanvasProps> = ({
           )}
         </div>
       )}
-
-      {/* Thanh công cụ thao tác */}
-      <div className="flex flex-wrap items-center justify-center sm:justify-between w-full gap-2">
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          {/* Nút Undo nét trước */}
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={currentStrokeIndex === 0 || feedbackStatus === 'completed'}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 14px',
-              borderRadius: '9px',
-              border: '1px solid #cbd5e1',
-              backgroundColor: currentStrokeIndex === 0 ? '#f8fafc' : '#ffffff',
-              color: currentStrokeIndex === 0 ? '#94a3b8' : '#334155',
-              fontSize: '0.82rem',
-              fontWeight: 600,
-              cursor: currentStrokeIndex === 0 ? 'not-allowed' : 'pointer',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <Undo2 size={16} />
-            <span>Lùi 1 nét</span>
-          </button>
-
-          {/* Nút Reset viết lại từ đầu */}
-          <button
-            type="button"
-            onClick={handleReset}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 14px',
-              borderRadius: '9px',
-              border: '1px solid #cbd5e1',
-              backgroundColor: '#ffffff',
-              color: '#334155',
-              fontSize: '0.82rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <RotateCcw size={16} />
-            <span>Viết lại</span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          {/* Bật / tắt gợi ý */}
-          <button
-            type="button"
-            onClick={() => setShowHint(!showHint)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 12px',
-              borderRadius: '9px',
-              border: '1px solid #cbd5e1',
-              backgroundColor: showHint ? '#ecfdf5' : '#ffffff',
-              color: showHint ? '#065f46' : '#334155',
-              fontSize: '0.82rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <Lightbulb size={16} color={showHint ? '#10b981' : '#64748b'} />
-            <span>{showHint ? 'Gợi ý: Bật' : 'Gợi ý: Tắt'}</span>
-          </button>
-
-          {/* Đổi ô lưới */}
-          <button
-            type="button"
-            onClick={() => {
-              const next: GridType =
-                gridType === 'mi' ? 'tian' : gridType === 'tian' ? 'none' : 'mi'
-              setGridType(next)
-            }}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 12px',
-              borderRadius: '9px',
-              border: '1px solid #cbd5e1',
-              backgroundColor: '#ffffff',
-              color: '#334155',
-              fontSize: '0.82rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
-            title="Đổi kiểu lưới chữ"
-          >
-            <Grid size={16} color="#10b981" />
-            <span>
-              {gridType === 'mi'
-                ? 'Lưới 米'
-                : gridType === 'tian'
-                ? 'Lưới 田'
-                : 'Tắt lưới'}
-            </span>
-          </button>
-        </div>
-      </div>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import { Search, Sparkles, CheckCircle2, AlertCircle } from 'lucide-react'
 import { type HanziStrokeSummary, checkCharactersSupport } from '../../api/writing'
 
@@ -20,7 +20,6 @@ export const HanziCharacterPicker: React.FC<HanziCharacterPickerProps> = ({
   const [loading, setLoading] = useState<boolean>(false)
   const [inputError, setInputError] = useState<string>('')
 
-  // Khi người dùng nhập text và ấn tra cứu
   const handleCheckSupport = async (text: string) => {
     const trimmed = text.trim()
     if (!trimmed) {
@@ -28,14 +27,17 @@ export const HanziCharacterPicker: React.FC<HanziCharacterPickerProps> = ({
       return
     }
 
-    // Lọc ký tự chữ Hán
     setInputError('')
     setLoading(true)
     try {
       const results = await checkCharactersSupport(token, trimmed)
-      setSummaries(results)
+      // Chỉ giữ thanh chọn nhiều chữ nếu người dùng nhập từ có từ 2 chữ Hán trở lên hoặc chữ chưa hỗ trợ
+      if (results.length > 1 || results.some(r => !r.supported)) {
+        setSummaries(results)
+      } else {
+        setSummaries([])
+      }
 
-      // Nếu có ít nhất 1 chữ trong kết quả, tự động chọn chữ đầu tiên
       if (results.length > 0) {
         onSelectHanzi(results[0].character)
       }
@@ -46,179 +48,67 @@ export const HanziCharacterPicker: React.FC<HanziCharacterPickerProps> = ({
     }
   }
 
-  // Khởi tạo kiểm tra cho từ mặc định nếu summaries đang rỗng
-  useEffect(() => {
-    if (summaries.length === 0 && selectedHanzi) {
-      checkCharactersSupport(token, selectedHanzi)
-        .then(res => setSummaries(res))
-        .catch(() => {})
-    }
-  }, [token, selectedHanzi, summaries.length])
+  const handleQuickPick = (char: string) => {
+    setInputText(char)
+    setInputError('')
+    setSummaries([])
+    onSelectHanzi(char)
+  }
 
   return (
-    <div
-      className="flex flex-col gap-3.5 bg-white p-3.5 sm:px-5 sm:py-4 rounded-[14px]"
-      style={{
-        border: '1.5px solid #e2e8f0',
-        boxShadow: '0 2px 10px rgba(0, 0, 0, 0.03)',
-      }}
-    >
-      {/* Ô nhập chữ tự do */}
-      <div className="flex gap-2 items-center min-w-0">
-        <div className="relative flex-1 min-w-0">
-          <input
-            type="text"
-            value={inputText}
-            onChange={e => setInputText(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                handleCheckSupport(inputText)
-              }
-            }}
-            placeholder="Nhập chữ Hán bất kỳ (ví dụ: 你, 你好, 谢谢)..."
-            maxLength={20}
-            className="w-full box-border px-3 py-2.5 sm:px-3.5 rounded-[10px] text-sm sm:text-[0.92rem] outline-none transition-colors"
-            style={{
-              border: '1.5px solid #cbd5e1',
-            }}
-          />
-        </div>
-
-        <button
-          type="button"
-          onClick={() => handleCheckSupport(inputText)}
-          disabled={loading}
-          className="flex items-center gap-1.5 px-3.5 py-2.5 sm:px-4 rounded-[10px] font-bold text-xs sm:text-[0.88rem] text-white border-0 shrink-0 whitespace-nowrap"
-          style={{
-            backgroundColor: '#10b981',
-            cursor: loading ? 'not-allowed' : 'pointer',
-          }}
-        >
-          <Search size={16} className="shrink-0" />
-          <span>{loading ? 'Đang kiểm tra...' : 'Chọn chữ'}</span>
-        </button>
-      </div>
-
-      {inputError && (
-        <div style={{ fontSize: '0.82rem', color: '#dc2626', fontWeight: 600 }}>
-          {inputError}
-        </div>
-      )}
-
-      {/* Hiển thị danh sách các ký tự đã nhập kèm trạng thái hỗ trợ */}
-      {summaries.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#64748b' }}>
-            CÁC CHỮ ĐÃ CHỌN:
+    <div className="flex flex-col gap-2 bg-white px-3 py-2.5 sm:px-4 sm:py-2.5 rounded-2xl border border-slate-200/90 shadow-xs">
+      {/* Hàng chính: Ô tìm chữ + Danh sách HSK 1 phổ biến nằm gọn trên 1 dòng desktop */}
+      <div className="flex flex-col xl:flex-row xl:items-center gap-2.5 min-w-0">
+        {/* Ô nhập chữ tự do */}
+        <div className="flex items-center gap-1.5 shrink-0 xl:w-[300px] min-w-0">
+          <div className="relative flex-1 min-w-0">
+            <input
+              type="text"
+              value={inputText}
+              onChange={e => setInputText(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void handleCheckSupport(inputText)
+                }
+              }}
+              placeholder="Nhập chữ Hán (vd: 你, 你好)..."
+              maxLength={20}
+              className="w-full box-border px-3 py-1.5 rounded-xl text-sm border border-slate-300 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none transition"
+            />
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            {summaries.map(item => {
-              const isSelected = item.character === selectedHanzi
-              return (
-                <button
-                  key={item.character}
-                  type="button"
-                  onClick={() => onSelectHanzi(item.character)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 14px',
-                    borderRadius: '10px',
-                    border: `2px solid ${
-                      isSelected
-                        ? '#10b981'
-                        : item.supported
-                        ? '#cbd5e1'
-                        : '#fecaca'
-                    }`,
-                    backgroundColor: isSelected
-                      ? '#ecfdf5'
-                      : item.supported
-                      ? '#f8fafc'
-                      : '#fef2f2',
-                    cursor: 'pointer',
-                    transition: 'all 0.18s ease',
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: '1.2rem',
-                      fontWeight: 800,
-                      color: isSelected ? '#047857' : '#1e293b',
-                    }}
-                  >
-                    {item.character}
-                  </span>
-                  {item.supported ? (
-                    <span
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '2px',
-                        fontSize: '0.72rem',
-                        color: '#059669',
-                        fontWeight: 700,
-                      }}
-                    >
-                      <CheckCircle2 size={13} />
-                      {item.strokeCount} nét
-                    </span>
-                  ) : (
-                    <span
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '2px',
-                        fontSize: '0.72rem',
-                        color: '#dc2626',
-                        fontWeight: 700,
-                      }}
-                    >
-                      <AlertCircle size={13} />
-                      Chưa có data
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
 
-      {/* Gợi ý các chữ Hán phổ biến */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px solid #f1f5f9', paddingTop: '10px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', fontWeight: 700, color: '#64748b' }}>
-          <Sparkles size={14} color="#10b981" />
-          <span>CHỮ HÁN HSK 1 PHỔ BIẾN:</span>
+          <button
+            type="button"
+            onClick={() => void handleCheckSupport(inputText)}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs text-white bg-emerald-500 hover:bg-emerald-600 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shrink-0 whitespace-nowrap transition"
+          >
+            <Search className="w-3.5 h-3.5 shrink-0" />
+            <span>{loading ? 'Đang tìm...' : 'Chọn chữ'}</span>
+          </button>
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+
+        <div className="hidden xl:block w-px h-7 bg-slate-200 shrink-0" />
+
+        {/* Gợi ý nhanh chữ Hán HSK 1 phổ biến */}
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-slate-500 mr-1 whitespace-nowrap">
+            <Sparkles className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+            <span>HSK 1:</span>
+          </span>
           {COMMON_HSK1_CHARACTERS.map(char => {
             const isSelected = char === selectedHanzi
             return (
               <button
                 key={char}
                 type="button"
-                onClick={() => {
-                  setInputText(char)
-                  handleCheckSupport(char)
-                }}
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '8px',
-                  border: isSelected ? '2px solid #10b981' : '1px solid #e2e8f0',
-                  backgroundColor: isSelected ? '#ecfdf5' : '#ffffff',
-                  color: isSelected ? '#047857' : '#334155',
-                  fontSize: '1.05rem',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  transition: 'all 0.15s ease',
-                }}
+                onClick={() => handleQuickPick(char)}
+                className={`w-8 h-8 rounded-lg text-[0.95rem] font-extrabold cursor-pointer inline-flex items-center justify-center transition ${
+                  isSelected
+                    ? 'border-2 border-emerald-500 bg-emerald-50 text-emerald-700 shadow-xs'
+                    : 'border border-slate-200 bg-white text-slate-700 hover:border-emerald-300 hover:bg-emerald-50/50'
+                }`}
               >
                 {char}
               </button>
@@ -226,6 +116,47 @@ export const HanziCharacterPicker: React.FC<HanziCharacterPickerProps> = ({
           })}
         </div>
       </div>
+
+      {inputError && (
+        <div className="text-xs text-red-600 font-semibold">{inputError}</div>
+      )}
+
+      {/* Chỉ hiển thị thanh chọn từng chữ khi người dùng tra cụm nhiều chữ (vd: 你好) hoặc chữ chưa có dữ liệu */}
+      {summaries.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-100">
+          <span className="text-[11px] font-bold text-slate-400 mr-1">Kết quả tách chữ:</span>
+          {summaries.map(item => {
+            const isSelected = item.character === selectedHanzi
+            return (
+              <button
+                key={item.character}
+                type="button"
+                onClick={() => onSelectHanzi(item.character)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer transition ${
+                  isSelected
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                    : item.supported
+                    ? 'border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-300'
+                    : 'border-red-200 bg-red-50 text-red-700'
+                }`}
+              >
+                <span className="text-sm font-extrabold">{item.character}</span>
+                {item.supported ? (
+                  <span className="inline-flex items-center gap-0.5 text-[11px] text-emerald-600">
+                    <CheckCircle2 className="w-3 h-3" />
+                    {item.strokeCount} nét
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-0.5 text-[11px] text-red-600">
+                    <AlertCircle className="w-3 h-3" />
+                    Chưa hỗ trợ
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

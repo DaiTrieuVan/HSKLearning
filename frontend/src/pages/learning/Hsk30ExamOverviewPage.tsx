@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
@@ -37,7 +37,10 @@ function summarizePartFormats(parts: Hsk30PartItem[]): string {
 
 export const Hsk30ExamOverviewPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
+  const [searchParams] = useSearchParams()
   const examId = Number(id)
+  const assignmentIdParam = searchParams.get('assignmentId')
+  const classIdParam = searchParams.get('classId')
   const { user } = useAuth()
   const navigate = useNavigate()
 
@@ -72,7 +75,21 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
     }
   }, [examId, user])
 
-  const backPath = isTeacherOrAdmin ? '/mock-exams' : '/hsk30/exams'
+  const backPath = classIdParam
+    ? `/classes/${classIdParam}`
+    : isAdmin
+      ? '/hsk30/exams'
+      : isTeacherOrAdmin
+        ? '/exercises'
+        : '/hsk30/exams'
+
+  const takeQuery = useMemo(() => {
+    const params = new URLSearchParams()
+    if (assignmentIdParam) params.set('assignmentId', assignmentIdParam)
+    if (classIdParam) params.set('classId', classIdParam)
+    const qs = params.toString()
+    return qs ? `?${qs}` : ''
+  }, [assignmentIdParam, classIdParam])
 
   const sectionSummaries = useMemo(() => {
     if (!exam) return []
@@ -245,7 +262,7 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
           ) : (
             <button
               type="button"
-              onClick={() => navigate(`/hsk30/exams/${exam.id}/take`)}
+              onClick={() => navigate(`/hsk30/exams/${exam.id}/take${takeQuery}`)}
               className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-xs transition cursor-pointer whitespace-nowrap"
             >
               <span>Bắt đầu làm bài</span>

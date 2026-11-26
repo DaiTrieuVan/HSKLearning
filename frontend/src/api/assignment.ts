@@ -23,6 +23,9 @@ export interface AssignmentItem {
   status: AssignmentStatus
   questionCount: number
   createdAt: string
+  exerciseType?: 'REGULAR' | 'MOCK_EXAM' | 'LISTENING'
+  hskStandard?: string | null
+  hskLevel?: number | null
 }
 
 export interface AssignmentSnapshotOption {
@@ -147,6 +150,9 @@ export interface StudentAssignmentItem {
   submissionId?: number | null
   submittedAt?: string | null
   score?: number | null
+  exerciseType?: 'REGULAR' | 'MOCK_EXAM' | 'LISTENING'
+  hskStandard?: string | null
+  hskLevel?: number | null
 }
 
 export interface StudentAssignmentDetailItem extends StudentAssignmentItem {

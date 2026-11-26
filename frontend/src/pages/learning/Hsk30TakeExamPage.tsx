@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Clock,
@@ -27,10 +27,19 @@ import { AudioPlayer } from '../../components/learning/AudioPlayer'
 
 export const Hsk30TakeExamPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
+  const [searchParams] = useSearchParams()
   const { user } = useAuth()
   const navigate = useNavigate()
 
   const examId = id ? parseInt(id, 10) : 0
+  const assignmentIdParam = searchParams.get('assignmentId')
+  const classIdParam = searchParams.get('classId')
+  const parsedAssignmentId = assignmentIdParam ? parseInt(assignmentIdParam, 10) : null
+  const exitDestination = classIdParam
+    ? `/classes/${classIdParam}`
+    : user?.activeMode === 'TEACHER'
+      ? '/exercises'
+      : '/hsk30/exams'
 
   const [exam, setExam] = useState<Hsk30ExamDetail | null>(null)
   const [answers, setAnswers] = useState<
@@ -174,6 +183,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
       const res = await submitHsk30Exam(examId, user.token, {
         answers: payloadAnswers,
         timeSpentSeconds: timeSpent,
+        assignmentId: parsedAssignmentId || null,
       })
       setResult(res)
       setShowSubmitConfirm(false)
@@ -224,11 +234,11 @@ export const Hsk30TakeExamPage: React.FC = () => {
           <div className="max-w-5xl mx-auto flex items-center justify-between">
             <button
               type="button"
-              onClick={() => navigate('/learning/listening')}
-              className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap"
+              onClick={() => navigate(exitDestination)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4 shrink-0" />
-              <span>Về danh sách bài học</span>
+              <span>{classIdParam ? 'Quay lại lớp học' : 'Về danh sách đề thi'}</span>
             </button>
             <span className="text-xs px-3 py-1 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
               Chuẩn HSK 3.0 • Cấp 1
@@ -471,7 +481,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                 {exam?.title}
               </div>
               <div className="text-[11px] text-slate-500 truncate hidden sm:block">
-                HSK 1 Chuẩn 3.0 • 40 câu • 200 điểm (Đạt ≥ 120)
+                HSK {exam?.hskLevel || 1} Chuẩn 3.0 • {totalQuestionsCount} câu • {exam?.totalPoints || 200} điểm (Đạt ≥ {exam?.passingScore || 120})
               </div>
             </div>
           </div>
@@ -479,12 +489,12 @@ export const Hsk30TakeExamPage: React.FC = () => {
           {/* Center Vocapy Capsule Progress */}
           <div className="hidden md:flex items-center gap-3 bg-slate-100/90 border border-slate-200/80 px-4 py-1.5 rounded-full">
             <span className="text-xs font-bold text-slate-700 whitespace-nowrap">
-              Đã làm {answeredCount} / 40 câu
+              Đã làm {answeredCount} / {totalQuestionsCount} câu
             </span>
             <div className="w-20 lg:w-28 h-2 bg-slate-200 rounded-full overflow-hidden shrink-0">
               <div
                 className="bg-emerald-500 h-full rounded-full transition-all duration-300"
-                style={{ width: `${Math.round((answeredCount / 40) * 100)}%` }}
+                style={{ width: `${totalQuestionsCount > 0 ? Math.round((answeredCount / totalQuestionsCount) * 100) : 0}%` }}
               />
             </div>
           </div>
@@ -505,10 +515,10 @@ export const Hsk30TakeExamPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowSubmitConfirm(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm transition shadow-xs whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm transition shadow-xs whitespace-nowrap cursor-pointer"
             >
               <Send className="w-4 h-4 shrink-0" />
-              <span>Nộp bài ({answeredCount}/40)</span>
+              <span>Nộp bài ({answeredCount}/{totalQuestionsCount})</span>
             </button>
           </div>
         </div>
@@ -817,61 +827,55 @@ export const Hsk30TakeExamPage: React.FC = () => {
                 />
               </div>
 
-              {/* Section 1 palette (1–20) */}
-              <div className="space-y-1.5">
-                <span className="text-xs font-semibold text-sky-700 flex items-center gap-1 whitespace-nowrap">
-                  <Headphones className="w-3.5 h-3.5 shrink-0" /> 听力 - Phần Nghe (1–20)
-                </span>
-                <div className="grid grid-cols-5 sm:grid-cols-10 lg:grid-cols-5 gap-1.5">
-                  {allQuestions.slice(0, 20).map(({ q }) => {
-                    const ans = answers[q.questionId]
-                    const isAnswered = Boolean(ans?.selectedKey || ans?.selectedOptionId)
-
-                    return (
-                      <button
-                        key={q.questionId}
-                        type="button"
-                        onClick={() => handleJumpToQuestion(exam?.sections[0]?.sectionId, q.questionId)}
-                        className={`h-8 rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
-                          isAnswered
-                            ? 'bg-emerald-600 text-white shadow-xs'
-                            : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200'
-                        }`}
-                      >
-                        {q.questionNumber}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* Section 2 palette (21–40) */}
-              <div className="space-y-1.5 pt-2.5 border-t border-slate-100">
-                <span className="text-xs font-semibold text-emerald-700 flex items-center gap-1 whitespace-nowrap">
-                  <BookOpen className="w-3.5 h-3.5 shrink-0" /> 阅读 - Phần Đọc (21–40)
-                </span>
-                <div className="grid grid-cols-5 sm:grid-cols-10 lg:grid-cols-5 gap-1.5">
-                  {allQuestions.slice(20, 40).map(({ q }) => {
-                    const ans = answers[q.questionId]
-                    const isAnswered = Boolean(ans?.selectedKey || ans?.selectedOptionId)
-
-                    return (
-                      <button
-                        key={q.questionId}
-                        type="button"
-                        onClick={() => handleJumpToQuestion(exam?.sections[1]?.sectionId, q.questionId)}
-                        className={`h-8 rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
-                          isAnswered
-                            ? 'bg-emerald-600 text-white shadow-xs'
-                            : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200'
-                        }`}
-                      >
-                        {q.questionNumber}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
+              {/* Dynamic Section Palettes (hỗ trợ đề 40 câu chuẩn lẫn đề GV thêm/bớt câu) */}
+              {exam?.sections.map((sec, secIdx) => {
+                const secQuestions = sec.parts.flatMap((p) => p.questions)
+                if (secQuestions.length === 0) return null
+                const firstNum = secQuestions[0].questionNumber
+                const lastNum = secQuestions[secQuestions.length - 1].questionNumber
+                const isListeningSec = sec.name.toLowerCase().includes('nghe') || sec.name.includes('听力')
+                return (
+                  <div
+                    key={sec.sectionId}
+                    className={`space-y-1.5 ${secIdx > 0 ? 'pt-2.5 border-t border-slate-100' : ''}`}
+                  >
+                    <span
+                      className={`text-xs font-semibold flex items-center gap-1 whitespace-nowrap ${
+                        isListeningSec ? 'text-sky-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {isListeningSec ? (
+                        <Headphones className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {sec.name} ({firstNum}–{lastNum})
+                      </span>
+                    </span>
+                    <div className="grid grid-cols-5 sm:grid-cols-10 lg:grid-cols-5 gap-1.5">
+                      {secQuestions.map((q) => {
+                        const ans = answers[q.questionId]
+                        const isAnswered = Boolean(ans?.selectedKey || ans?.selectedOptionId)
+                        return (
+                          <button
+                            key={q.questionId}
+                            type="button"
+                            onClick={() => handleJumpToQuestion(sec.sectionId, q.questionId)}
+                            className={`h-8 rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
+                              isAnswered
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200'
+                            }`}
+                          >
+                            {q.questionNumber}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })}
 
               {/* Submit CTA */}
               <button

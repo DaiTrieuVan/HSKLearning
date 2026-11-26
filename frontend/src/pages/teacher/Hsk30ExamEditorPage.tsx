@@ -13,8 +13,10 @@ import {
   Image as ImageIcon,
   Loader2,
   Play,
+  Plus,
   Save,
   Send,
+  Trash2,
   Upload,
   Volume2,
   X,
@@ -181,6 +183,101 @@ export const Hsk30ExamEditorPage: React.FC = () => {
     })
   }
 
+  // Renumber questions 1..N sequentially after adding/removing questions
+  const renumberExam = (next: Hsk30ExamDetail): Hsk30ExamDetail => {
+    let running = 1
+    let totalPts = 0
+    const nextSections = next.sections.map((sec) => ({
+      ...sec,
+      parts: sec.parts.map((part) => ({
+        ...part,
+        questions: part.questions.map((q) => {
+          totalPts += Number(q.points) || 0
+          return { ...q, questionNumber: running++ }
+        }),
+      })),
+    }))
+    return {
+      ...next,
+      totalQuestions: running - 1,
+      totalPoints: Math.round(totalPts * 100) / 100,
+      sections: nextSections,
+    }
+  }
+
+  const handleAddQuestionToPart = (groupId: number, formatCode: string) => {
+    const tempId = -Math.floor(Date.now() + Math.random() * 1000)
+    const needsThreeOptions =
+      formatCode === 'LISTEN_IMAGE_3' ||
+      formatCode === 'LISTEN_MCQ_3' ||
+      formatCode === 'LISTEN_COMPREHENSION' ||
+      formatCode === 'READ_COMPREHENSION'
+
+    const defaultOptions = needsThreeOptions
+      ? ['A', 'B', 'C'].map((label, idx) => ({
+          id: tempId - (idx + 1),
+          label,
+          content: formatCode === 'LISTEN_IMAGE_3' ? label : '',
+          imageUrl: undefined,
+        }))
+      : []
+
+    setExam((prev) => {
+      if (!prev) return prev
+      const updated: Hsk30ExamDetail = {
+        ...prev,
+        sections: prev.sections.map((sec) => ({
+          ...sec,
+          parts: sec.parts.map((part) =>
+            part.groupId === groupId
+              ? {
+                  ...part,
+                  questions: [
+                    ...part.questions,
+                    {
+                      questionId: tempId,
+                      questionNumber: part.questions.length + 1,
+                      content: '',
+                      audioUrl: undefined,
+                      pinyin: undefined,
+                      points: 5,
+                      options: defaultOptions,
+                      correctKey: '',
+                      explanation: '',
+                    },
+                  ],
+                }
+              : part
+          ),
+        })),
+      }
+      return renumberExam(updated)
+    })
+    setHasUnsavedChanges(true)
+  }
+
+  const handleRemoveQuestionFromPart = (groupId: number, questionId: number) => {
+    setExam((prev) => {
+      if (!prev) return prev
+      const updated: Hsk30ExamDetail = {
+        ...prev,
+        sections: prev.sections.map((sec) => ({
+          ...sec,
+          parts: sec.parts.map((part) =>
+            part.groupId === groupId
+              ? {
+                  ...part,
+                  questions: part.questions.filter((q) => q.questionId !== questionId),
+                }
+              : part
+          ),
+        })),
+      }
+      return renumberExam(updated)
+    })
+    setHasUnsavedChanges(true)
+  }
+
   // Upload ảnh / audio dùng lại API /api/questions/upload-media
   const handleMediaUpload = async (
     file: File | undefined,
@@ -222,7 +319,7 @@ export const Hsk30ExamEditorPage: React.FC = () => {
         sharedOptions: part.sharedOptions ?? null,
         passage: part.passage ?? null,
         questions: part.questions.map((q) => ({
-          questionId: q.questionId,
+          questionId: q.questionId > 0 ? q.questionId : null,
           content: q.content ?? '',
           pinyin: q.pinyin ?? null,
           audioUrl: q.audioUrl ?? null,
@@ -230,7 +327,7 @@ export const Hsk30ExamEditorPage: React.FC = () => {
           explanation: q.explanation ?? null,
           points: Number(q.points) > 0 ? Number(q.points) : 5,
           options: q.options.map((opt) => ({
-            id: opt.id,
+            id: opt.id > 0 ? opt.id : undefined,
             label: opt.label,
             content: opt.content ?? '',
             imageUrl: opt.imageUrl ?? null,
@@ -253,10 +350,13 @@ export const Hsk30ExamEditorPage: React.FC = () => {
 
       setExam(updated)
       setHasUnsavedChanges(false)
+      const isAdminUser = Boolean(user.roles?.includes('ADMIN'))
       setSuccessMessage(
         targetStatus === 'READY'
-          ? 'Đã xuất bản đề thi thành công! Học sinh đã có thể vào phòng thi thử ngay.'
-          : 'Đã lưu bản nháp đề thi. Bạn có thể tiếp tục bổ sung ảnh, audio hoặc câu hỏi bất cứ lúc nào.'
+          ? isAdminUser
+            ? 'Đã xuất bản đề thi chung toàn hệ thống! Tất cả học sinh đã có thể vào thi thử ngay.'
+            : 'Đã xuất bản đề thi thành công! Bạn có thể quay lại Bài tập & Đề thi để bấm Giao lớp cho học sinh.'
+          : 'Đã lưu bản nháp đề thi. Bạn có thể tiếp tục bổ sung ảnh, audio hoặc thêm/bớt câu hỏi bất cứ lúc nào.'
       )
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Không thể lưu đề thi'
@@ -317,9 +417,9 @@ export const Hsk30ExamEditorPage: React.FC = () => {
         <div className="flex items-center gap-2.5 flex-1 min-w-[240px]">
           <button
             type="button"
-            onClick={() => navigate('/mock-exams')}
+            onClick={() => navigate(user?.roles?.includes('ADMIN') ? '/hsk30/exams' : '/exercises')}
             className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 transition cursor-pointer shrink-0"
-            title="Quay lại danh sách Đề thi thử HSK"
+            title="Quay lại danh sách"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -742,7 +842,7 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                        <div className="flex items-center gap-2 text-xs text-slate-500">
                           <span>Điểm:</span>
                           <input
                             type="number"
@@ -757,6 +857,15 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                             }
                             className="w-14 px-2 py-1 text-xs font-bold text-center rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
                           />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveQuestionFromPart(activePart.groupId, q.questionId)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                            title="Xóa câu hỏi này khỏi phần"
+                            aria-label="Xóa câu hỏi"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
 
@@ -1110,6 +1219,16 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                     </div>
                   )
                 })}
+
+                {/* Nút thêm câu hỏi tùy chỉnh vào phần đang chọn */}
+                <button
+                  type="button"
+                  onClick={() => handleAddQuestionToPart(activePart.groupId, activePart.formatCode)}
+                  className="w-full py-3 rounded-2xl border-2 border-dashed border-emerald-200 hover:border-emerald-400 bg-emerald-50/30 hover:bg-emerald-50/70 text-emerald-700 font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span>Thêm câu hỏi vào {activePart.title}</span>
+                </button>
               </div>
 
               {/* Điều hướng Phần trước / Phần tiếp theo */}

@@ -16,6 +16,9 @@ import {
   Pencil,
   Send,
   Clock,
+  Award,
+  Trash2,
+  Loader2,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
@@ -28,6 +31,7 @@ import {
   type ExerciseStatus,
   type CreateExerciseQuestionItem,
 } from '../../api/exercise'
+import { createHsk30ExamFromTemplate, deleteHsk30Exam } from '../../api/hsk30'
 import { getMyQuestions, type QuestionItem } from '../../api/question'
 import { assignExercise } from '../../api/assignment'
 import { getTeachingClasses, type ClassItem } from '../../api/classroom'
@@ -49,6 +53,16 @@ export const ExerciseManagementPage: React.FC = () => {
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'DRAFT' | 'READY'>('ALL')
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'CUSTOM' | 'HSK30'>('ALL')
+
+  // Chế độ tạo bên trong 1 nút "+ Tạo bài tập" duy nhất: Tự chọn từ Ngân hàng câu hỏi hoặc Từ mẫu chuẩn HSK
+  const [createMode, setCreateMode] = useState<'BANK' | 'HSK_TEMPLATE'>('BANK')
+  const [templateLevel, setTemplateLevel] = useState<number>(1)
+  const [templateTitle, setTemplateTitle] = useState<string>('Đề thi thử HSK 1 - Chuẩn 3.0')
+  const [templatePrefillSample, setTemplatePrefillSample] = useState<boolean>(false)
+  const [creatingTemplate, setCreatingTemplate] = useState<boolean>(false)
+  const [confirmDeleteHskId, setConfirmDeleteHskId] = useState<number | null>(null)
+  const [deletingHskId, setDeletingHskId] = useState<number | null>(null)
 
   // Panel Create & Edit Exercise state
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
@@ -532,10 +546,67 @@ export const ExerciseManagementPage: React.FC = () => {
     }
   }
 
+  const handleCreateFromHskTemplate = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!user || creatingTemplate) return
+    if (!templateTitle.trim()) {
+      setErrorMessage('Vui lòng nhập tên bài tập / đề thi trước khi khởi tạo.')
+      return
+    }
+    setCreatingTemplate(true)
+    setErrorMessage(null)
+    try {
+      const created = await createHsk30ExamFromTemplate(
+        {
+          hskLevel: templateLevel,
+          title: templateTitle.trim(),
+          timeLimitMinutes: 40,
+          passingScore: 120,
+          prefillSampleContent: templatePrefillSample,
+        },
+        user.token
+      )
+      navigate(`/hsk30/exams/${created.id}/edit`)
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrorMessage(err.message)
+      } else {
+        setErrorMessage('Không thể khởi tạo từ mẫu chuẩn HSK')
+      }
+    } finally {
+      setCreatingTemplate(false)
+    }
+  }
+
+  const handleDeleteHskExam = async (examId: number) => {
+    if (!user || deletingHskId) return
+    setDeletingHskId(examId)
+    setErrorMessage(null)
+    try {
+      await deleteHsk30Exam(examId, user.token)
+      setConfirmDeleteHskId(null)
+      setSuccessMessage('Đã xóa đề thi HSK thành công.')
+      await loadExercises()
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrorMessage(err.message)
+      } else {
+        setErrorMessage('Không thể xóa đề thi HSK')
+      }
+    } finally {
+      setDeletingHskId(null)
+    }
+  }
+
   const filteredExercises = exercises.filter((ex) => {
     const matchSearch = ex.title.toLowerCase().includes(searchTerm.toLowerCase().trim())
-    if (statusFilter === 'ALL') return matchSearch
-    return matchSearch && ex.status === statusFilter
+    const isHsk30 = ex.hskStandard === 'HSK_3_0'
+    const matchType =
+      typeFilter === 'ALL' ||
+      (typeFilter === 'HSK30' && isHsk30) ||
+      (typeFilter === 'CUSTOM' && !isHsk30)
+    const matchStatus = statusFilter === 'ALL' || ex.status === statusFilter
+    return matchSearch && matchType && matchStatus
   })
 
   return (
@@ -584,32 +655,237 @@ export const ExerciseManagementPage: React.FC = () => {
           </div>
         )}
 
-        {/* CREATE & EDIT EXERCISE 2-COLUMN SPLIT BUILDER */}
+        {/* CREATE & EDIT EXERCISE: 1 luồng tạo thống nhất (Ngân hàng câu hỏi HOẶC Mẫu chuẩn HSK) */}
         {isDrawerOpen && (
-          <ExerciseBuilderPanel
-            editingExerciseId={editingExerciseId}
-            title={title}
-            onTitleChange={setTitle}
-            description={description}
-            onDescriptionChange={setDescription}
-            bankQuestions={bankQuestions}
-            selectedConfigs={selectedConfigs}
-            onToggleSelectQuestion={handleToggleSelectQuestion}
-            onSelectMultipleQuestions={handleSelectMultipleQuestions}
-            onDeselectMultipleQuestions={handleDeselectMultipleQuestions}
-            onClearSelectedQuestions={handleClearSelectedQuestions}
-            onPointChange={handlePointChange}
-            onDistributePoints={handleDistributePoints}
-            onMoveOrder={handleMoveOrder}
-            onReorderByDrag={handleReorderByDrag}
-            onRemoveFromSelected={handleRemoveFromSelected}
-            formErrors={formErrors}
-            submitting={submitting}
-            submittingAction={submittingAction}
-            onClose={handleCloseCreateDrawer}
-            onSaveAsDraft={() => void handleSaveExercise('DRAFT', false)}
-            onSaveAndAssign={() => void handleSaveExercise('READY', true)}
-          />
+          <div className="space-y-4">
+            {!editingExerciseId && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-1.5 shadow-xs grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCreateMode('BANK')}
+                  className={`flex items-center gap-3 px-4 py-2.5 rounded-xl text-left transition cursor-pointer ${
+                    createMode === 'BANK'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      createMode === 'BANK' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    <Layers className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-extrabold leading-tight truncate">
+                      Tự chọn từ Ngân hàng câu hỏi
+                    </div>
+                    <div
+                      className={`text-[11px] truncate ${
+                        createMode === 'BANK' ? 'text-emerald-50' : 'text-slate-500'
+                      }`}
+                    >
+                      Tự chọn câu, chia điểm & đặt tên bài tập / đề kiểm tra
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCreateMode('HSK_TEMPLATE')}
+                  className={`flex items-center gap-3 px-4 py-2.5 rounded-xl text-left transition cursor-pointer ${
+                    createMode === 'HSK_TEMPLATE'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      createMode === 'HSK_TEMPLATE'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-amber-50 text-amber-600'
+                    }`}
+                  >
+                    <Award className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-extrabold leading-tight truncate">
+                      Khởi tạo từ mẫu chuẩn HSK
+                    </div>
+                    <div
+                      className={`text-[11px] truncate ${
+                        createMode === 'HSK_TEMPLATE' ? 'text-emerald-50' : 'text-slate-500'
+                      }`}
+                    >
+                      Sẵn 8 phần chuẩn HSK 3.0 · tự do thêm/bớt câu tùy chỉnh
+                    </div>
+                  </div>
+                </button>
+              </div>
+            )}
+
+            {editingExerciseId || createMode === 'BANK' ? (
+              <ExerciseBuilderPanel
+                editingExerciseId={editingExerciseId}
+                title={title}
+                onTitleChange={setTitle}
+                description={description}
+                onDescriptionChange={setDescription}
+                bankQuestions={bankQuestions}
+                selectedConfigs={selectedConfigs}
+                onToggleSelectQuestion={handleToggleSelectQuestion}
+                onSelectMultipleQuestions={handleSelectMultipleQuestions}
+                onDeselectMultipleQuestions={handleDeselectMultipleQuestions}
+                onClearSelectedQuestions={handleClearSelectedQuestions}
+                onPointChange={handlePointChange}
+                onDistributePoints={handleDistributePoints}
+                onMoveOrder={handleMoveOrder}
+                onReorderByDrag={handleReorderByDrag}
+                onRemoveFromSelected={handleRemoveFromSelected}
+                formErrors={formErrors}
+                submitting={submitting}
+                submittingAction={submittingAction}
+                onClose={handleCloseCreateDrawer}
+                onSaveAsDraft={() => void handleSaveExercise('DRAFT', false)}
+                onSaveAndAssign={() => void handleSaveExercise('READY', true)}
+              />
+            ) : (
+              <form
+                onSubmit={handleCreateFromHskTemplate}
+                className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                      <Award className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-extrabold text-slate-900">
+                        Khởi tạo từ mẫu đề chuẩn HSK 3.0
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Đề tạo ra ở chế độ riêng tư của bạn và chỉ hiển thị cho học sinh khi bạn giao vào lớp. Bạn có thể giữ nguyên 40 câu hoặc tự do thêm/xóa câu hỏi trong trình biên tập.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCloseCreateDrawer}
+                    className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                    aria-label="Đóng"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      Chọn cấp độ mẫu HSK
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {[1, 2, 3].map((lvl) => {
+                        const supported = lvl === 1
+                        return (
+                          <button
+                            key={lvl}
+                            type="button"
+                            disabled={!supported}
+                            onClick={() => setTemplateLevel(lvl)}
+                            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                              templateLevel === lvl
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : supported
+                                  ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 cursor-pointer'
+                                  : 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed'
+                            }`}
+                          >
+                            HSK {lvl} {!supported && '(Sắp có)'}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      Tên bài tập / đề thi <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={templateTitle}
+                      onChange={(e) => setTemplateTitle(e.target.value)}
+                      placeholder="VD: Kiểm tra giữa kỳ HSK 1 - Lớp K12"
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <button
+                    type="button"
+                    onClick={() => setTemplatePrefillSample(false)}
+                    className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                      !templatePrefillSample
+                        ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold text-slate-900">
+                      Khung đề trống sẵn 8 phần / 40 câu (Khuyên dùng)
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                      Sẵn tiêu đề, hướng dẫn chuẩn HSK 1 và kho 6 ô A–F để bạn tải ảnh, audio, giữ nguyên hoặc thêm/xóa câu tùy ý.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTemplatePrefillSample(true)}
+                    className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                      templatePrefillSample
+                        ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold text-slate-900">
+                      Khung đề có sẵn ví dụ gợi ý (40 câu)
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                      Điền sẵn nội dung minh họa cho cả 8 phần để bạn tham khảo định dạng và chỉnh sửa/thêm câu nâng cao ngay.
+                    </p>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                  <span className="text-xs text-slate-500">
+                    Mặc định lưu ở <strong>Bản nháp</strong> — chỉ học sinh lớp được giao mới thấy sau khi bạn Xuất bản & Giao bài.
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCloseCreateDrawer}
+                      className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={creatingTemplate}
+                      className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-xs disabled:opacity-60 cursor-pointer transition"
+                    >
+                      {creatingTemplate ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Plus className="w-4 h-4" />
+                      )}
+                      <span>Khởi tạo & Mở trình biên tập</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+          </div>
         )}
 
         {/* COPY EXERCISE PANEL */}
@@ -1030,19 +1306,55 @@ export const ExerciseManagementPage: React.FC = () => {
             <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl text-xs font-medium gap-1">
               <button
                 type="button"
+                onClick={() => setTypeFilter('ALL')}
+                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
+                  typeFilter === 'ALL'
+                    ? 'bg-white text-slate-900 shadow-sm font-semibold'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Tất cả loại
+              </button>
+              <button
+                type="button"
+                onClick={() => setTypeFilter('CUSTOM')}
+                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
+                  typeFilter === 'CUSTOM'
+                    ? 'bg-white text-indigo-700 shadow-sm font-semibold'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Bài tập tự do
+              </button>
+              <button
+                type="button"
+                onClick={() => setTypeFilter('HSK30')}
+                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
+                  typeFilter === 'HSK30'
+                    ? 'bg-white text-emerald-700 shadow-sm font-semibold'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Đề chuẩn HSK
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl text-xs font-medium gap-1">
+              <button
+                type="button"
                 onClick={() => setStatusFilter('ALL')}
-                className={`px-3 py-1.5 rounded-lg transition whitespace-nowrap ${
+                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
                   statusFilter === 'ALL'
                     ? 'bg-white text-slate-900 shadow-sm font-semibold'
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                Tất cả
+                Mọi trạng thái
               </button>
               <button
                 type="button"
                 onClick={() => setStatusFilter('DRAFT')}
-                className={`px-3 py-1.5 rounded-lg transition whitespace-nowrap ${
+                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
                   statusFilter === 'DRAFT'
                     ? 'bg-white text-amber-700 shadow-sm font-semibold'
                     : 'text-slate-500 hover:text-slate-800'
@@ -1053,7 +1365,7 @@ export const ExerciseManagementPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setStatusFilter('READY')}
-                className={`px-3 py-1.5 rounded-lg transition whitespace-nowrap ${
+                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
                   statusFilter === 'READY'
                     ? 'bg-white text-emerald-700 shadow-sm font-semibold'
                     : 'text-slate-500 hover:text-slate-800'
@@ -1064,8 +1376,8 @@ export const ExerciseManagementPage: React.FC = () => {
             </div>
 
             <span className="inline-flex items-center gap-1.5 font-medium text-xs text-slate-600 bg-slate-100 px-3 py-1.5 rounded-xl whitespace-nowrap">
-              <Layers className="w-4 h-4 text-purple-500 shrink-0" />
-              <span>{filteredExercises.length} bài tập</span>
+              <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{filteredExercises.length} mục</span>
             </span>
           </div>
         </div>
@@ -1101,26 +1413,34 @@ export const ExerciseManagementPage: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-            {filteredExercises.map((ex) => (
+            {filteredExercises.map((ex) => {
+              const isHsk30 = ex.hskStandard === 'HSK_3_0'
+              return (
               <div
                 key={ex.id}
                 className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-3">
-                  <div className="flex items-start justify-between">
-                    <span
-                      className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                        ex.status === 'READY'
-                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border border-amber-200'
-                      }`}
-                    >
-                      <span>Bài #{ex.id}</span>
-                      <span>•</span>
-                      <span>{ex.status === 'READY' ? 'Sẵn sàng giao' : 'Bản nháp'}</span>
-                    </span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {isHsk30 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                          <Award className="w-3 h-3 shrink-0" />
+                          <span>HSK {ex.hskLevel || 1} · 3.0</span>
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold whitespace-nowrap ${
+                          ex.status === 'READY'
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                        }`}
+                      >
+                        <span>{ex.status === 'READY' ? 'Sẵn sàng giao' : 'Bản nháp'}</span>
+                      </span>
+                    </div>
 
-                    <span className="text-xs text-slate-400 flex items-center space-x-1">
+                    <span className="text-xs text-slate-400 flex items-center space-x-1 shrink-0">
                       <Calendar className="w-3.5 h-3.5" />
                       <span>{new Date(ex.createdAt).toLocaleDateString('vi-VN')}</span>
                     </span>
@@ -1138,59 +1458,114 @@ export const ExerciseManagementPage: React.FC = () => {
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-                  <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 text-xs">
                     <span className="text-slate-600 font-medium whitespace-nowrap">
                       {ex.questionCount} câu hỏi
                     </span>
-                    <span className="font-extrabold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md whitespace-nowrap">
+                    <span className="font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md whitespace-nowrap">
                       {ex.totalPoints} điểm
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {ex.status === 'READY' && (
                       <button
                         type="button"
                         onClick={() => handleOpenAssignDrawer(ex)}
-                        className="flex items-center space-x-1 text-xs font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap"
-                        title="Giao bài tập cho lớp"
+                        className="flex items-center space-x-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                        title="Giao bài cho lớp"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>Giao bài</span>
+                        <span>Giao lớp</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditDrawer(ex)}
-                      className="flex items-center space-x-1 text-xs font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap"
-                      title="Chỉnh sửa bài tập"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>Sửa</span>
-                    </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleOpenCopyDrawer(ex)}
-                      className="flex items-center space-x-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap"
-                      title="Sao chép bài tập"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Sao chép</span>
-                    </button>
+                    {isHsk30 ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/hsk30/exams/${ex.id}/edit`)}
+                          className="flex items-center space-x-1 text-xs font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                          title="Chỉnh sửa trong Studio HSK 3.0"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Sửa</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/hsk30/exams/${ex.id}`)}
+                          className="flex items-center space-x-1 text-xs font-bold text-sky-700 hover:text-sky-800 bg-sky-50 hover:bg-sky-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                          title="Xem cấu trúc & thi thử"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Xem</span>
+                        </button>
+                        {confirmDeleteHskId === ex.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={deletingHskId === ex.id}
+                              onClick={() => void handleDeleteHskExam(ex.id)}
+                              className="px-2 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                            >
+                              {deletingHskId === ex.id ? '...' : 'Xóa'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteHskId(null)}
+                              className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
+                            >
+                              Hủy
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteHskId(ex.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                            title="Xóa đề HSK"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditDrawer(ex)}
+                          className="flex items-center space-x-1 text-xs font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                          title="Chỉnh sửa bài tập"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Sửa</span>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleOpenDetail(ex.id)}
-                      className="flex items-center space-x-1 text-xs font-bold text-purple-600 hover:text-purple-800 bg-purple-50 hover:bg-purple-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Chi tiết</span>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCopyDrawer(ex)}
+                          className="flex items-center space-x-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                          title="Sao chép bài tập"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Sao chép</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDetail(ex.id)}
+                          className="flex items-center space-x-1 text-xs font-bold text-purple-600 hover:text-purple-800 bg-purple-50 hover:bg-purple-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Chi tiết</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         )}
           </>

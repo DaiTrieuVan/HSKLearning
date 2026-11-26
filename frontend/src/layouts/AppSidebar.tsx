@@ -218,32 +218,24 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 {!isCollapsed && <span>Ngân hàng câu hỏi</span>}
               </button>
 
-              {/* 4. Quản lý bài tập */}
+              {/* 4. Bài tập & Đề thi (Gom thống nhất Bài tập thường & Đề mẫu HSK 3.0) */}
               <button
                 type="button"
                 onClick={() => navigate('/exercises')}
-                style={navItemStyle(isActive('/exercises'))}
-                title={isCollapsed ? 'Quản lý bài tập' : undefined}
+                style={navItemStyle(isActive('/exercises') || isActive('/mock-exams') || isActive('/hsk30/exams'))}
+                title={isCollapsed ? 'Bài tập & Đề thi' : undefined}
               >
-                <FileCheck size={20} style={{ flexShrink: 0, color: isActive('/exercises') ? 'var(--primary)' : '#64748b' }} />
-                {!isCollapsed && <span>Quản lý bài tập</span>}
-              </button>
-
-              {/* 5. Đề thi thử HSK (Hợp nhất Đề chuẩn HSK 3.0 & Đề tự do giao lớp) */}
-              <button
-                type="button"
-                onClick={() => navigate('/mock-exams')}
-                style={navItemStyle(isActive('/mock-exams') || isActive('/hsk30/exams'))}
-                title={isCollapsed ? 'Đề thi thử HSK' : undefined}
-              >
-                <GraduationCap
+                <FileCheck
                   size={20}
                   style={{
                     flexShrink: 0,
-                    color: isActive('/mock-exams') || isActive('/hsk30/exams') ? 'var(--primary)' : '#64748b',
+                    color:
+                      isActive('/exercises') || isActive('/mock-exams') || isActive('/hsk30/exams')
+                        ? 'var(--primary)'
+                        : '#64748b',
                   }}
                 />
-                {!isCollapsed && <span>Đề thi thử HSK</span>}
+                {!isCollapsed && <span>Bài tập & Đề thi</span>}
               </button>
 
               {/* 6. Tra cứu từ vựng (Hỗ trợ soạn bài) */}
@@ -471,6 +463,16 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               >
                 <ShieldCheck size={20} style={{ flexShrink: 0, color: isActive('/') ? 'var(--primary)' : '#64748b' }} />
                 {!isCollapsed && <span>Bảng điều khiển Admin</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/hsk30/exams')}
+                style={navItemStyle(isActive('/hsk30/exams'))}
+                title={isCollapsed ? 'Kho đề thi HSK 3.0' : undefined}
+              >
+                <Award size={20} style={{ flexShrink: 0, color: isActive('/hsk30/exams') ? 'var(--primary)' : '#64748b' }} />
+                {!isCollapsed && <span>Kho đề thi HSK 3.0</span>}
               </button>
             </>
           )}

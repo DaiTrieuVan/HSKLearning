@@ -59,10 +59,9 @@ export const Hsk30ExamManagementPage: React.FC = () => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
 
-  const isTeacherOrAdmin = Boolean(
-    user?.activeMode === 'TEACHER' || user?.roles?.includes('ADMIN')
-  )
+  // Trang /hsk30/exams là Kho đề chung toàn hệ thống -> CHỈ ADMIN được quản lý (tạo/sửa/xóa)
   const isAdmin = Boolean(user?.roles?.includes('ADMIN'))
+  const isTeacherOrAdmin = isAdmin
 
   const fetchExams = async (level = selectedLevel) => {
     if (!user) return

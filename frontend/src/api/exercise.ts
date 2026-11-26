@@ -35,6 +35,11 @@ export interface ExerciseItem {
   questions: ExerciseQuestionItem[]
   createdAt: string
   updatedAt: string
+  exerciseType?: 'REGULAR' | 'MOCK_EXAM' | 'LISTENING'
+  hskStandard?: string | null
+  hskLevel?: number | null
+  timeLimitMinutes?: number | null
+  passingScore?: number | null
 }
 
 const API_BASE = '/api/exercises'

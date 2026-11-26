@@ -124,7 +124,7 @@ export interface UpdateHsk30OptionPayload {
 }
 
 export interface UpdateHsk30QuestionPayload {
-  questionId: number
+  questionId: number | null
   content: string
   pinyin?: string | null
   audioUrl?: string | null
@@ -161,6 +161,7 @@ export interface Hsk30StudentAnswerItem {
 export interface Hsk30SubmitExamPayload {
   answers: Hsk30StudentAnswerItem[]
   timeSpentSeconds?: number
+  assignmentId?: number | null
 }
 
 export interface Hsk30GradedQuestion {

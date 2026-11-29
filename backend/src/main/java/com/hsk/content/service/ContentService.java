@@ -9,6 +9,7 @@ import com.hsk.classroom.repository.ClassRepository;
 import com.hsk.common.api.ApiErrorCode;
 import com.hsk.common.api.ApiException;
 import com.hsk.content.domain.ClassVocabSetEntity;
+import com.hsk.content.domain.ClassVocabSetId;
 import com.hsk.content.domain.GrammarExampleEntity;
 import com.hsk.content.domain.GrammarPointEntity;
 import com.hsk.content.domain.HskLevelEntity;
@@ -19,6 +20,7 @@ import com.hsk.content.domain.VocabSetEntity;
 import com.hsk.content.domain.VocabSetItemEntity;
 import com.hsk.content.domain.VocabularyEntity;
 import com.hsk.content.dto.BatchAddVocabSetItemsResponse;
+import com.hsk.content.dto.BatchRemoveVocabSetItemsResponse;
 import com.hsk.content.dto.BatchSaveWordsRequest;
 import com.hsk.content.dto.CreateGrammarPointRequest;
 import com.hsk.content.dto.CreateLessonRequest;
@@ -683,11 +685,42 @@ public class ContentService {
 
 	@Transactional(readOnly = true)
 	public List<VocabSetResponse> getTeacherVocabSets(Long teacherId) {
-		return vocabSetRepository.findAllByTeacherIdOrderByCreatedAtDesc(teacherId)
-			.stream().map(s -> {
-				int count = vocabSetItemRepository.findAllByVocabSetIdOrderBySortOrderAsc(s.getId()).size();
-				return VocabSetResponse.fromEntity(s, count);
-			}).toList();
+		List<VocabSetEntity> sets = vocabSetRepository.findAllByTeacherIdOrderByCreatedAtDesc(teacherId);
+		if (sets.isEmpty()) {
+			return List.of();
+		}
+
+		List<Long> setIds = sets.stream().map(VocabSetEntity::getId).toList();
+
+		// Batch count items per set in 1 query (tránh N+1)
+		Map<Long, Integer> itemCountBySetId = new LinkedHashMap<>();
+		for (Object[] row : vocabSetItemRepository.countItemsGroupedByVocabSetIdIn(setIds)) {
+			Long setId = ((Number) row[0]).longValue();
+			int count = ((Number) row[1]).intValue();
+			itemCountBySetId.put(setId, count);
+		}
+
+		// Batch load assigned classes per set in 1 JOIN FETCH query (tránh N+1)
+		Map<Long, List<VocabSetResponse.AssignedClassSummary>> assignedClassesBySetId = new LinkedHashMap<>();
+		for (ClassVocabSetEntity rel : classVocabSetRepository.findAllWithClassroomByVocabSetIdIn(setIds)) {
+			Long setId = rel.getVocabSet().getId();
+			ClassEntity classroom = rel.getClassroom();
+			assignedClassesBySetId
+				.computeIfAbsent(setId, ignored -> new ArrayList<>())
+				.add(new VocabSetResponse.AssignedClassSummary(
+					classroom.getId(),
+					classroom.getTitle(),
+					classroom.getJoinCode()
+				));
+		}
+
+		return sets.stream()
+			.map(s -> VocabSetResponse.fromEntity(
+				s,
+				itemCountBySetId.getOrDefault(s.getId(), 0),
+				assignedClassesBySetId.getOrDefault(s.getId(), List.of())
+			))
+			.toList();
 	}
 
 	@Transactional
@@ -733,8 +766,25 @@ public class ContentService {
 		VocabSetEntity set = vocabSetRepository.findById(vocabSetId)
 			.orElseThrow(() -> new ApiException(ApiErrorCode.VOCAB_SET_NOT_FOUND));
 
+		ClassVocabSetId relId = new ClassVocabSetId(classId, vocabSetId);
+		if (classVocabSetRepository.existsById(relId)) {
+			return;
+		}
+
 		ClassVocabSetEntity relation = new ClassVocabSetEntity(classroom, set);
 		classVocabSetRepository.save(relation);
+	}
+
+	@Transactional
+	public void unassignVocabSetFromClass(Long classId, Long vocabSetId, Long teacherId) {
+		ClassEntity classroom = classRepository.findById(classId)
+			.orElseThrow(() -> new ApiException(ApiErrorCode.CLASS_NOT_FOUND));
+
+		if (!Objects.equals(classroom.getTeacher().getId(), teacherId)) {
+			throw new ApiException(ApiErrorCode.FORBIDDEN);
+		}
+
+		classVocabSetRepository.deleteByClassroomIdAndVocabSetId(classId, vocabSetId);
 	}
 
 	@Transactional(readOnly = true)
@@ -752,10 +802,18 @@ public class ContentService {
 		}
 
 		List<ClassVocabSetEntity> assignments = classVocabSetRepository.findAllByClassroomId(classId);
+		if (assignments.isEmpty()) {
+			return List.of();
+		}
+		List<Long> setIds = assignments.stream().map(a -> a.getVocabSet().getId()).toList();
+		Map<Long, Integer> itemCountBySetId = new LinkedHashMap<>();
+		for (Object[] row : vocabSetItemRepository.countItemsGroupedByVocabSetIdIn(setIds)) {
+			itemCountBySetId.put(((Number) row[0]).longValue(), ((Number) row[1]).intValue());
+		}
+
 		return assignments.stream().map(a -> {
 			VocabSetEntity s = a.getVocabSet();
-			int count = vocabSetItemRepository.findAllByVocabSetIdOrderBySortOrderAsc(s.getId()).size();
-			return VocabSetResponse.fromEntity(s, count);
+			return VocabSetResponse.fromEntity(s, itemCountBySetId.getOrDefault(s.getId(), 0));
 		}).toList();
 	}
 
@@ -855,6 +913,31 @@ public class ContentService {
 			throw new ApiException(ApiErrorCode.FORBIDDEN);
 		}
 		vocabSetItemRepository.deleteByVocabSetIdAndVocabularyId(vocabSetId, vocabularyId);
+	}
+
+	@Transactional
+	public BatchRemoveVocabSetItemsResponse removeVocabulariesBatchFromVocabSet(
+			Long vocabSetId,
+			List<Long> vocabularyIds,
+			Long teacherId) {
+		VocabSetEntity set = vocabSetRepository.findById(vocabSetId)
+			.orElseThrow(() -> new ApiException(ApiErrorCode.VOCAB_SET_NOT_FOUND));
+		if (!Objects.equals(set.getTeacherId(), teacherId)) {
+			throw new ApiException(ApiErrorCode.FORBIDDEN);
+		}
+		if (vocabularyIds == null || vocabularyIds.isEmpty()) {
+			return new BatchRemoveVocabSetItemsResponse(0, 0);
+		}
+
+		Set<Long> distinctIds = vocabularyIds.stream()
+			.filter(Objects::nonNull)
+			.collect(Collectors.toCollection(LinkedHashSet::new));
+		if (distinctIds.isEmpty()) {
+			return new BatchRemoveVocabSetItemsResponse(0, vocabularyIds.size());
+		}
+
+		int removed = vocabSetItemRepository.deleteByVocabSetIdAndVocabularyIdIn(vocabSetId, distinctIds);
+		return new BatchRemoveVocabSetItemsResponse(removed, distinctIds.size());
 	}
 
 	@Transactional

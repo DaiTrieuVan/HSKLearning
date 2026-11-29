@@ -6,6 +6,8 @@ import com.hsk.common.api.ApiErrorCode;
 import com.hsk.common.api.ApiException;
 import com.hsk.content.dto.BatchAddVocabSetItemsRequest;
 import com.hsk.content.dto.BatchAddVocabSetItemsResponse;
+import com.hsk.content.dto.BatchRemoveVocabSetItemsRequest;
+import com.hsk.content.dto.BatchRemoveVocabSetItemsResponse;
 import com.hsk.content.dto.BatchSaveWordsRequest;
 import com.hsk.content.dto.CreateGrammarPointRequest;
 import com.hsk.content.dto.CreateLessonRequest;
@@ -277,6 +279,16 @@ public class ContentController {
 		contentService.assignVocabSetToClass(classId, vocabSetId, user.getId());
 	}
 
+	@DeleteMapping("/classes/{classId}/vocab-sets/{vocabSetId}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void unassignVocabSetFromClass(
+			@PathVariable Long classId,
+			@PathVariable Long vocabSetId,
+			Principal principal) {
+		UserEntity user = requireUser(principal);
+		contentService.unassignVocabSetFromClass(classId, vocabSetId, user.getId());
+	}
+
 	@GetMapping("/vocabularies/my-private")
 	public List<VocabularyResponse> getMyPrivateVocabularies(Principal principal) {
 		UserEntity user = requireUser(principal);
@@ -346,6 +358,15 @@ public class ContentController {
 			Principal principal) {
 		UserEntity user = requireUser(principal);
 		contentService.removeVocabularyFromVocabSet(vocabSetId, vocabularyId, user.getId());
+	}
+
+	@PostMapping("/vocab-sets/{vocabSetId}/vocabularies/batch-remove")
+	public BatchRemoveVocabSetItemsResponse removeVocabulariesBatchFromVocabSet(
+			@PathVariable Long vocabSetId,
+			@Valid @RequestBody BatchRemoveVocabSetItemsRequest request,
+			Principal principal) {
+		UserEntity user = requireUser(principal);
+		return contentService.removeVocabulariesBatchFromVocabSet(vocabSetId, request.vocabularyIds(), user.getId());
 	}
 
 	@DeleteMapping("/vocab-sets/{vocabSetId}")

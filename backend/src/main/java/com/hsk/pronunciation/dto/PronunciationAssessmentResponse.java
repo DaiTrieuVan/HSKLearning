@@ -14,5 +14,19 @@ public record PronunciationAssessmentResponse(
 		BigDecimal completenessScore,
 		String feedback,
 		String feedbackCode,
+		String recognizedText,
 		Instant assessedAt
-) {}
+) {
+	public PronunciationAssessmentResponse(
+			Long attemptId,
+			BigDecimal overallScore,
+			BigDecimal accuracyScore,
+			BigDecimal fluencyScore,
+			BigDecimal completenessScore,
+			String feedback,
+			String feedbackCode,
+			Instant assessedAt
+	) {
+		this(attemptId, overallScore, accuracyScore, fluencyScore, completenessScore, feedback, feedbackCode, null, assessedAt);
+	}
+}

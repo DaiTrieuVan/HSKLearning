@@ -6,19 +6,28 @@ import { useAuth } from '../../context/AuthContext'
 import type { LoginResponse } from '../../types/auth'
 
 interface LoginFormProps {
+  initialEmail?: string
   onSwitchToRegister: () => void
   onLoginSuccess: (user: LoginResponse) => void
   onForgotPassword?: () => void
 }
 
 export const LoginForm: React.FC<LoginFormProps> = ({
+  initialEmail = '',
   onSwitchToRegister,
   onLoginSuccess,
   onForgotPassword,
 }) => {
   const { login } = useAuth()
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(initialEmail)
   const [password, setPassword] = useState('')
+
+  React.useEffect(() => {
+    if (initialEmail) {
+      setEmail(initialEmail)
+      setPassword('')
+    }
+  }, [initialEmail])
   const [rememberMe, setRememberMe] = useState(true)
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
@@ -136,6 +145,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         id="login-email"
         type="email"
         name="email"
+        autoComplete="username"
         placeholder="an.hs@example.com"
         value={email}
         onChange={(e) => {
@@ -151,6 +161,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         id="login-password"
         type="password"
         name="password"
+        autoComplete="current-password"
         placeholder="Nhập mật khẩu..."
         value={password}
         onChange={(e) => {

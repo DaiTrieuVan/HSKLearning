@@ -7,5 +7,10 @@ package com.hsk.assignment.dto;
 public record StudentQuestionOptionDto(
 		Long id,
 		String content,
-		Integer sortOrder
-) {}
+		Integer sortOrder,
+		String imageUrl
+) {
+	public StudentQuestionOptionDto(Long id, String content, Integer sortOrder) {
+		this(id, content, sortOrder, null);
+	}
+}

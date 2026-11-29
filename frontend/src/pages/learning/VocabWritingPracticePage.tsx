@@ -554,7 +554,7 @@ export const VocabWritingPracticePage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="max-w-3xl mx-auto px-4 py-16 flex flex-col items-center justify-center text-center gap-3">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 text-center gap-3">
         <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
         <p className="text-sm font-bold text-slate-600">
           Đang chuẩn bị dữ liệu nét chữ Hán...
@@ -565,8 +565,8 @@ export const VocabWritingPracticePage: React.FC = () => {
 
   if (error || words.length === 0) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-16">
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center shadow-sm space-y-4">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
+        <div className="max-w-lg w-full bg-white border border-slate-200 rounded-2xl p-6 text-center shadow-sm space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
             <AlertCircle className="w-6 h-6" />
           </div>
@@ -601,32 +601,34 @@ export const VocabWritingPracticePage: React.FC = () => {
 
   if (showSummary) {
     return (
-      <div className="px-3 sm:px-6 py-4 sm:py-6">
-        {saveError && (
-          <div className="max-w-4xl mx-auto mb-3 px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700">
-            {saveError}
-          </div>
-        )}
-        <PracticeSummaryView
-          title={mode === 'TRACE' ? 'Đồ nét' : 'Viết nhớ'}
-          subtitle={vocabSetTitle}
-          correctItems={correctSummaryItems}
-          wrongItems={wrongSummaryItems}
-          selectedMasteredIds={selectedMasteredIds}
-          onToggleMasteredId={handleToggleMasteredId}
-          onToggleSelectAllMastered={handleToggleSelectAllMastered}
-          estimatedBaseXp={estimatedBaseXp}
-          estimatedBonusXp={estimatedBonusXp}
-          savedXp={savedXp}
-          saving={saving}
-          saved={saved}
-          itemUnitLabel="từ"
-          xpFormulaText={`Viết đạt: +${estimatedBaseXp} XP (+2 XP/từ) • Thưởng hoàn thành (>= 50%): +${estimatedBonusXp} XP`}
-          onSaveAndFinish={() => void handleSaveAndFinish()}
-          onRetryWrong={wrongSummaryItems.length > 0 ? handleRetryWrong : undefined}
-          onReplayAll={handleReplayAll}
-          onBackToHub={() => navigate('/practice')}
-        />
+      <div className="min-h-screen bg-slate-50 p-3 sm:p-6 lg:p-8 flex flex-col justify-start">
+        <div className="max-w-4xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex-1">
+          {saveError && (
+            <div className="max-w-4xl mx-auto mb-3 px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700">
+              {saveError}
+            </div>
+          )}
+          <PracticeSummaryView
+            title={mode === 'TRACE' ? 'Đồ nét' : 'Viết nhớ'}
+            subtitle={vocabSetTitle}
+            correctItems={correctSummaryItems}
+            wrongItems={wrongSummaryItems}
+            selectedMasteredIds={selectedMasteredIds}
+            onToggleMasteredId={handleToggleMasteredId}
+            onToggleSelectAllMastered={handleToggleSelectAllMastered}
+            estimatedBaseXp={estimatedBaseXp}
+            estimatedBonusXp={estimatedBonusXp}
+            savedXp={savedXp}
+            saving={saving}
+            saved={saved}
+            itemUnitLabel="từ"
+            xpFormulaText={`Viết đạt: +${estimatedBaseXp} XP (+2 XP/từ) • Thưởng hoàn thành (>= 50%): +${estimatedBonusXp} XP`}
+            onSaveAndFinish={() => void handleSaveAndFinish()}
+            onRetryWrong={wrongSummaryItems.length > 0 ? handleRetryWrong : undefined}
+            onReplayAll={handleReplayAll}
+            onBackToHub={() => navigate('/practice')}
+          />
+        </div>
       </div>
     )
   }
@@ -644,7 +646,8 @@ export const VocabWritingPracticePage: React.FC = () => {
     (mode === 'TRACE' || wordStage !== 'writing')
 
   return (
-    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-3 sm:py-5 space-y-3 sm:space-y-4">
+    <div className="min-h-screen bg-slate-50 p-3 sm:p-6 lg:p-8 flex flex-col justify-start">
+      <div className="max-w-4xl w-full mx-auto px-3 sm:px-6 py-3 sm:py-5 space-y-3 sm:space-y-4 flex-1">
       {autoSwitchedFilterNotice && (
         <PracticeFilterNoticeBanner
           message={autoSwitchedFilterNotice}
@@ -1001,5 +1004,6 @@ export const VocabWritingPracticePage: React.FC = () => {
         onChange={setSettings}
       />
     </div>
-  )
+  </div>
+)
 }

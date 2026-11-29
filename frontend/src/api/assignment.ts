@@ -23,6 +23,9 @@ export interface AssignmentItem {
   status: AssignmentStatus
   questionCount: number
   createdAt: string
+  exerciseType?: 'REGULAR' | 'MOCK_EXAM' | 'LISTENING'
+  hskStandard?: string | null
+  hskLevel?: number | null
 }
 
 export interface AssignmentSnapshotOption {
@@ -30,6 +33,7 @@ export interface AssignmentSnapshotOption {
   content: string
   isCorrect: boolean
   sortOrder: number
+  imageUrl?: string | null
 }
 
 export interface AssignmentSnapshotQuestion {
@@ -41,6 +45,8 @@ export interface AssignmentSnapshotQuestion {
   points: number
   sortOrder: number
   options: AssignmentSnapshotOption[]
+  audioUrl?: string | null
+  imageUrl?: string | null
 }
 
 export interface AssignmentDetailItem extends AssignmentItem {
@@ -144,6 +150,9 @@ export interface StudentAssignmentItem {
   submissionId?: number | null
   submittedAt?: string | null
   score?: number | null
+  exerciseType?: 'REGULAR' | 'MOCK_EXAM' | 'LISTENING'
+  hskStandard?: string | null
+  hskLevel?: number | null
 }
 
 export interface StudentAssignmentDetailItem extends StudentAssignmentItem {
@@ -235,6 +244,7 @@ export interface StudentTakingQuestionOption {
   id: number
   content: string
   sortOrder: number
+  imageUrl?: string | null
 }
 
 export interface StudentTakingQuestion {
@@ -245,6 +255,8 @@ export interface StudentTakingQuestion {
   points: number
   sortOrder: number
   options: StudentTakingQuestionOption[]
+  audioUrl?: string | null
+  imageUrl?: string | null
 }
 
 export interface StudentAnswerItem {
@@ -292,6 +304,8 @@ export interface DetailedQuestionResult {
   studentTextAnswer?: string | null
   payload?: string | null
   options: AssignmentSnapshotOption[]
+  audioUrl?: string | null
+  imageUrl?: string | null
 }
 
 export interface MockExamSectionResult {

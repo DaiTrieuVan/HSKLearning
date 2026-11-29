@@ -407,4 +407,66 @@ class PronunciationAssessmentH2Test {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code", is("VALIDATION_FAILED")));
 	}
+
+	@Test
+	@DisplayName("TC-08: Phân trang lịch sử luyện phát âm - 10 lượt/trang kèm đầy đủ metadata")
+	void tc08_pronunciationHistoryPaged_returns10PerPageAndMetadata() throws Exception {
+		java.time.Instant baseTime = java.time.Instant.now().minusSeconds(120);
+		for (int i = 1; i <= 12; i++) {
+			pronunciationAttemptRepository.save(new PronunciationAttemptEntity(
+					student1Id,
+					ReferenceType.VOCABULARY,
+					null,
+					"你好" + i,
+					java.math.BigDecimal.valueOf(80 + (i % 10)),
+					java.math.BigDecimal.valueOf(85),
+					java.math.BigDecimal.valueOf(82),
+					java.math.BigDecimal.valueOf(88),
+					"GOOD",
+					baseTime.plusSeconds(i)
+			));
+		}
+		// Thêm 1 bản ghi của Student 2 để kiểm tra cô lập dữ liệu
+		pronunciationAttemptRepository.save(new PronunciationAttemptEntity(
+				student2Id,
+				ReferenceType.VOCABULARY,
+				null,
+				"再见",
+				java.math.BigDecimal.valueOf(90),
+				java.math.BigDecimal.valueOf(90),
+				java.math.BigDecimal.valueOf(90),
+				java.math.BigDecimal.valueOf(90),
+				"EXCELLENT",
+				baseTime.plusSeconds(200)
+		));
+
+		// Trang 0 (mặc định size=10): 10 phần tử mới nhất (你好12 -> 你好3)
+		mockMvc.perform(get(HISTORY_URL + "/paged")
+						.header("Authorization", "Bearer " + student1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items", hasSize(10)))
+				.andExpect(jsonPath("$.items[0].referenceText", is("你好12")))
+				.andExpect(jsonPath("$.items[9].referenceText", is("你好3")))
+				.andExpect(jsonPath("$.page", is(0)))
+				.andExpect(jsonPath("$.size", is(10)))
+				.andExpect(jsonPath("$.totalElements", is(12)))
+				.andExpect(jsonPath("$.totalPages", is(2)))
+				.andExpect(jsonPath("$.hasNext", is(true)))
+				.andExpect(jsonPath("$.hasPrevious", is(false)));
+
+		// Trang 1: 2 phần tử còn lại (你好2 -> 你好1)
+		mockMvc.perform(get(HISTORY_URL + "/paged")
+						.param("page", "1")
+						.param("size", "10")
+						.header("Authorization", "Bearer " + student1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items", hasSize(2)))
+				.andExpect(jsonPath("$.items[0].referenceText", is("你好2")))
+				.andExpect(jsonPath("$.items[1].referenceText", is("你好1")))
+				.andExpect(jsonPath("$.page", is(1)))
+				.andExpect(jsonPath("$.totalElements", is(12)))
+				.andExpect(jsonPath("$.totalPages", is(2)))
+				.andExpect(jsonPath("$.hasNext", is(false)))
+				.andExpect(jsonPath("$.hasPrevious", is(true)));
+	}
 }

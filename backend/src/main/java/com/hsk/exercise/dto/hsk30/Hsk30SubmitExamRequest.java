@@ -4,6 +4,10 @@ import java.util.List;
 
 public record Hsk30SubmitExamRequest(
 		List<Hsk30StudentAnswerDto> answers,
-		Integer timeSpentSeconds
+		Integer timeSpentSeconds,
+		Long assignmentId
 ) {
+	public Hsk30SubmitExamRequest(List<Hsk30StudentAnswerDto> answers, Integer timeSpentSeconds) {
+		this(answers, timeSpentSeconds, null);
+	}
 }

@@ -265,7 +265,7 @@ export const VocabFlashcardPracticePage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center p-4">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
         <div className="w-12 h-12 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin"></div>
         <p className="mt-4 text-sm font-bold text-slate-600">Đang chuẩn bị bộ thẻ Flashcard...</p>
       </div>
@@ -274,7 +274,7 @@ export const VocabFlashcardPracticePage: React.FC = () => {
 
   if (error || cards.length === 0) {
     return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center p-4">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 text-center shadow-sm">
           <div className="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 mx-auto flex items-center justify-center mb-4">
             <Layers className="w-8 h-8" />
@@ -322,7 +322,7 @@ export const VocabFlashcardPracticePage: React.FC = () => {
   // Session Completed Screen
   if (sessionCompleted) {
     return (
-      <div className="min-h-[75vh] flex flex-col items-center justify-center p-2 sm:p-4">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 p-5 sm:p-8 text-center shadow-lg shadow-slate-200/50">
           <div className="w-20 h-20 rounded-3xl bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center mb-5 shadow-sm">
             <Award className="w-10 h-10" />
@@ -393,16 +393,17 @@ export const VocabFlashcardPracticePage: React.FC = () => {
   }
 
   return (
-    <div className="max-w-3xl mx-auto pb-8 sm:pb-12 space-y-4">
-      {autoFilterNotice && (
-        <PracticeFilterNoticeBanner
-          message={autoFilterNotice}
-          tone="emerald"
-          onDismiss={() => setAutoFilterNotice(null)}
-        />
-      )}
-      {/* 1. Top Control Card (Gọn gàng trên Mobile/Tablet/Desktop, không chồng sticky header) */}
-      <div className="bg-white border border-slate-200 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+    <div className="min-h-screen bg-slate-50 p-3 sm:p-6 lg:p-8 flex flex-col justify-start">
+      <div className="max-w-3xl w-full mx-auto pb-8 sm:pb-12 space-y-4 flex-1">
+        {autoFilterNotice && (
+          <PracticeFilterNoticeBanner
+            message={autoFilterNotice}
+            tone="emerald"
+            onDismiss={() => setAutoFilterNotice(null)}
+          />
+        )}
+        {/* 1. Top Control Card (Gọn gàng trên Mobile/Tablet/Desktop, không chồng sticky header) */}
+        <div className="bg-white border border-slate-200 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
         {/* Back & Exit */}
         <button
           type="button"
@@ -683,5 +684,6 @@ export const VocabFlashcardPracticePage: React.FC = () => {
         </div>
       </div>
     </div>
-  )
+  </div>
+)
 }

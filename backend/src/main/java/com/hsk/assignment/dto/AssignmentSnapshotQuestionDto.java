@@ -16,8 +16,25 @@ public record AssignmentSnapshotQuestionDto(
 		int sortOrder,
 		List<AssignmentSnapshotOptionDto> options,
 		Long sectionId,
-		String sectionName
+		String sectionName,
+		String audioUrl,
+		String imageUrl
 ) {
+	public AssignmentSnapshotQuestionDto(
+			Long questionId,
+			String type,
+			String content,
+			String explanation,
+			String payload,
+			BigDecimal points,
+			int sortOrder,
+			List<AssignmentSnapshotOptionDto> options,
+			Long sectionId,
+			String sectionName
+	) {
+		this(questionId, type, content, explanation, payload, points, sortOrder, options, sectionId, sectionName, null, null);
+	}
+
 	public AssignmentSnapshotQuestionDto(
 			Long questionId,
 			String type,
@@ -28,6 +45,6 @@ public record AssignmentSnapshotQuestionDto(
 			int sortOrder,
 			List<AssignmentSnapshotOptionDto> options
 	) {
-		this(questionId, type, content, explanation, payload, points, sortOrder, options, null, null);
+		this(questionId, type, content, explanation, payload, points, sortOrder, options, null, null, null, null);
 	}
 }

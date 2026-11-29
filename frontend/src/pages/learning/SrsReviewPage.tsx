@@ -10,8 +10,8 @@ export const SrsReviewPage: React.FC = () => {
   if (!user) return null
 
   return (
-    <div className="min-h-screen bg-slate-50/60 pb-16">
-      <SrsFlashcardView token={user.token} onBack={() => navigate('/')} />
+    <div className="min-h-screen bg-slate-50 pb-16">
+      <SrsFlashcardView token={user.token} onBack={() => navigate(-1)} />
     </div>
   )
 }

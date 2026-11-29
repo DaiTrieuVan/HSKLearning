@@ -65,7 +65,7 @@ server:
 
 app:
   cors:
-    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174}
   writing:
     remote-stroke-fetch-enabled: ${WRITING_REMOTE_STROKE_FETCH_ENABLED:true}
   materials:
@@ -75,11 +75,21 @@ app:
     render-dpi: ${MATERIALS_RENDER_DPI:200}
     soffice-path: ${SOFFICE_PATH:}
   ai-assistant:
-    provider: ${AI_ASSISTANT_PROVIDER:fake}
-    api-key: ${AI_ASSISTANT_API_KEY:${OPENAI_API_KEY:}}
+    provider: ${AI_ASSISTANT_PROVIDER:auto}
+    api-key: ${AI_ASSISTANT_API_KEY:${GEMINI_API_KEY:${GROQ_API_KEY:${OPENAI_API_KEY:${OPEN_API_KEY:}}}}}
     base-url: ${AI_ASSISTANT_BASE_URL:https://api.openai.com/v1}
-    model: ${AI_ASSISTANT_MODEL:gpt-4o-mini}
+    model: ${AI_ASSISTANT_MODEL:gemini-3.1-flash-lite}
+    gemini-model: ${AI_ASSISTANT_GEMINI_MODEL:gemini-3.1-flash-lite}
+    google-base-url: ${AI_ASSISTANT_GOOGLE_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
     timeout-ms: ${AI_ASSISTANT_TIMEOUT_MS:20000}
+  pronunciation:
+    provider: ${PRONUNCIATION_PROVIDER:auto}
+    api-key: ${PRONUNCIATION_API_KEY:${GROQ_API_KEY:${AI_ASSISTANT_API_KEY:${OPENAI_API_KEY:${OPEN_API_KEY:}}}}}
+    base-url: ${PRONUNCIATION_BASE_URL:}
+    model: ${PRONUNCIATION_MODEL:}
+    gemini-model: ${PRONUNCIATION_GEMINI_MODEL:gemini-3.1-flash-lite}
+    google-base-url: ${PRONUNCIATION_GOOGLE_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+    timeout-ms: ${PRONUNCIATION_TIMEOUT_MS:15000}
 
 springdoc:
   api-docs:

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft,
   Loader2,
   Copy,
   Check,
@@ -205,16 +204,23 @@ export const ClassDetailPage: React.FC = () => {
   }, [user, classId, isTeacher])
 
   useEffect(() => {
+    if (classroom && user && isTeacher) {
+      loadMembers()
+    }
+  }, [classroom?.id, isTeacher])
+
+  useEffect(() => {
     if (classroom && user) {
+      setError(null)
       if (activeTab === 'VOCAB_SETS') {
         loadClassVocabSets()
       } else if (activeTab === 'ASSIGNMENTS') {
         loadClassAssignments()
-      } else {
+      } else if ((activeTab === 'MEMBERS' || activeTab === 'REMOVED') && isTeacher) {
         loadMembers()
       }
     }
-  }, [classroom, activeTab])
+  }, [classroom, activeTab, isTeacher])
 
   const loadClassAssignments = async () => {
     if (!classroom || !user) return
@@ -563,32 +569,10 @@ export const ClassDetailPage: React.FC = () => {
   const removedMembers = members.filter((m) => m.status === 'REMOVED' || m.status === 'LEFT')
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: 'var(--bg-page)', padding: '32px 20px' }}>
-      <div style={{ maxWidth: '960px', margin: '0 auto' }}>
-        {/* Back navigation */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '8px 16px',
-              borderRadius: 'var(--radius-md)',
-              border: '1.5px solid var(--border-card)',
-              backgroundColor: '#ffffff',
-              color: 'var(--text-main)',
-              fontWeight: 700,
-              fontSize: '0.88rem',
-              cursor: 'pointer',
-              transition: 'all 0.2s',
-            }}
-          >
-            <ArrowLeft size={18} />
-            <span>Quay lại Bảng điều khiển</span>
-          </button>
-
+    <div className="w-full max-w-5xl mx-auto py-1 sm:py-2 pb-10">
+      <div>
+        {/* Class action bar */}
+        <div className="flex flex-wrap justify-end items-center gap-2 mb-4 sm:mb-5">
           <div style={{ display: 'flex', gap: '8px' }}>
             {isTeacher && classroom.status === 'ACTIVE' && (
               <button
@@ -770,7 +754,7 @@ export const ClassDetailPage: React.FC = () => {
             }}
           >
             <FileCheck size={16} />
-            <span>Bài tập ({isTeacher ? classAssignments.length : studentAssignments.length})</span>
+            <span>Bài tập &amp; Đề thi ({isTeacher ? classAssignments.length : studentAssignments.length})</span>
           </button>
 
           {isTeacher && (
@@ -936,7 +920,7 @@ export const ClassDetailPage: React.FC = () => {
                   Bài tập đã giao cho lớp
                 </h3>
                 <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                  Danh sách bài tập và hạn nộp (QTN-01, QTN-09, QTN-10)
+                  Danh sách bài tập và hạn nộp
                 </p>
               </div>
 
@@ -1033,6 +1017,21 @@ export const ClassDetailPage: React.FC = () => {
                               <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                                 Mã đợt #{a.id}
                               </span>
+                              {a.hskStandard === 'HSK_3_0' && (
+                                <span
+                                  style={{
+                                    fontSize: '0.7rem',
+                                    fontWeight: 800,
+                                    padding: '2px 8px',
+                                    borderRadius: 'var(--radius-full)',
+                                    backgroundColor: '#fffbeb',
+                                    color: '#b45309',
+                                    border: '1px solid #fde68a',
+                                  }}
+                                >
+                                  Đề HSK {a.hskLevel || 1} · 3.0
+                                </span>
+                              )}
                             </div>
 
                             <h4
@@ -1382,6 +1381,21 @@ export const ClassDetailPage: React.FC = () => {
                             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                               Mã đợt #{a.id}
                             </span>
+                            {a.hskStandard === 'HSK_3_0' && (
+                              <span
+                                style={{
+                                  fontSize: '0.7rem',
+                                  fontWeight: 800,
+                                  padding: '2px 8px',
+                                  borderRadius: 'var(--radius-full)',
+                                  backgroundColor: '#fffbeb',
+                                  color: '#b45309',
+                                  border: '1px solid #fde68a',
+                                }}
+                              >
+                                Đề HSK {a.hskLevel || 1} · 3.0
+                              </span>
+                            )}
                           </div>
 
                           <h4 style={{ margin: '0 0 6px', fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-main)' }}>
@@ -1452,26 +1466,67 @@ export const ClassDetailPage: React.FC = () => {
                           </div>
 
                           {isSubmitted ? (
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/classes/${classroom.id}/assignments/${a.id}/take`)}
-                              style={{
-                                padding: '8px 16px',
-                                borderRadius: 'var(--radius-md)',
-                                border: '1px solid #cbd5e1',
-                                backgroundColor: '#f8fafc',
-                                color: '#047857',
-                                fontWeight: 800,
-                                fontSize: '0.85rem',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                              }}
-                            >
-                              <CheckCircle2 size={15} />
-                              <span>Xem kết quả</span>
-                            </button>
+                            a.hskStandard === 'HSK_3_0' ? (
+                              a.canStart ? (
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(`/hsk30/exams/${a.exerciseId}?assignmentId=${a.id}&classId=${classroom.id}`)}
+                                  className="btn-primary"
+                                  style={{
+                                    padding: '8px 16px',
+                                    borderRadius: 'var(--radius-md)',
+                                    fontWeight: 800,
+                                    fontSize: '0.85rem',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                  }}
+                                >
+                                  <Play size={15} />
+                                  <span>Làm lại đề HSK</span>
+                                </button>
+                              ) : (
+                                <span
+                                  style={{
+                                    padding: '8px 14px',
+                                    borderRadius: 'var(--radius-md)',
+                                    border: '1px solid #a7f3d0',
+                                    backgroundColor: '#ecfdf5',
+                                    color: '#047857',
+                                    fontWeight: 800,
+                                    fontSize: '0.82rem',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                  }}
+                                >
+                                  <CheckCircle2 size={15} />
+                                  <span>Đã hoàn thành</span>
+                                </span>
+                              )
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/classes/${classroom.id}/assignments/${a.id}/take`)}
+                                style={{
+                                  padding: '8px 16px',
+                                  borderRadius: 'var(--radius-md)',
+                                  border: '1px solid #cbd5e1',
+                                  backgroundColor: '#f8fafc',
+                                  color: '#047857',
+                                  fontWeight: 800,
+                                  fontSize: '0.85rem',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '6px',
+                                }}
+                              >
+                                <CheckCircle2 size={15} />
+                                <span>Xem kết quả</span>
+                              </button>
+                            )
                           ) : isUpcoming ? (
                             <button
                               type="button"
@@ -1517,7 +1572,11 @@ export const ClassDetailPage: React.FC = () => {
                           ) : (
                             <button
                               type="button"
-                              onClick={() => navigate(`/classes/${classroom.id}/assignments/${a.id}/take`)}
+                              onClick={() =>
+                                a.hskStandard === 'HSK_3_0'
+                                  ? navigate(`/hsk30/exams/${a.exerciseId}?assignmentId=${a.id}&classId=${classroom.id}`)
+                                  : navigate(`/classes/${classroom.id}/assignments/${a.id}/take`)
+                              }
                               className="btn-primary"
                               style={{
                                 padding: '8px 20px',

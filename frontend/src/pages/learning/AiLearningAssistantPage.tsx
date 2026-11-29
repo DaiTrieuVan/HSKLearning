@@ -20,6 +20,7 @@ import {
   type AiAssistantQuotaResponse,
 } from '../../api/aiAssistant'
 import { ApiError } from '../../api/auth'
+import { MarkdownRenderer } from '../../components/common/MarkdownRenderer'
 
 const SUGGESTED_QUESTIONS = [
   'Khi nào dùng 了?',
@@ -338,21 +339,17 @@ export const AiLearningAssistantPage: React.FC = () => {
             )}
           </div>
 
-          {/* Nội dung câu trả lời (Render plain text an toàn, giữ nguyên dòng ngắt) */}
+          {/* Nội dung câu trả lời (Render Markdown an toàn thuần React) */}
           <div
             style={{
-              fontSize: '0.95rem',
-              lineHeight: 1.7,
-              color: 'var(--text-main)',
-              whiteSpace: 'pre-wrap',
               wordBreak: 'break-word',
               backgroundColor: '#f8fafc',
-              padding: '18px',
+              padding: '18px 20px',
               borderRadius: 'var(--radius-md)',
               border: '1px solid #e2e8f0',
             }}
           >
-            {currentAnswer.answer}
+            <MarkdownRenderer content={currentAnswer.answer} />
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', color: 'var(--text-sub)' }}>

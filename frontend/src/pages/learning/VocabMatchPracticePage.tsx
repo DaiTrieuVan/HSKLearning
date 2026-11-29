@@ -757,7 +757,7 @@ export const VocabMatchPracticePage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-[75vh] flex flex-col items-center justify-center p-4">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
         <div className="w-12 h-12 border-4 border-sky-200 border-t-sky-600 rounded-full animate-spin" />
         <p className="mt-4 text-sm font-bold text-slate-600">Đang chuẩn bị bảng Nối từ...</p>
       </div>
@@ -766,7 +766,7 @@ export const VocabMatchPracticePage: React.FC = () => {
 
   if (error || rounds.length === 0) {
     return (
-      <div className="min-h-[75vh] flex flex-col items-center justify-center p-4">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 p-8 text-center shadow-sm">
           <div className="w-16 h-16 rounded-2xl bg-sky-50 text-sky-600 mx-auto flex items-center justify-center mb-4">
             <LayoutGrid className="w-8 h-8" />
@@ -814,33 +814,35 @@ export const VocabMatchPracticePage: React.FC = () => {
 
   if (phase === 'SUMMARY') {
     return (
-      <div className="py-2 sm:py-4 space-y-4">
-        {saveError && (
-          <div className="max-w-4xl mx-auto px-4 py-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{saveError}</span>
-          </div>
-        )}
+      <div className="min-h-screen bg-slate-50 p-3 sm:p-6 lg:p-8 flex flex-col justify-start">
+        <div className="max-w-4xl w-full mx-auto py-2 sm:py-4 space-y-4 flex-1">
+          {saveError && (
+            <div className="max-w-4xl mx-auto px-4 py-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{saveError}</span>
+            </div>
+          )}
 
-        <PracticeSummaryView
-          title={`Kết quả Nối từ · ${formatMatchModeLabel(sessionMeta.mode)}`}
-          subtitle={sessionMeta.vocabSetTitle}
-          correctItems={correctItems}
-          wrongItems={wrongItems}
-          selectedMasteredIds={selectedMasteredIds}
-          onToggleMasteredId={handleToggleMasteredId}
-          onToggleSelectAllMastered={handleToggleSelectAllMastered}
-          estimatedBaseXp={estimatedBaseXp}
-          estimatedBonusXp={estimatedBonusXp}
-          savedXp={savedXp}
-          saving={saving}
-          saved={saved}
-          endReasonNote={endReasonNote}
-          onSaveAndFinish={() => void handleSaveAndFinish()}
-          onRetryWrong={wrongItems.length > 0 ? handleRetryWrong : undefined}
-          onReplayAll={() => void loadSession()}
-          onBackToHub={() => navigate('/practice')}
-        />
+          <PracticeSummaryView
+            title={`Kết quả Nối từ · ${formatMatchModeLabel(sessionMeta.mode)}`}
+            subtitle={sessionMeta.vocabSetTitle}
+            correctItems={correctItems}
+            wrongItems={wrongItems}
+            selectedMasteredIds={selectedMasteredIds}
+            onToggleMasteredId={handleToggleMasteredId}
+            onToggleSelectAllMastered={handleToggleSelectAllMastered}
+            estimatedBaseXp={estimatedBaseXp}
+            estimatedBonusXp={estimatedBonusXp}
+            savedXp={savedXp}
+            saving={saving}
+            saved={saved}
+            endReasonNote={endReasonNote}
+            onSaveAndFinish={() => void handleSaveAndFinish()}
+            onRetryWrong={wrongItems.length > 0 ? handleRetryWrong : undefined}
+            onReplayAll={() => void loadSession()}
+            onBackToHub={() => navigate('/practice')}
+          />
+        </div>
       </div>
     )
   }
@@ -864,7 +866,8 @@ export const VocabMatchPracticePage: React.FC = () => {
   const maxHearts = sessionMeta.maxHearts || 5
 
   return (
-    <div className="max-w-3xl mx-auto pb-8 sm:pb-12 space-y-3 sm:space-y-4">
+    <div className="min-h-screen bg-slate-50 p-3 sm:p-6 lg:p-8 flex flex-col justify-start">
+      <div className="max-w-3xl w-full mx-auto pb-8 sm:pb-12 space-y-3 sm:space-y-4 flex-1">
       {autoFilterNotice && (
         <PracticeFilterNoticeBanner
           message={autoFilterNotice}
@@ -1204,5 +1207,6 @@ export const VocabMatchPracticePage: React.FC = () => {
         onChange={setSettings}
       />
     </div>
-  )
+  </div>
+)
 }

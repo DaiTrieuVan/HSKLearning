@@ -8,6 +8,7 @@ export interface PronunciationAssessmentResult {
   completenessScore: number
   feedback: string
   feedbackCode: string
+  recognizedText?: string
   assessedAt: string
 }
 
@@ -25,6 +26,16 @@ export interface PronunciationHistoryItem {
   assessedAt: string
 }
 
+export interface PronunciationHistoryPage {
+  items: PronunciationHistoryItem[]
+  page: number
+  size: number
+  totalElements: number
+  totalPages: number
+  hasNext: boolean
+  hasPrevious: boolean
+}
+
 const API_BASE = '/api/v1/pronunciation'
 
 /**
@@ -36,7 +47,8 @@ export async function assessPronunciation(
   referenceText: string,
   referenceType?: 'VOCABULARY' | 'SENTENCE',
   referenceId?: number,
-  durationSeconds?: number
+  durationSeconds?: number,
+  recognizedText?: string
 ): Promise<PronunciationAssessmentResult> {
   const formData = new FormData()
   formData.append('audio', audioBlob, 'recording.webm')
@@ -49,6 +61,9 @@ export async function assessPronunciation(
   }
   if (durationSeconds != null) {
     formData.append('durationSeconds', String(durationSeconds))
+  }
+  if (recognizedText) {
+    formData.append('recognizedText', recognizedText)
   }
 
   const response = await fetch(`${API_BASE}/assess`, {
@@ -84,6 +99,37 @@ export async function getPronunciationHistory(
   limit: number = 20
 ): Promise<PronunciationHistoryItem[]> {
   const response = await fetch(`${API_BASE}/history?limit=${limit}`, {
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  })
+
+  if (!response.ok) {
+    let errorCode = 'GET_HISTORY_FAILED'
+    let errorMessage = 'Không thể tải lịch sử phát âm'
+    try {
+      const err = await response.json()
+      errorCode = err.code || errorCode
+      errorMessage = err.message || errorMessage
+    } catch {
+      // ignore
+    }
+    throw new ApiError(response.status, errorCode, errorMessage)
+  }
+
+  return response.json()
+}
+
+/**
+ * Lấy lịch sử luyện phát âm có phân trang (mặc định 10 lượt/trang).
+ */
+export async function getPronunciationHistoryPage(
+  token: string,
+  page: number = 0,
+  size: number = 10
+): Promise<PronunciationHistoryPage> {
+  const response = await fetch(`${API_BASE}/history/paged?page=${page}&size=${size}`, {
     headers: {
       Accept: 'application/json',
       Authorization: `Bearer ${token}`,

@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft,
   Plus,
   CheckCircle2,
   AlertCircle,
@@ -11,16 +10,15 @@ import {
   FileCheck,
   HelpCircle,
   FileText,
-  MoveUp,
-  MoveDown,
-  Trash2,
-  Check,
   X,
   Eye,
   Copy,
   Pencil,
   Send,
   Clock,
+  Award,
+  Trash2,
+  Loader2,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
@@ -33,16 +31,15 @@ import {
   type ExerciseStatus,
   type CreateExerciseQuestionItem,
 } from '../../api/exercise'
+import { createHsk30ExamFromTemplate, deleteHsk30Exam } from '../../api/hsk30'
 import { getMyQuestions, type QuestionItem } from '../../api/question'
 import { assignExercise } from '../../api/assignment'
 import { getTeachingClasses, type ClassItem } from '../../api/classroom'
 import { ApiError } from '../../api/auth'
-
-interface SelectedQuestionConfig {
-  questionId: number
-  points: number
-  sortOrder: number
-}
+import {
+  ExerciseBuilderPanel,
+  type SelectedQuestionConfig,
+} from '../../components/teacher/ExerciseBuilderPanel'
 
 export const ExerciseManagementPage: React.FC = () => {
   const { user } = useAuth()
@@ -56,13 +53,23 @@ export const ExerciseManagementPage: React.FC = () => {
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'DRAFT' | 'READY'>('ALL')
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'CUSTOM' | 'HSK30'>('ALL')
 
-  // Drawer Create & Edit Exercise state (No Modal! HTT-05-CN-008)
+  // Chế độ tạo bên trong 1 nút "+ Tạo bài tập" duy nhất: Tự chọn từ Ngân hàng câu hỏi hoặc Từ mẫu chuẩn HSK
+  const [createMode, setCreateMode] = useState<'BANK' | 'HSK_TEMPLATE'>('BANK')
+  const [templateLevel, setTemplateLevel] = useState<number>(1)
+  const [templateTitle, setTemplateTitle] = useState<string>('Đề thi thử HSK 1 - Chuẩn 3.0')
+  const [templatePrefillSample, setTemplatePrefillSample] = useState<boolean>(false)
+  const [creatingTemplate, setCreatingTemplate] = useState<boolean>(false)
+  const [confirmDeleteHskId, setConfirmDeleteHskId] = useState<number | null>(null)
+  const [deletingHskId, setDeletingHskId] = useState<number | null>(null)
+
+  // Panel Create & Edit Exercise state
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [editingExerciseId, setEditingExerciseId] = useState<number | null>(null)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
-  const [status, setStatus] = useState<ExerciseStatus>('DRAFT')
+  const [submittingAction, setSubmittingAction] = useState<'DRAFT' | 'READY' | null>(null)
   const [selectedConfigs, setSelectedConfigs] = useState<SelectedQuestionConfig[]>([])
   const [formErrors, setFormErrors] = useState<string[]>([])
 
@@ -122,17 +129,17 @@ export const ExerciseManagementPage: React.FC = () => {
     }
   }
 
-  // --- Handlers for Create & Edit Exercise Drawer ---
+  // --- Handlers for Create & Edit Exercise Builder ---
   const handleOpenCreateDrawer = () => {
     setEditingExerciseId(null)
     setTitle('')
     setDescription('')
-    setStatus('DRAFT')
     setSelectedConfigs([])
     setFormErrors([])
     setErrorMessage(null)
     setDetailExercise(null)
     setIsCopyDrawerOpen(false)
+    setIsAssignDrawerOpen(false)
     setIsDrawerOpen(true)
   }
 
@@ -140,7 +147,6 @@ export const ExerciseManagementPage: React.FC = () => {
     setEditingExerciseId(ex.id)
     setTitle(ex.title)
     setDescription(ex.description || '')
-    setStatus(ex.status)
     const configs: SelectedQuestionConfig[] = (ex.questions || []).map((q, idx) => ({
       questionId: q.questionId,
       points: q.points,
@@ -151,6 +157,7 @@ export const ExerciseManagementPage: React.FC = () => {
     setErrorMessage(null)
     setDetailExercise(null)
     setIsCopyDrawerOpen(false)
+    setIsAssignDrawerOpen(false)
     setIsDrawerOpen(true)
   }
 
@@ -158,24 +165,47 @@ export const ExerciseManagementPage: React.FC = () => {
     setIsDrawerOpen(false)
     setEditingExerciseId(null)
     setFormErrors([])
+    setSubmittingAction(null)
   }
 
   const handleToggleSelectQuestion = (questionId: number) => {
-    const isSelected = selectedConfigs.some((c) => c.questionId === questionId)
-    if (isSelected) {
-      // Bỏ bớt câu hỏi (TC-02)
-      const next = selectedConfigs
-        .filter((c) => c.questionId !== questionId)
+    setSelectedConfigs((prev) => {
+      const exists = prev.some((c) => c.questionId === questionId)
+      if (exists) {
+        return prev
+          .filter((c) => c.questionId !== questionId)
+          .map((c, idx) => ({ ...c, sortOrder: idx + 1 }))
+      }
+      return [...prev, { questionId, points: 2.0, sortOrder: prev.length + 1 }]
+    })
+  }
+
+  const handleSelectMultipleQuestions = (questionIds: number[]) => {
+    setSelectedConfigs((prev) => {
+      const existing = new Set(prev.map((c) => c.questionId))
+      const additions: SelectedQuestionConfig[] = []
+      for (const id of questionIds) {
+        if (!existing.has(id)) {
+          existing.add(id)
+          additions.push({ questionId: id, points: 2.0, sortOrder: prev.length + additions.length + 1 })
+        }
+      }
+      if (additions.length === 0) return prev
+      return [...prev, ...additions].map((c, idx) => ({ ...c, sortOrder: idx + 1 }))
+    })
+  }
+
+  const handleDeselectMultipleQuestions = (questionIds: number[]) => {
+    const removeSet = new Set(questionIds)
+    setSelectedConfigs((prev) =>
+      prev
+        .filter((c) => !removeSet.has(c.questionId))
         .map((c, idx) => ({ ...c, sortOrder: idx + 1 }))
-      setSelectedConfigs(next)
-    } else {
-      // Thêm câu hỏi
-      const nextOrder = selectedConfigs.length + 1
-      setSelectedConfigs([
-        ...selectedConfigs,
-        { questionId, points: 2.0, sortOrder: nextOrder },
-      ])
-    }
+    )
+  }
+
+  const handleClearSelectedQuestions = () => {
+    setSelectedConfigs([])
   }
 
   const handlePointChange = (questionId: number, pointStr: string) => {
@@ -187,6 +217,24 @@ export const ExerciseManagementPage: React.FC = () => {
           : c
       )
     )
+  }
+
+  const handleDistributePoints = (targetTotal: number) => {
+    setSelectedConfigs((prev) => {
+      const count = prev.length
+      if (count === 0 || targetTotal <= 0) return prev
+
+      // Tính theo đơn vị 0.1 (hoặc 0.01 nếu số câu lớn) để tổng điểm khớp chính xác không bị sai số dấu phẩy động
+      const scale = Math.round(targetTotal * 10) >= count ? 10 : 100
+      const totalUnits = Math.round(targetTotal * scale)
+      const baseUnits = Math.max(1, Math.floor(totalUnits / count))
+      const remainderUnits = totalUnits - baseUnits * count
+
+      return prev.map((c, idx) => {
+        const units = idx === count - 1 ? Math.max(1, baseUnits + remainderUnits) : baseUnits
+        return { ...c, points: Number((units / scale).toFixed(scale === 10 ? 1 : 2)) }
+      })
+    })
   }
 
   const handleMoveOrder = (index: number, direction: 'UP' | 'DOWN') => {
@@ -203,9 +251,25 @@ export const ExerciseManagementPage: React.FC = () => {
     next[index] = next[targetIndex]
     next[targetIndex] = temp
 
-    // Cập nhật lại sortOrder (TC-02)
-    const reordered = next.map((c, idx) => ({ ...c, sortOrder: idx + 1 }))
-    setSelectedConfigs(reordered)
+    setSelectedConfigs(next.map((c, idx) => ({ ...c, sortOrder: idx + 1 })))
+  }
+
+  const handleReorderByDrag = (fromIndex: number, toIndex: number) => {
+    setSelectedConfigs((prev) => {
+      if (
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= prev.length ||
+        toIndex >= prev.length ||
+        fromIndex === toIndex
+      ) {
+        return prev
+      }
+      const next = [...prev]
+      const [moved] = next.splice(fromIndex, 1)
+      next.splice(toIndex, 0, moved)
+      return next.map((c, idx) => ({ ...c, sortOrder: idx + 1 }))
+    })
   }
 
   const handleRemoveFromSelected = (questionId: number) => {
@@ -215,56 +279,47 @@ export const ExerciseManagementPage: React.FC = () => {
     setSelectedConfigs(next)
   }
 
-  // Tổng điểm thời gian thực (TC-01)
-  const currentTotalPoints = selectedConfigs.reduce(
-    (sum, c) => sum + (c.points > 0 ? c.points : 0),
-    0
-  )
-
-  const validateForm = (): string[] => {
+  const validateForm = (targetStatus: ExerciseStatus): string[] => {
     const errors: string[] = []
     if (!title.trim()) {
-      errors.push('Tên bài tập không được để trống (TC-03).')
+      errors.push('Tên bài tập không được để trống.')
     }
 
-    if (status === 'READY' && selectedConfigs.length === 0) {
-      errors.push(
-        'Bài tập chưa có câu hỏi nào thì chỉ được lưu dạng nháp (DRAFT), không thể chuyển sang sẵn sàng giao (TC-05, QTN-09).'
-      )
+    if (targetStatus === 'READY' && selectedConfigs.length === 0) {
+      errors.push('Vui lòng chọn ít nhất 1 câu hỏi trước khi giao bài.')
     }
 
     for (let i = 0; i < selectedConfigs.length; i++) {
       const c = selectedConfigs[i]
       if (c.points <= 0) {
-        errors.push(`Điểm của câu số ${i + 1} phải lớn hơn 0 (TC-04).`)
+        errors.push(`Điểm của câu số ${i + 1} phải lớn hơn 0.`)
       }
     }
 
-    // Kiểm tra trùng lặp câu hỏi (TC-06)
-    const set = new Set<number>()
+    const seen = new Set<number>()
     for (const c of selectedConfigs) {
-      if (set.has(c.questionId)) {
-        errors.push('Bài tập không được chứa câu hỏi trùng lặp (TC-06).')
+      if (seen.has(c.questionId)) {
+        errors.push('Bài tập không được chứa câu hỏi trùng lặp.')
         break
       }
-      set.add(c.questionId)
+      seen.add(c.questionId)
     }
 
     return errors
   }
 
-  const handleSaveExercise = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSaveExercise = async (targetStatus: ExerciseStatus, openAssignAfterSave: boolean) => {
     if (!user) return
 
     setErrorMessage(null)
     setSuccessMessage(null)
 
-    const errors = validateForm()
+    const errors = validateForm(targetStatus)
     setFormErrors(errors)
     if (errors.length > 0) return
 
     setSubmitting(true)
+    setSubmittingAction(targetStatus)
     try {
       const questionsPayload: CreateExerciseQuestionItem[] = selectedConfigs.map(
         (c) => ({
@@ -274,33 +329,45 @@ export const ExerciseManagementPage: React.FC = () => {
         })
       )
 
+      let savedExercise: ExerciseItem
       if (editingExerciseId) {
-        const updated = await updateExercise(
+        savedExercise = await updateExercise(
           editingExerciseId,
           {
             title: title.trim(),
             description: description.trim() ? description.trim() : undefined,
-            status,
+            status: targetStatus,
             questions: questionsPayload,
           },
           user.token
         )
-        setSuccessMessage(`Đã cập nhật bài tập "${updated.title}" thành công!`)
       } else {
-        const saved = await createExercise(
+        savedExercise = await createExercise(
           {
             title: title.trim(),
             description: description.trim() ? description.trim() : undefined,
-            status,
+            status: targetStatus,
             questions: questionsPayload,
           },
           user.token
         )
-        setSuccessMessage(`Đã tạo thành công bài tập "${saved.title}" (Tổng điểm: ${saved.totalPoints})!`)
       }
 
       handleCloseCreateDrawer()
-      loadExercises()
+      await loadExercises()
+
+      if (openAssignAfterSave) {
+        setSuccessMessage(
+          `Đã lưu bài tập "${savedExercise.title}" ở trạng thái Sẵn sàng giao. Chọn lớp bên dưới để giao bài ngay.`
+        )
+        void handleOpenAssignDrawer(savedExercise)
+      } else {
+        setSuccessMessage(
+          editingExerciseId
+            ? `Đã lưu bản nháp bài tập "${savedExercise.title}" thành công.`
+            : `Đã tạo bản nháp bài tập "${savedExercise.title}" thành công.`
+        )
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorMessage(err.message)
@@ -309,6 +376,7 @@ export const ExerciseManagementPage: React.FC = () => {
       }
     } finally {
       setSubmitting(false)
+      setSubmittingAction(null)
     }
   }
 
@@ -478,26 +546,74 @@ export const ExerciseManagementPage: React.FC = () => {
     }
   }
 
+  const handleCreateFromHskTemplate = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!user || creatingTemplate) return
+    if (!templateTitle.trim()) {
+      setErrorMessage('Vui lòng nhập tên bài tập / đề thi trước khi khởi tạo.')
+      return
+    }
+    setCreatingTemplate(true)
+    setErrorMessage(null)
+    try {
+      const created = await createHsk30ExamFromTemplate(
+        {
+          hskLevel: templateLevel,
+          title: templateTitle.trim(),
+          timeLimitMinutes: 40,
+          passingScore: 120,
+          prefillSampleContent: templatePrefillSample,
+        },
+        user.token
+      )
+      navigate(`/hsk30/exams/${created.id}/edit`)
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrorMessage(err.message)
+      } else {
+        setErrorMessage('Không thể khởi tạo từ mẫu chuẩn HSK')
+      }
+    } finally {
+      setCreatingTemplate(false)
+    }
+  }
+
+  const handleDeleteHskExam = async (examId: number) => {
+    if (!user || deletingHskId) return
+    setDeletingHskId(examId)
+    setErrorMessage(null)
+    try {
+      await deleteHsk30Exam(examId, user.token)
+      setConfirmDeleteHskId(null)
+      setSuccessMessage('Đã xóa đề thi HSK thành công.')
+      await loadExercises()
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrorMessage(err.message)
+      } else {
+        setErrorMessage('Không thể xóa đề thi HSK')
+      }
+    } finally {
+      setDeletingHskId(null)
+    }
+  }
+
   const filteredExercises = exercises.filter((ex) => {
     const matchSearch = ex.title.toLowerCase().includes(searchTerm.toLowerCase().trim())
-    if (statusFilter === 'ALL') return matchSearch
-    return matchSearch && ex.status === statusFilter
+    const isHsk30 = ex.hskStandard === 'HSK_3_0'
+    const matchType =
+      typeFilter === 'ALL' ||
+      (typeFilter === 'HSK30' && isHsk30) ||
+      (typeFilter === 'CUSTOM' && !isHsk30)
+    const matchStatus = statusFilter === 'ALL' || ex.status === statusFilter
+    return matchSearch && matchType && matchStatus
   })
 
   return (
     <div className="w-full max-w-7xl mx-auto space-y-4 sm:space-y-5 text-slate-800">
-      {/* Compact Top Action Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <button
-          onClick={() => navigate('/')}
-          className="inline-flex items-center gap-2 self-start px-3.5 py-2 text-sm font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl shadow-xs transition whitespace-nowrap"
-          title="Quay lại bàn làm việc"
-        >
-          <ArrowLeft className="w-4 h-4 shrink-0" />
-          <span>Quay lại Bảng điều khiển</span>
-        </button>
-
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+      {/* Compact Top Action Bar (ẩn khi đang mở giao diện soạn bài để tránh cuộn lồng nhau) */}
+      {!isDrawerOpen && (
+        <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-2.5">
           <button
             onClick={() => navigate('/questions')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap"
@@ -508,13 +624,13 @@ export const ExerciseManagementPage: React.FC = () => {
 
           <button
             onClick={handleOpenCreateDrawer}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-700 text-white font-medium rounded-xl shadow-sm transition text-xs sm:text-sm whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-sm transition text-xs sm:text-sm whitespace-nowrap"
           >
             <Plus className="w-4 h-4 shrink-0" />
             <span>Tạo bài tập mới</span>
           </button>
         </div>
-      </div>
+      )}
 
       {/* Main Content */}
       <div className="space-y-5 sm:space-y-6">
@@ -539,313 +655,240 @@ export const ExerciseManagementPage: React.FC = () => {
           </div>
         )}
 
-        {/* CREATE & EDIT EXERCISE SLIDE-OVER DRAWER (NO MODAL! HTT-05-CN-008) */}
+        {/* CREATE & EDIT EXERCISE: 1 luồng tạo thống nhất (Ngân hàng câu hỏi HOẶC Mẫu chuẩn HSK) */}
         {isDrawerOpen && (
-          <div className="bg-white rounded-3xl border-2 border-purple-200 shadow-xl overflow-hidden">
-            <div className="bg-gradient-to-r from-purple-700 via-purple-600 to-indigo-600 px-4 py-3.5 sm:px-6 sm:py-4 flex items-start sm:items-center justify-between gap-3 text-white">
-              <div className="flex items-start sm:items-center gap-3 min-w-0">
-                <div className="w-9 h-9 shrink-0 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center font-bold text-white text-sm">
-                  {editingExerciseId ? <Pencil className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
-                </div>
-                <div className="min-w-0">
-                  <h2 className="text-sm sm:text-base font-bold">
-                    {editingExerciseId ? 'Chỉnh sửa bài tập (HTT-05-CN-008)' : 'Tạo bài tập mới từ câu hỏi'}
-                  </h2>
-                  <p className="text-xs text-purple-100 mt-0.5">
-                    {editingExerciseId
-                      ? 'Cập nhật tên bài, điểm từng câu, đổi thứ tự và thêm/bớt câu hỏi (QTN-09, QTN-10, QTN-19).'
-                      : 'Chọn câu hỏi từ ngân hàng của bạn, gán điểm từng câu và đặt trạng thái giao bài (QTN-09, QTN-19).'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseCreateDrawer}
-                className="p-1.5 shrink-0 text-white/80 hover:text-white hover:bg-white/10 rounded-lg transition"
-                title="Đóng soạn bài tập"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveExercise} className="p-4 sm:p-6 space-y-5 sm:space-y-6">
-              {formErrors.length > 0 && (
-                <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl space-y-1">
-                  <div className="flex items-center space-x-2 text-rose-800 font-bold text-sm">
-                    <AlertCircle className="w-4 h-4 text-rose-600" />
-                    <span>Vui lòng kiểm tra lại:</span>
+          <div className="space-y-4">
+            {!editingExerciseId && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-1.5 shadow-xs grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCreateMode('BANK')}
+                  className={`flex items-center gap-3 px-4 py-2.5 rounded-xl text-left transition cursor-pointer ${
+                    createMode === 'BANK'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      createMode === 'BANK' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    <Layers className="w-4 h-4" />
                   </div>
-                  <ul className="list-disc list-inside text-xs text-rose-700 space-y-0.5 pl-1">
-                    {formErrors.map((err, idx) => (
-                      <li key={idx}>{err}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-extrabold leading-tight truncate">
+                      Tự chọn từ Ngân hàng câu hỏi
+                    </div>
+                    <div
+                      className={`text-[11px] truncate ${
+                        createMode === 'BANK' ? 'text-emerald-50' : 'text-slate-500'
+                      }`}
+                    >
+                      Tự chọn câu, chia điểm & đặt tên bài tập / đề kiểm tra
+                    </div>
+                  </div>
+                </button>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Left: General Info */}
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      Tên bài tập <span className="text-rose-500">*</span>
+                <button
+                  type="button"
+                  onClick={() => setCreateMode('HSK_TEMPLATE')}
+                  className={`flex items-center gap-3 px-4 py-2.5 rounded-xl text-left transition cursor-pointer ${
+                    createMode === 'HSK_TEMPLATE'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      createMode === 'HSK_TEMPLATE'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-amber-50 text-amber-600'
+                    }`}
+                  >
+                    <Award className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-extrabold leading-tight truncate">
+                      Khởi tạo từ mẫu chuẩn HSK
+                    </div>
+                    <div
+                      className={`text-[11px] truncate ${
+                        createMode === 'HSK_TEMPLATE' ? 'text-emerald-50' : 'text-slate-500'
+                      }`}
+                    >
+                      Sẵn 8 phần chuẩn HSK 3.0 · tự do thêm/bớt câu tùy chỉnh
+                    </div>
+                  </div>
+                </button>
+              </div>
+            )}
+
+            {editingExerciseId || createMode === 'BANK' ? (
+              <ExerciseBuilderPanel
+                editingExerciseId={editingExerciseId}
+                title={title}
+                onTitleChange={setTitle}
+                description={description}
+                onDescriptionChange={setDescription}
+                bankQuestions={bankQuestions}
+                selectedConfigs={selectedConfigs}
+                onToggleSelectQuestion={handleToggleSelectQuestion}
+                onSelectMultipleQuestions={handleSelectMultipleQuestions}
+                onDeselectMultipleQuestions={handleDeselectMultipleQuestions}
+                onClearSelectedQuestions={handleClearSelectedQuestions}
+                onPointChange={handlePointChange}
+                onDistributePoints={handleDistributePoints}
+                onMoveOrder={handleMoveOrder}
+                onReorderByDrag={handleReorderByDrag}
+                onRemoveFromSelected={handleRemoveFromSelected}
+                formErrors={formErrors}
+                submitting={submitting}
+                submittingAction={submittingAction}
+                onClose={handleCloseCreateDrawer}
+                onSaveAsDraft={() => void handleSaveExercise('DRAFT', false)}
+                onSaveAndAssign={() => void handleSaveExercise('READY', true)}
+              />
+            ) : (
+              <form
+                onSubmit={handleCreateFromHskTemplate}
+                className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                      <Award className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-extrabold text-slate-900">
+                        Khởi tạo từ mẫu đề chuẩn HSK 3.0
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Đề tạo ra ở chế độ riêng tư của bạn và chỉ hiển thị cho học sinh khi bạn giao vào lớp. Bạn có thể giữ nguyên 40 câu hoặc tự do thêm/xóa câu hỏi trong trình biên tập.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCloseCreateDrawer}
+                    className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                    aria-label="Đóng"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      Chọn cấp độ mẫu HSK
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {[1, 2, 3].map((lvl) => {
+                        const supported = lvl === 1
+                        return (
+                          <button
+                            key={lvl}
+                            type="button"
+                            disabled={!supported}
+                            onClick={() => setTemplateLevel(lvl)}
+                            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                              templateLevel === lvl
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : supported
+                                  ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 cursor-pointer'
+                                  : 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed'
+                            }`}
+                          >
+                            HSK {lvl} {!supported && '(Sắp có)'}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      Tên bài tập / đề thi <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="text"
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      placeholder="VD: Kiểm tra 15 phút từ vựng HSK 1 - Tuần 2"
-                      className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm font-semibold"
+                      value={templateTitle}
+                      onChange={(e) => setTemplateTitle(e.target.value)}
+                      placeholder="VD: Kiểm tra giữa kỳ HSK 1 - Lớp K12"
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      Mô tả / Hướng dẫn làm bài
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Nhập hướng dẫn làm bài cho học sinh..."
-                      className="w-full px-4 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-500"
-                    />
-                  </div>
-
-                  {/* Status Selection */}
-                  <div className="space-y-2 pt-2">
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      Trạng thái bài tập ban đầu
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setStatus('DRAFT')}
-                        className={`p-3 rounded-xl border text-left transition ${
-                          status === 'DRAFT'
-                            ? 'bg-amber-50 border-amber-400 text-amber-900 ring-2 ring-amber-300'
-                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <div className="font-bold text-xs flex items-center space-x-1.5">
-                          <span>Bản nháp (DRAFT)</span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 mt-1 leading-normal">
-                          Cho phép lưu dù bài chưa có câu hỏi nào (TC-05).
-                        </p>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setStatus('READY')}
-                        className={`p-3 rounded-xl border text-left transition ${
-                          status === 'READY'
-                            ? 'bg-emerald-50 border-emerald-400 text-emerald-900 ring-2 ring-emerald-300'
-                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <div className="font-bold text-xs flex items-center space-x-1.5">
-                          <span>Sẵn sàng giao (READY)</span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 mt-1 leading-normal">
-                          Bắt buộc có ít nhất 1 câu hỏi để giao bài (QTN-09).
-                        </p>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Live Summary Card */}
-                  <div className="p-4 bg-purple-50/70 border border-purple-200 rounded-2xl space-y-2">
-                    <span className="text-xs font-bold text-purple-900 uppercase tracking-wider block">
-                      Thống kê bài tập
-                    </span>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-slate-600 font-medium">Số lượng câu đã chọn:</span>
-                      <span className="font-bold text-purple-800 bg-purple-100 px-2.5 py-0.5 rounded-lg">
-                        {selectedConfigs.length} câu
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-slate-600 font-medium">Tổng điểm bài thi:</span>
-                      <span className="font-extrabold text-emerald-700 bg-emerald-100 px-3 py-1 rounded-lg text-base">
-                        {currentTotalPoints.toFixed(1)} điểm
-                      </span>
-                    </div>
                   </div>
                 </div>
 
-                {/* Right: Selected questions and ordering */}
-                <div className="space-y-4 flex flex-col justify-between">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                      Câu hỏi trong bài tập (Sắp xếp thứ tự & gán điểm)
-                    </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <button
+                    type="button"
+                    onClick={() => setTemplatePrefillSample(false)}
+                    className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                      !templatePrefillSample
+                        ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold text-slate-900">
+                      Khung đề trống sẵn 8 phần / 40 câu (Khuyên dùng)
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                      Sẵn tiêu đề, hướng dẫn chuẩn HSK 1 và kho 6 ô A–F để bạn tải ảnh, audio, giữ nguyên hoặc thêm/xóa câu tùy ý.
+                    </p>
+                  </button>
 
-                    {selectedConfigs.length === 0 ? (
-                      <div className="p-8 border-2 border-dashed border-slate-200 rounded-2xl text-center text-slate-400 space-y-2">
-                        <FileText className="w-8 h-8 mx-auto text-slate-300" />
-                        <p className="text-xs font-medium">
-                          Chưa có câu hỏi nào được chọn. Hãy chọn câu hỏi từ ngân hàng bên dưới!
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-                        {selectedConfigs.map((cfg, idx) => {
-                          const q = bankQuestions.find((item) => item.id === cfg.questionId)
-                          return (
-                            <div
-                              key={cfg.questionId}
-                              className="p-3 bg-white border border-slate-200 rounded-xl shadow-xs flex items-center space-x-3 transition hover:border-purple-300"
-                            >
-                              <span className="w-6 h-6 rounded-md bg-purple-100 text-purple-800 font-bold text-xs flex items-center justify-center flex-shrink-0">
-                                {idx + 1}
-                              </span>
-
-                              <div className="flex-1 min-w-0">
-                                <div className="text-xs font-bold text-slate-900 truncate">
-                                  {q ? q.content : `Câu hỏi #${cfg.questionId}`}
-                                </div>
-                                <span className="text-[11px] text-slate-400">
-                                  Loại: {q ? q.type : 'MCQ'}
-                                </span>
-                              </div>
-
-                              {/* Points input */}
-                              <div className="flex items-center space-x-1.5 flex-shrink-0">
-                                <span className="text-xs text-slate-500 font-medium">Điểm:</span>
-                                <input
-                                  type="number"
-                                  step="0.5"
-                                  min="0.5"
-                                  value={cfg.points}
-                                  onChange={(e) => handlePointChange(cfg.questionId, e.target.value)}
-                                  className="w-16 px-2 py-1 text-xs font-bold text-purple-900 bg-purple-50/60 border border-purple-200 rounded-lg text-center focus:outline-none focus:ring-2 focus:ring-purple-500"
-                                />
-                              </div>
-
-                              {/* Reorder actions */}
-                              <div className="flex items-center space-x-0.5 flex-shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => handleMoveOrder(idx, 'UP')}
-                                  disabled={idx === 0}
-                                  className="p-1 text-slate-400 hover:text-purple-600 disabled:opacity-30 transition"
-                                  title="Đưa lên trên"
-                                >
-                                  <MoveUp className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleMoveOrder(idx, 'DOWN')}
-                                  disabled={idx === selectedConfigs.length - 1}
-                                  className="p-1 text-slate-400 hover:text-purple-600 disabled:opacity-30 transition"
-                                  title="Đưa xuống dưới"
-                                >
-                                  <MoveDown className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveFromSelected(cfg.questionId)}
-                                  className="p-1 text-slate-400 hover:text-rose-600 transition"
-                                  title="Bỏ câu này ra khỏi bài"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="text-xs text-slate-400 italic pt-2">
-                    Gợi ý: Bạn có thể đổi vị trí câu hỏi bằng nút mũi tên lên / xuống (TC-02).
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTemplatePrefillSample(true)}
+                    className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                      templatePrefillSample
+                        ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold text-slate-900">
+                      Khung đề có sẵn ví dụ gợi ý (40 câu)
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                      Điền sẵn nội dung minh họa cho cả 8 phần để bạn tham khảo định dạng và chỉnh sửa/thêm câu nâng cao ngay.
+                    </p>
+                  </button>
                 </div>
-              </div>
 
-              {/* Bottom: Question Bank Picker Section */}
-              <div className="border-t border-slate-200 pt-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <HelpCircle className="w-4 h-4 text-purple-600" />
-                    <span className="text-sm font-bold text-slate-900">
-                      Chọn câu hỏi từ Ngân hàng của bạn ({bankQuestions.length} câu sẵn có)
-                    </span>
-                  </div>
-                  <span className="text-xs text-slate-400">
-                    Chỉ câu hỏi do chính bạn tạo ra mới hiển thị tại đây (QTN-19).
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                  <span className="text-xs text-slate-500">
+                    Mặc định lưu ở <strong>Bản nháp</strong> — chỉ học sinh lớp được giao mới thấy sau khi bạn Xuất bản & Giao bài.
                   </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCloseCreateDrawer}
+                      className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={creatingTemplate}
+                      className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-xs disabled:opacity-60 cursor-pointer transition"
+                    >
+                      {creatingTemplate ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Plus className="w-4 h-4" />
+                      )}
+                      <span>Khởi tạo & Mở trình biên tập</span>
+                    </button>
+                  </div>
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-64 overflow-y-auto p-1">
-                  {bankQuestions.map((q) => {
-                    const isSelected = selectedConfigs.some((c) => c.questionId === q.id)
-                    return (
-                      <div
-                        key={q.id}
-                        onClick={() => handleToggleSelectQuestion(q.id)}
-                        className={`p-3 rounded-xl border text-left cursor-pointer transition flex items-start space-x-3 ${
-                          isSelected
-                            ? 'bg-purple-50/70 border-purple-400 ring-1 ring-purple-400'
-                            : 'bg-white border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        <div
-                          className={`w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 mt-0.5 transition ${
-                            isSelected
-                              ? 'bg-purple-600 text-white'
-                              : 'border border-slate-300 bg-white'
-                          }`}
-                        >
-                          {isSelected && <Check className="w-3.5 h-3.5" />}
-                        </div>
-
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center space-x-2 mb-1">
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
-                              #{q.id} • {q.type}
-                            </span>
-                          </div>
-                          <p className="text-xs font-semibold text-slate-800 line-clamp-2">
-                            {q.content}
-                          </p>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* Submit Actions */}
-              <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5 sm:gap-3 pt-4 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={handleCloseCreateDrawer}
-                  disabled={submitting}
-                  className="px-5 py-2.5 text-sm font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition whitespace-nowrap"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold rounded-xl shadow-md transition disabled:opacity-50 whitespace-nowrap"
-                >
-                  {submitting ? (
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <FileCheck className="w-4 h-4" />
-                  )}
-                  <span>{editingExerciseId ? 'Cập nhật bài tập' : 'Lưu bài tập'}</span>
-                </button>
-              </div>
-            </form>
+              </form>
+            )}
           </div>
         )}
 
-        {/* COPY EXERCISE SLIDE-OVER DRAWER (NO MODAL! HTT-05-CN-007) */}
+        {/* COPY EXERCISE PANEL */}
         {isCopyDrawerOpen && sourceExerciseToCopy && (
           <div className="bg-white rounded-3xl border-2 border-indigo-200 shadow-xl overflow-hidden animate-in fade-in slide-in-from-top-4 duration-300">
             <div className="bg-gradient-to-r from-indigo-700 via-indigo-600 to-purple-600 px-4 py-3.5 sm:px-6 sm:py-4 flex items-start sm:items-center justify-between gap-3 text-white">
@@ -854,9 +897,9 @@ export const ExerciseManagementPage: React.FC = () => {
                   <Copy className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-sm sm:text-base font-bold">Sao chép bài tập (HTT-05-CN-007)</h2>
+                  <h2 className="text-sm sm:text-base font-bold">Sao chép bài tập</h2>
                   <p className="text-xs text-indigo-100 mt-0.5">
-                    Tạo bản sao độc lập ở trạng thái Bản nháp (DRAFT) để tái sử dụng cho lớp khác (QTN-19).
+                    Tạo bản sao độc lập ở trạng thái Bản nháp để tái sử dụng cho lớp khác.
                   </p>
                 </div>
               </div>
@@ -946,10 +989,10 @@ export const ExerciseManagementPage: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <h2 className="text-sm sm:text-base font-bold">
-                    Giao bài tập cho lớp học (HTT-06-CN-001)
+                    Giao bài tập cho lớp học
                   </h2>
                   <p className="text-xs text-emerald-100 mt-0.5">
-                    Chụp snapshot câu hỏi, cố định nội dung đề và điểm số cho lớp (QTN-01, QTN-09, QTN-10).
+                    Cố định nội dung đề, câu hỏi và điểm số cho lớp tại thời điểm giao bài.
                   </p>
                 </div>
               </div>
@@ -1244,7 +1287,9 @@ export const ExerciseManagementPage: React.FC = () => {
           </div>
         )}
 
-        {/* Filter and Search Bar */}
+        {/* Filter, Search Bar and Exercises Grid List (ẩn khi đang mở builder để không tạo 2 vùng cuộn lồng nhau) */}
+        {!isDrawerOpen && (
+          <>
         <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
           <div className="relative w-full lg:w-96">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -1261,19 +1306,55 @@ export const ExerciseManagementPage: React.FC = () => {
             <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl text-xs font-medium gap-1">
               <button
                 type="button"
+                onClick={() => setTypeFilter('ALL')}
+                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
+                  typeFilter === 'ALL'
+                    ? 'bg-white text-slate-900 shadow-sm font-semibold'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Tất cả loại
+              </button>
+              <button
+                type="button"
+                onClick={() => setTypeFilter('CUSTOM')}
+                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
+                  typeFilter === 'CUSTOM'
+                    ? 'bg-white text-indigo-700 shadow-sm font-semibold'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Bài tập tự do
+              </button>
+              <button
+                type="button"
+                onClick={() => setTypeFilter('HSK30')}
+                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
+                  typeFilter === 'HSK30'
+                    ? 'bg-white text-emerald-700 shadow-sm font-semibold'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Đề chuẩn HSK
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl text-xs font-medium gap-1">
+              <button
+                type="button"
                 onClick={() => setStatusFilter('ALL')}
-                className={`px-3 py-1.5 rounded-lg transition whitespace-nowrap ${
+                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
                   statusFilter === 'ALL'
                     ? 'bg-white text-slate-900 shadow-sm font-semibold'
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                Tất cả
+                Mọi trạng thái
               </button>
               <button
                 type="button"
                 onClick={() => setStatusFilter('DRAFT')}
-                className={`px-3 py-1.5 rounded-lg transition whitespace-nowrap ${
+                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
                   statusFilter === 'DRAFT'
                     ? 'bg-white text-amber-700 shadow-sm font-semibold'
                     : 'text-slate-500 hover:text-slate-800'
@@ -1284,7 +1365,7 @@ export const ExerciseManagementPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setStatusFilter('READY')}
-                className={`px-3 py-1.5 rounded-lg transition whitespace-nowrap ${
+                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
                   statusFilter === 'READY'
                     ? 'bg-white text-emerald-700 shadow-sm font-semibold'
                     : 'text-slate-500 hover:text-slate-800'
@@ -1295,8 +1376,8 @@ export const ExerciseManagementPage: React.FC = () => {
             </div>
 
             <span className="inline-flex items-center gap-1.5 font-medium text-xs text-slate-600 bg-slate-100 px-3 py-1.5 rounded-xl whitespace-nowrap">
-              <Layers className="w-4 h-4 text-purple-500 shrink-0" />
-              <span>{filteredExercises.length} bài tập</span>
+              <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{filteredExercises.length} mục</span>
             </span>
           </div>
         </div>
@@ -1332,26 +1413,34 @@ export const ExerciseManagementPage: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-            {filteredExercises.map((ex) => (
+            {filteredExercises.map((ex) => {
+              const isHsk30 = ex.hskStandard === 'HSK_3_0'
+              return (
               <div
                 key={ex.id}
                 className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-3">
-                  <div className="flex items-start justify-between">
-                    <span
-                      className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                        ex.status === 'READY'
-                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border border-amber-200'
-                      }`}
-                    >
-                      <span>Bài #{ex.id}</span>
-                      <span>•</span>
-                      <span>{ex.status === 'READY' ? 'Sẵn sàng giao' : 'Bản nháp'}</span>
-                    </span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {isHsk30 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                          <Award className="w-3 h-3 shrink-0" />
+                          <span>HSK {ex.hskLevel || 1} · 3.0</span>
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold whitespace-nowrap ${
+                          ex.status === 'READY'
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                        }`}
+                      >
+                        <span>{ex.status === 'READY' ? 'Sẵn sàng giao' : 'Bản nháp'}</span>
+                      </span>
+                    </div>
 
-                    <span className="text-xs text-slate-400 flex items-center space-x-1">
+                    <span className="text-xs text-slate-400 flex items-center space-x-1 shrink-0">
                       <Calendar className="w-3.5 h-3.5" />
                       <span>{new Date(ex.createdAt).toLocaleDateString('vi-VN')}</span>
                     </span>
@@ -1369,60 +1458,117 @@ export const ExerciseManagementPage: React.FC = () => {
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-                  <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 text-xs">
                     <span className="text-slate-600 font-medium whitespace-nowrap">
                       {ex.questionCount} câu hỏi
                     </span>
-                    <span className="font-extrabold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md whitespace-nowrap">
+                    <span className="font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md whitespace-nowrap">
                       {ex.totalPoints} điểm
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {ex.status === 'READY' && (
                       <button
                         type="button"
                         onClick={() => handleOpenAssignDrawer(ex)}
-                        className="flex items-center space-x-1 text-xs font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap"
-                        title="Giao bài tập cho lớp"
+                        className="flex items-center space-x-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                        title="Giao bài cho lớp"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>Giao bài</span>
+                        <span>Giao lớp</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditDrawer(ex)}
-                      className="flex items-center space-x-1 text-xs font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap"
-                      title="Chỉnh sửa bài tập"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>Sửa</span>
-                    </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleOpenCopyDrawer(ex)}
-                      className="flex items-center space-x-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap"
-                      title="Sao chép bài tập"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Sao chép</span>
-                    </button>
+                    {isHsk30 ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/hsk30/exams/${ex.id}/edit`)}
+                          className="flex items-center space-x-1 text-xs font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                          title="Chỉnh sửa trong Studio HSK 3.0"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Sửa</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/hsk30/exams/${ex.id}`)}
+                          className="flex items-center space-x-1 text-xs font-bold text-sky-700 hover:text-sky-800 bg-sky-50 hover:bg-sky-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                          title="Xem cấu trúc & thi thử"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Xem</span>
+                        </button>
+                        {confirmDeleteHskId === ex.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={deletingHskId === ex.id}
+                              onClick={() => void handleDeleteHskExam(ex.id)}
+                              className="px-2 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                            >
+                              {deletingHskId === ex.id ? '...' : 'Xóa'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteHskId(null)}
+                              className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
+                            >
+                              Hủy
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteHskId(ex.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                            title="Xóa đề HSK"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditDrawer(ex)}
+                          className="flex items-center space-x-1 text-xs font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                          title="Chỉnh sửa bài tập"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Sửa</span>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleOpenDetail(ex.id)}
-                      className="flex items-center space-x-1 text-xs font-bold text-purple-600 hover:text-purple-800 bg-purple-50 hover:bg-purple-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Chi tiết</span>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCopyDrawer(ex)}
+                          className="flex items-center space-x-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                          title="Sao chép bài tập"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Sao chép</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDetail(ex.id)}
+                          className="flex items-center space-x-1 text-xs font-bold text-purple-600 hover:text-purple-800 bg-purple-50 hover:bg-purple-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Chi tiết</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
+        )}
+          </>
         )}
       </div>
     </div>

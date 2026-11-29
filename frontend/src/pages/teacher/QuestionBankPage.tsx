@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft,
   Plus,
   Trash2,
   CheckCircle2,
@@ -1906,16 +1905,7 @@ export const QuestionBankPage: React.FC = () => {
   return (
     <div className="w-full max-w-7xl mx-auto space-y-4 sm:space-y-5 text-slate-800">
       {/* Compact Top Action Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <button
-          onClick={() => navigate('/')}
-          className="inline-flex items-center gap-2 self-start px-3.5 py-2 text-sm font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl shadow-xs transition whitespace-nowrap"
-          title="Quay lại bàn làm việc"
-        >
-          <ArrowLeft className="w-4 h-4 shrink-0" />
-          <span>Quay lại Bảng điều khiển</span>
-        </button>
-
+      <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-2.5">
         <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
           {/* HTT-05-CN-006: Go to Exercises */}
           <button

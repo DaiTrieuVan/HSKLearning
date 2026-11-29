@@ -225,6 +225,8 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
 
       <Input
         label="Họ và tên"
+        name="name"
+        autoComplete="name"
         placeholder="Ví dụ: Nguyễn Văn An"
         value={formData.fullName}
         onChange={(e) => handleChange('fullName', e.target.value)}
@@ -237,6 +239,8 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
       <Input
         label="Email"
         type="email"
+        name="email"
+        autoComplete="username"
         placeholder="an.student@example.com"
         value={formData.email}
         onChange={(e) => handleChange('email', e.target.value)}
@@ -249,6 +253,8 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
       <Input
         label="Mật khẩu"
         type="password"
+        name="password"
+        autoComplete="new-password"
         placeholder="Từ 8 đến 72 ký tự"
         value={formData.password}
         onChange={(e) => handleChange('password', e.target.value)}
@@ -294,6 +300,8 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
       <Input
         label="Xác nhận mật khẩu"
         type="password"
+        name="confirmPassword"
+        autoComplete="new-password"
         placeholder="Nhập lại mật khẩu ở trên"
         value={formData.confirmPassword}
         onChange={(e) => handleChange('confirmPassword', e.target.value)}

@@ -7,5 +7,10 @@ public record AssignmentSnapshotOptionDto(
 		Long id,
 		String content,
 		boolean isCorrect,
-		int sortOrder
-) {}
+		int sortOrder,
+		String imageUrl
+) {
+	public AssignmentSnapshotOptionDto(Long id, String content, boolean isCorrect, int sortOrder) {
+		this(id, content, isCorrect, sortOrder, null);
+	}
+}

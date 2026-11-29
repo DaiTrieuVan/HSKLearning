@@ -54,6 +54,7 @@ import com.hsk.exercise.domain.ExerciseQuestionEntity;
 import com.hsk.exercise.domain.ExerciseSectionEntity;
 import com.hsk.exercise.domain.ExerciseType;
 import com.hsk.question.dto.OrderingPayloadDto;
+import com.hsk.question.repository.QuestionOptionRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -95,7 +96,36 @@ public class AssignmentSubmissionService {
 	private final com.hsk.learning.service.XpLevelService xpLevelService;
 	private final VocabularyRepository vocabularyRepository;
 	private final LessonVocabularyRepository lessonVocabularyRepository;
+	private final QuestionOptionRepository questionOptionRepository;
 	private final ObjectMapper objectMapper;
+
+	@org.springframework.beans.factory.annotation.Autowired
+	public AssignmentSubmissionService(
+			AssignmentRepository assignmentRepository,
+			AssignmentSubmissionRepository submissionRepository,
+			AssignmentStudentOverrideRepository overrideRepository,
+			ClassMemberRepository classMemberRepository,
+			UserRepository userRepository,
+			UserRoleRepository userRoleRepository,
+			AuditLogService auditLogService,
+			com.hsk.learning.service.XpLevelService xpLevelService,
+			VocabularyRepository vocabularyRepository,
+			LessonVocabularyRepository lessonVocabularyRepository,
+			@org.springframework.beans.factory.annotation.Autowired(required = false) QuestionOptionRepository questionOptionRepository
+	) {
+		this.assignmentRepository = assignmentRepository;
+		this.submissionRepository = submissionRepository;
+		this.overrideRepository = overrideRepository;
+		this.classMemberRepository = classMemberRepository;
+		this.userRepository = userRepository;
+		this.userRoleRepository = userRoleRepository;
+		this.auditLogService = auditLogService;
+		this.xpLevelService = xpLevelService;
+		this.vocabularyRepository = vocabularyRepository;
+		this.lessonVocabularyRepository = lessonVocabularyRepository;
+		this.questionOptionRepository = questionOptionRepository;
+		this.objectMapper = new ObjectMapper();
+	}
 
 	public AssignmentSubmissionService(
 			AssignmentRepository assignmentRepository,
@@ -109,17 +139,9 @@ public class AssignmentSubmissionService {
 			VocabularyRepository vocabularyRepository,
 			LessonVocabularyRepository lessonVocabularyRepository
 	) {
-		this.assignmentRepository = assignmentRepository;
-		this.submissionRepository = submissionRepository;
-		this.overrideRepository = overrideRepository;
-		this.classMemberRepository = classMemberRepository;
-		this.userRepository = userRepository;
-		this.userRoleRepository = userRoleRepository;
-		this.auditLogService = auditLogService;
-		this.xpLevelService = xpLevelService;
-		this.vocabularyRepository = vocabularyRepository;
-		this.lessonVocabularyRepository = lessonVocabularyRepository;
-		this.objectMapper = new ObjectMapper();
+		this(assignmentRepository, submissionRepository, overrideRepository, classMemberRepository,
+				userRepository, userRoleRepository, auditLogService, xpLevelService,
+				vocabularyRepository, lessonVocabularyRepository, null);
 	}
 
 	/**
@@ -223,18 +245,34 @@ public class AssignmentSubmissionService {
 
 		// Parse câu hỏi snapshot và chuyển thành DTO học sinh (bảo mật: ẩn isCorrect và explanation)
 		List<AssignmentSnapshotQuestionDto> snapshotQuestions = parseSnapshotQuestions(assignment.getSnapshotData());
+		Map<Long, String> optionImageFallbackMap = buildOptionImageFallbackMap(snapshotQuestions);
+
 		List<StudentQuestionDto> studentQuestions = snapshotQuestions.stream()
-				.map(q -> new StudentQuestionDto(
-						q.questionId(),
-						q.type(),
-						q.content(),
-						q.payload(),
-						q.points(),
-						q.sortOrder(),
-						q.options() != null ? q.options().stream()
-								.map(opt -> new StudentQuestionOptionDto(opt.id(), opt.content(), opt.sortOrder()))
-								.toList() : Collections.emptyList()
-				))
+				.map(q -> {
+					String audio = q.audioUrl() != null ? q.audioUrl() : extractAudioUrl(q.payload());
+					String image = q.imageUrl() != null ? q.imageUrl() : extractImageUrl(q.payload());
+					List<StudentQuestionOptionDto> options = q.options() != null ? q.options().stream()
+							.map(opt -> {
+								String optImg = opt.imageUrl();
+								if ((optImg == null || optImg.isBlank()) && opt.id() != null) {
+									optImg = optionImageFallbackMap.get(opt.id());
+								}
+								return new StudentQuestionOptionDto(opt.id(), opt.content(), opt.sortOrder(), optImg);
+							})
+							.toList() : Collections.emptyList();
+
+					return new StudentQuestionDto(
+							q.questionId(),
+							q.type(),
+							q.content(),
+							q.payload(),
+							q.points(),
+							q.sortOrder(),
+							options,
+							audio,
+							image
+					);
+				})
 				.toList();
 
 		List<StudentAnswerItemDto> savedAnswers = parseAnswers(submission.getAnswersData());
@@ -1310,7 +1348,8 @@ public class AssignmentSubmissionService {
 					MatchingPayloadDto payload = objectMapper.readValue(q.payload(), MatchingPayloadDto.class);
 					List<MatchingPairDto> pairs = payload.pairs();
 					if (pairs == null || pairs.isEmpty()) {
-						return new GradedResult(false, BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP));
+						// Nếu câu MATCH không có cặp nối (ví dụ nhóm đề ghép tranh / audio tham chiếu dùng chung), cho đủ điểm để không phạt học sinh
+						return new GradedResult(true, questionPoints.setScale(1, RoundingMode.HALF_UP));
 					}
 
 					int totalPairs = pairs.size();
@@ -1463,6 +1502,7 @@ public class AssignmentSubmissionService {
 			}
 		}
 
+		Map<Long, String> optionImageFallbackMap = buildOptionImageFallbackMap(snapshotQuestions);
 		List<DetailedQuestionResultDto> results = new ArrayList<>();
 		for (AssignmentSnapshotQuestionDto q : snapshotQuestions) {
 			BigDecimal questionPoints = q.points() != null ? q.points() : BigDecimal.ZERO;
@@ -1477,9 +1517,21 @@ public class AssignmentSubmissionService {
 			String payload = showSolutions ? q.payload() : null;
 
 			List<AssignmentSnapshotOptionDto> options = q.options();
-			if (!showSolutions && options != null) {
+			if (options != null) {
 				options = options.stream()
-						.map(opt -> new AssignmentSnapshotOptionDto(opt.id(), opt.content(), false, opt.sortOrder()))
+						.map(opt -> {
+							String optImg = opt.imageUrl();
+							if ((optImg == null || optImg.isBlank()) && opt.id() != null) {
+								optImg = optionImageFallbackMap.get(opt.id());
+							}
+							return new AssignmentSnapshotOptionDto(
+									opt.id(),
+									opt.content(),
+									showSolutions && opt.isCorrect(),
+									opt.sortOrder(),
+									optImg
+							);
+						})
 						.toList();
 			}
 
@@ -1490,6 +1542,9 @@ public class AssignmentSubmissionService {
 				secId = sec.getId();
 				secName = sec.getName();
 			}
+
+			String audioUrl = q.audioUrl() != null ? q.audioUrl() : extractAudioUrl(q.payload());
+			String imageUrl = q.imageUrl() != null ? q.imageUrl() : extractImageUrl(q.payload());
 
 			results.add(new DetailedQuestionResultDto(
 					q.questionId(),
@@ -1504,10 +1559,67 @@ public class AssignmentSubmissionService {
 					payload,
 					options,
 					secId,
-					secName
+					secName,
+					audioUrl,
+					imageUrl
 			));
 		}
 		return results;
+	}
+
+	private Map<Long, String> buildOptionImageFallbackMap(List<AssignmentSnapshotQuestionDto> snapshotQuestions) {
+		Map<Long, String> map = new HashMap<>();
+		if (questionOptionRepository == null || snapshotQuestions == null) {
+			return map;
+		}
+
+		List<Long> needLookupOptionIds = new ArrayList<>();
+		for (AssignmentSnapshotQuestionDto q : snapshotQuestions) {
+			if (q.options() != null) {
+				for (AssignmentSnapshotOptionDto opt : q.options()) {
+					if (opt.id() != null && (opt.imageUrl() == null || opt.imageUrl().isBlank())) {
+						needLookupOptionIds.add(opt.id());
+					}
+				}
+			}
+		}
+
+		if (!needLookupOptionIds.isEmpty()) {
+			try {
+				List<com.hsk.question.domain.QuestionOptionEntity> found = questionOptionRepository.findAllById(needLookupOptionIds);
+				for (com.hsk.question.domain.QuestionOptionEntity opt : found) {
+					if (opt.getImageUrl() != null && !opt.getImageUrl().isBlank()) {
+						map.put(opt.getId(), opt.getImageUrl().trim());
+					}
+				}
+			} catch (Exception ignored) {
+			}
+		}
+		return map;
+	}
+
+	private String extractAudioUrl(String payload) {
+		if (payload == null || payload.isBlank()) return null;
+		try {
+			com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(payload);
+			if (node.hasNonNull("audioUrl")) {
+				return node.get("audioUrl").asText();
+			}
+		} catch (Exception ignored) {
+		}
+		return null;
+	}
+
+	private String extractImageUrl(String payload) {
+		if (payload == null || payload.isBlank()) return null;
+		try {
+			com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(payload);
+			if (node.hasNonNull("imageUrl")) {
+				return node.get("imageUrl").asText();
+			}
+		} catch (Exception ignored) {
+		}
+		return null;
 	}
 
 	private void verifyStudentMembership(Long classId, Long studentId) {

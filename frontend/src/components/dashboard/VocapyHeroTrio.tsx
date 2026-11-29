@@ -179,7 +179,7 @@ export const VocapyHeroTrio: React.FC<VocapyHeroTrioProps> = ({
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
             <span style={{ fontSize: '2.4rem', fontWeight: 900, lineHeight: 1 }}>
-              {streak?.currentStreak || 1}
+              {streak?.currentStreak ?? 0}
             </span>
             <span style={{ fontSize: '1rem', fontWeight: 700, opacity: 0.9 }}>ngày</span>
           </div>

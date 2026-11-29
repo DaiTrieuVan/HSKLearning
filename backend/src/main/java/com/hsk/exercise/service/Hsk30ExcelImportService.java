@@ -1,0 +1,474 @@
+package com.hsk.exercise.service;
+
+import com.hsk.common.api.ApiErrorCode;
+import com.hsk.common.api.ApiException;
+import com.hsk.exercise.dto.hsk30.Hsk30ExcelImportPreviewDto;
+import com.hsk.exercise.dto.hsk30.Hsk30ExcelImportPreviewDto.ParsedQuestionRow;
+import com.hsk.exercise.dto.hsk30.Hsk30ExcelImportPreviewDto.ParsedSharedOptionRow;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import org.apache.poi.ss.usermodel.BorderStyle;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.Font;
+import org.apache.poi.ss.usermodel.HorizontalAlignment;
+import org.apache.poi.ss.usermodel.IndexedColors;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.VerticalAlignment;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+/**
+ * Dịch vụ sinh file mẫu Excel (.xlsx) và đọc/parse nội dung nhập nhanh đề thi chuẩn HSK 3.0.
+ */
+@Service
+public class Hsk30ExcelImportService {
+
+	private static final long MAX_EXCEL_BYTES = 10L * 1024 * 1024; // 10 MB
+	private static final String SHEET_QUESTIONS = "CauHoi_1_40";
+	private static final String SHEET_SHARED_POOLS = "KhoChung_AF";
+	private static final String SHEET_GUIDE = "HuongDan";
+
+	private static final Set<String> VALID_POOL_FORMATS = Set.of(
+			"LISTEN_IMAGE_MATCH",
+			"READ_IMAGE_MATCH",
+			"READ_QA_MATCH",
+			"READ_WORD_BANK"
+	);
+
+	/**
+	 * Sinh file mẫu Excel (.xlsx) chuẩn HSK 1 (3.0) gồm 3 sheet:
+	 * 1. CauHoi_1_40 (sẵn 40 dòng phân theo 8 phần)
+	 * 2. KhoChung_AF (sẵn 24 dòng cho 4 kho chung A–F)
+	 * 3. HuongDan (quy ước đặt tên file ảnh & audio trong thư mục)
+	 */
+	public byte[] generateExcelTemplate(int hskLevel) {
+		if (hskLevel != 1) {
+			throw new ApiException(
+					ApiErrorCode.VALIDATION_FAILED,
+					"Hiện hệ thống mới hỗ trợ file mẫu Excel chuẩn HSK 1 (Bản 3.0)."
+			);
+		}
+
+		try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+			CellStyle headerStyle = buildHeaderStyle(wb);
+			CellStyle subRowStyle = buildDataStyle(wb, false);
+			CellStyle wrapStyle = buildDataStyle(wb, true);
+			CellStyle centerStyle = buildCenterStyle(wb);
+
+			// ==================== SHEET 1: CauHoi_1_40 ====================
+			Sheet qSheet = wb.createSheet(SHEET_QUESTIONS);
+			String[] qHeaders = {
+					"STT",
+					"Phần thi",
+					"Nội dung / Băng nghe",
+					"Pinyin",
+					"Đáp án A",
+					"Đáp án B",
+					"Đáp án C",
+					"Đáp án đúng (A-F)",
+					"Giải thích",
+					"Điểm",
+					"File Audio (tùy chọn)",
+					"Ảnh A (tùy chọn)",
+					"Ảnh B (tùy chọn)",
+					"Ảnh C (tùy chọn)"
+			};
+			Row qHeaderRow = qSheet.createRow(0);
+			qHeaderRow.setHeightInPoints(26);
+			for (int i = 0; i < qHeaders.length; i++) {
+				Cell c = qHeaderRow.createCell(i);
+				c.setCellValue(qHeaders[i]);
+				c.setCellStyle(headerStyle);
+			}
+
+			for (int num = 1; num <= 40; num++) {
+				Row r = qSheet.createRow(num);
+				r.setHeightInPoints(24);
+				Cell c0 = r.createCell(0);
+				c0.setCellValue(num);
+				c0.setCellStyle(centerStyle);
+
+				Cell c1 = r.createCell(1);
+				c1.setCellValue(resolveHsk1PartLabel(num));
+				c1.setCellStyle(subRowStyle);
+
+				for (int col = 2; col <= 8; col++) {
+					Cell cell = r.createCell(col);
+					cell.setCellStyle(col == 2 || col == 3 || col == 8 ? wrapStyle : subRowStyle);
+				}
+
+				Cell cPoints = r.createCell(9);
+				cPoints.setCellValue(5);
+				cPoints.setCellStyle(centerStyle);
+
+				// Gợi ý tên file chuẩn ở các cột tùy chọn (trống để người dùng dễ tự điền hoặc dùng quy ước thư mục)
+				for (int col = 10; col <= 13; col++) {
+					Cell cell = r.createCell(col);
+					cell.setCellStyle(subRowStyle);
+				}
+			}
+
+			int[] qColWidths = {8, 28, 42, 28, 20, 20, 20, 18, 30, 10, 22, 18, 18, 18};
+			for (int i = 0; i < qColWidths.length; i++) {
+				qSheet.setColumnWidth(i, qColWidths[i] * 256);
+			}
+			qSheet.createFreezePane(0, 1);
+
+			// ==================== SHEET 2: KhoChung_AF ====================
+			Sheet poolSheet = wb.createSheet(SHEET_SHARED_POOLS);
+			String[] poolHeaders = {
+					"Mã phần (không sửa)",
+					"Tên phần",
+					"Nhãn (A-F)",
+					"Nội dung / Mô tả",
+					"Pinyin (tùy chọn)",
+					"File Ảnh (tùy chọn)"
+			};
+			Row pHeaderRow = poolSheet.createRow(0);
+			pHeaderRow.setHeightInPoints(26);
+			for (int i = 0; i < poolHeaders.length; i++) {
+				Cell c = pHeaderRow.createCell(i);
+				c.setCellValue(poolHeaders[i]);
+				c.setCellStyle(headerStyle);
+			}
+
+			String[][] pools = {
+					{"LISTEN_IMAGE_MATCH", "Nghe Phần 3 (Câu 11–15) · 6 tranh A–F"},
+					{"READ_IMAGE_MATCH", "Đọc Phần 1 (Câu 21–25) · 6 tranh A–F"},
+					{"READ_QA_MATCH", "Đọc Phần 2 (Câu 26–30) · 6 câu trả lời A–F"},
+					{"READ_WORD_BANK", "Đọc Phần 3 (Câu 31–35) · 6 từ vựng A–F"}
+			};
+			String[] keys = {"A", "B", "C", "D", "E", "F"};
+			int pRowIdx = 1;
+			for (String[] pool : pools) {
+				for (String key : keys) {
+					Row r = poolSheet.createRow(pRowIdx++);
+					r.setHeightInPoints(22);
+
+					Cell c0 = r.createCell(0);
+					c0.setCellValue(pool[0]);
+					c0.setCellStyle(subRowStyle);
+
+					Cell c1 = r.createCell(1);
+					c1.setCellValue(pool[1]);
+					c1.setCellStyle(subRowStyle);
+
+					Cell c2 = r.createCell(2);
+					c2.setCellValue(key);
+					c2.setCellStyle(centerStyle);
+
+					Cell c3 = r.createCell(3);
+					c3.setCellStyle(wrapStyle);
+
+					Cell c4 = r.createCell(4);
+					c4.setCellStyle(subRowStyle);
+
+					Cell c5 = r.createCell(5);
+					c5.setCellStyle(subRowStyle);
+				}
+			}
+
+			int[] pColWidths = {24, 38, 12, 40, 26, 22};
+			for (int i = 0; i < pColWidths.length; i++) {
+				poolSheet.setColumnWidth(i, pColWidths[i] * 256);
+			}
+			poolSheet.createFreezePane(0, 1);
+
+			// ==================== SHEET 3: HuongDan ====================
+			Sheet guideSheet = wb.createSheet(SHEET_GUIDE);
+			String[][] guideRows = {
+					{"HƯỚNG DẪN NHẬP NHANH ĐỀ THI HSK 1 (CHUẨN 3.0)", ""},
+					{"1. Đặt tên file Audio (Câu 1–20)", "Đặt tên: 1.mp3 .. 20.mp3 (hoặc q1.mp3, cau1.mp3, audio/1.mp3). Hỗ trợ .mp3, .wav, .ogg, .m4a."},
+					{"2. Đặt tên Ảnh đáp án Nghe Phần 1 (Câu 1–5)", "Đặt tên: 1A.jpg, 1B.jpg, 1C.jpg .. 5C.png (hoặc q1_a.jpg, p1/1A.png)."},
+					{"3. Đặt tên Kho 6 tranh Nghe Phần 3 (A–F)", "Đặt tên: nghe3_A.jpg .. nghe3_F.jpg (hoặc l3_A.png, thư mục con nghe3/A.jpg)."},
+					{"4. Đặt tên Kho 6 tranh Đọc Phần 1 (A–F)", "Đặt tên: doc1_A.jpg .. doc1_F.jpg (hoặc r1_A.png, thư mục con doc1/A.jpg)."},
+					{"5. Nhập cả bộ trong 1 lần bấm", "Đặt file Excel này CÙNG THƯ MỤC với các file ảnh & audio, sau đó bấm 'Nhập nhanh (Thư mục / Excel)' trong Studio và chọn thư mục đó!"},
+					{"6. Xuống dòng cho hội thoại", "Trong ô Nội dung, nhấn Alt + Enter để xuống dòng giữa các lượt thoại 男 / 女 / 问."}
+			};
+			for (int i = 0; i < guideRows.length; i++) {
+				Row r = guideSheet.createRow(i);
+				r.setHeightInPoints(i == 0 ? 28 : 26);
+				Cell c0 = r.createCell(0);
+				c0.setCellValue(guideRows[i][0]);
+				c0.setCellStyle(i == 0 ? headerStyle : subRowStyle);
+
+				Cell c1 = r.createCell(1);
+				c1.setCellValue(guideRows[i][1]);
+				c1.setCellStyle(i == 0 ? headerStyle : wrapStyle);
+			}
+			guideSheet.setColumnWidth(0, 42 * 256);
+			guideSheet.setColumnWidth(1, 88 * 256);
+
+			wb.write(out);
+			return out.toByteArray();
+		} catch (IOException ex) {
+			throw new ApiException(ApiErrorCode.INTERNAL_ERROR, "Không thể tạo file mẫu Excel HSK 3.0");
+		}
+	}
+
+	/**
+	 * Phân tích file Excel (.xlsx) người dùng tải lên để xem trước và điền tự động vào Studio.
+	 */
+	public Hsk30ExcelImportPreviewDto parseExcelFile(MultipartFile file) {
+		if (file == null || file.isEmpty()) {
+			throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Vui lòng chọn tệp Excel (.xlsx) hợp lệ");
+		}
+		if (file.getSize() > MAX_EXCEL_BYTES) {
+			throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Tệp Excel không được vượt quá 10MB");
+		}
+		String filename = file.getOriginalFilename() != null ? file.getOriginalFilename().toLowerCase(Locale.ROOT) : "";
+		if (!filename.endsWith(".xlsx")) {
+			throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Chỉ hỗ trợ định dạng Excel .xlsx");
+		}
+
+		DataFormatter formatter = new DataFormatter(Locale.ROOT);
+		List<ParsedQuestionRow> questions = new ArrayList<>();
+		Map<String, List<ParsedSharedOptionRow>> sharedPools = new LinkedHashMap<>();
+		List<String> warnings = new ArrayList<>();
+
+		try (InputStream is = file.getInputStream(); XSSFWorkbook wb = new XSSFWorkbook(is)) {
+			// 1. Parse Sheet Câu hỏi (tìm theo tên hoặc sheet đầu tiên)
+			Sheet qSheet = wb.getSheet(SHEET_QUESTIONS);
+			if (qSheet == null && wb.getNumberOfSheets() > 0) {
+				qSheet = wb.getSheetAt(0);
+			}
+			if (qSheet != null) {
+				int lastRow = qSheet.getLastRowNum();
+				for (int rowIdx = 1; rowIdx <= lastRow; rowIdx++) {
+					Row row = qSheet.getRow(rowIdx);
+					if (row == null || isRowCompletelyBlank(row, formatter, 14)) {
+						continue;
+					}
+
+					String rawNum = readCell(row, 0, formatter);
+					Integer qNum = parsePositiveInt(rawNum);
+					if (qNum == null) {
+						warnings.add("Sheet Câu hỏi dòng " + (rowIdx + 1) + ": cột STT không hợp lệ ('" + rawNum + "'), đã bỏ qua.");
+						continue;
+					}
+
+					String partLabel = readCell(row, 1, formatter);
+					String content = readCellPreserveLineBreaks(row, 2, formatter);
+					String pinyin = readCellPreserveLineBreaks(row, 3, formatter);
+					String optA = readCell(row, 4, formatter);
+					String optB = readCell(row, 5, formatter);
+					String optC = readCell(row, 6, formatter);
+					String correctKey = normalizeAnswerKey(readCell(row, 7, formatter));
+					String explanation = readCellPreserveLineBreaks(row, 8, formatter);
+					BigDecimal points = parsePositiveDecimal(readCell(row, 9, formatter));
+					String audioFile = readCell(row, 10, formatter);
+					String imgA = readCell(row, 11, formatter);
+					String imgB = readCell(row, 12, formatter);
+					String imgC = readCell(row, 13, formatter);
+
+					// Chỉ thêm dòng nếu người dùng có điền ít nhất 1 trường dữ liệu thực tế
+					boolean hasAnyData = !isBlank(content) || !isBlank(pinyin)
+							|| !isBlank(optA) || !isBlank(optB) || !isBlank(optC)
+							|| !isBlank(correctKey) || !isBlank(explanation)
+							|| !isBlank(audioFile) || !isBlank(imgA) || !isBlank(imgB) || !isBlank(imgC);
+					if (!hasAnyData) {
+						continue;
+					}
+
+					questions.add(new ParsedQuestionRow(
+							qNum,
+							trimToNull(partLabel),
+							trimToNull(content),
+							trimToNull(pinyin),
+							trimToNull(optA),
+							trimToNull(optB),
+							trimToNull(optC),
+							correctKey,
+							trimToNull(explanation),
+							points,
+							trimToNull(audioFile),
+							trimToNull(imgA),
+							trimToNull(imgB),
+							trimToNull(imgC)
+					));
+				}
+			}
+
+			// 2. Parse Sheet Kho chung A–F
+			Sheet poolSheet = wb.getSheet(SHEET_SHARED_POOLS);
+			if (poolSheet == null && wb.getNumberOfSheets() > 1) {
+				poolSheet = wb.getSheetAt(1);
+			}
+			if (poolSheet != null) {
+				int lastRow = poolSheet.getLastRowNum();
+				for (int rowIdx = 1; rowIdx <= lastRow; rowIdx++) {
+					Row row = poolSheet.getRow(rowIdx);
+					if (row == null || isRowCompletelyBlank(row, formatter, 6)) {
+						continue;
+					}
+
+					String formatCode = readCell(row, 0, formatter).toUpperCase(Locale.ROOT);
+					if (!VALID_POOL_FORMATS.contains(formatCode)) {
+						if (!formatCode.isBlank()) {
+							warnings.add("Sheet KhoChung_AF dòng " + (rowIdx + 1) + ": Mã phần không hợp lệ ('" + formatCode + "').");
+						}
+						continue;
+					}
+					String key = normalizeAnswerKey(readCell(row, 2, formatter));
+					if (key == null) {
+						warnings.add("Sheet KhoChung_AF dòng " + (rowIdx + 1) + ": Nhãn A–F không hợp lệ.");
+						continue;
+					}
+
+					String content = readCellPreserveLineBreaks(row, 3, formatter);
+					String pinyin = readCell(row, 4, formatter);
+					String imageFileName = readCell(row, 5, formatter);
+
+					if (isBlank(content) && isBlank(pinyin) && isBlank(imageFileName)) {
+						continue;
+					}
+
+					sharedPools
+							.computeIfAbsent(formatCode, k -> new ArrayList<>())
+							.add(new ParsedSharedOptionRow(
+									formatCode,
+									key,
+									trimToNull(content),
+									trimToNull(pinyin),
+									trimToNull(imageFileName)
+							));
+				}
+			}
+
+			return new Hsk30ExcelImportPreviewDto(questions, sharedPools, warnings);
+		} catch (ApiException ex) {
+			throw ex;
+		} catch (Exception ex) {
+			throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Không thể đọc tệp Excel. Vui lòng kiểm tra đúng định dạng .xlsx từ file mẫu.");
+		}
+	}
+
+	private String resolveHsk1PartLabel(int num) {
+		if (num <= 5) return "Nghe P1 (Chọn 1/3 tranh)";
+		if (num <= 10) return "Nghe P2 (Chọn câu đáp A/B/C)";
+		if (num <= 15) return "Nghe P3 (Ghép 6 tranh A–F)";
+		if (num <= 20) return "Nghe P4 (Đoạn ngắn A/B/C)";
+		if (num <= 25) return "Đọc P1 (Ghép 6 tranh A–F)";
+		if (num <= 30) return "Đọc P2 (Ghép hỏi–đáp A–F)";
+		if (num <= 35) return "Đọc P3 (Điền từ kho A–F)";
+		return "Đọc P4 (Đọc hiểu A/B/C)";
+	}
+
+	private boolean isRowCompletelyBlank(Row row, DataFormatter formatter, int maxCols) {
+		for (int c = 0; c < maxCols; c++) {
+			if (!readCell(row, c, formatter).isBlank()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private String readCell(Row row, int colIdx, DataFormatter formatter) {
+		Cell cell = row.getCell(colIdx);
+		if (cell == null) return "";
+		String val = formatter.formatCellValue(cell);
+		return val != null ? val.trim() : "";
+	}
+
+	private String readCellPreserveLineBreaks(Row row, int colIdx, DataFormatter formatter) {
+		Cell cell = row.getCell(colIdx);
+		if (cell == null) return "";
+		String val = formatter.formatCellValue(cell);
+		if (val == null) return "";
+		return val.replace("\r\n", "\n").replace("\r", "\n").trim();
+	}
+
+	private Integer parsePositiveInt(String raw) {
+		if (raw == null || raw.isBlank()) return null;
+		try {
+			int n = (int) Double.parseDouble(raw.trim());
+			return n > 0 ? n : null;
+		} catch (NumberFormatException ex) {
+			return null;
+		}
+	}
+
+	private BigDecimal parsePositiveDecimal(String raw) {
+		if (raw == null || raw.isBlank()) return null;
+		try {
+			BigDecimal bd = new BigDecimal(raw.trim().replace(',', '.'));
+			return bd.compareTo(BigDecimal.ZERO) > 0 ? bd.setScale(2, RoundingMode.HALF_UP) : null;
+		} catch (NumberFormatException ex) {
+			return null;
+		}
+	}
+
+	private String normalizeAnswerKey(String raw) {
+		if (raw == null || raw.isBlank()) return null;
+		String cleaned = raw.trim().toUpperCase(Locale.ROOT);
+		if (cleaned.length() == 1 && cleaned.charAt(0) >= 'A' && cleaned.charAt(0) <= 'F') {
+			return cleaned;
+		}
+		return null;
+	}
+
+	private boolean isBlank(String value) {
+		return value == null || value.isBlank();
+	}
+
+	private String trimToNull(String value) {
+		if (value == null) return null;
+		String trimmed = value.trim();
+		return trimmed.isEmpty() ? null : trimmed;
+	}
+
+	private CellStyle buildHeaderStyle(XSSFWorkbook wb) {
+		CellStyle style = wb.createCellStyle();
+		Font font = wb.createFont();
+		font.setBold(true);
+		font.setColor(IndexedColors.WHITE.getIndex());
+		font.setFontHeightInPoints((short) 11);
+		style.setFont(font);
+		style.setFillForegroundColor(IndexedColors.SEA_GREEN.getIndex());
+		style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+		style.setAlignment(HorizontalAlignment.CENTER);
+		style.setVerticalAlignment(VerticalAlignment.CENTER);
+		style.setWrapText(true);
+		applyThinBorders(style);
+		return style;
+	}
+
+	private CellStyle buildDataStyle(XSSFWorkbook wb, boolean wrap) {
+		CellStyle style = wb.createCellStyle();
+		style.setVerticalAlignment(VerticalAlignment.CENTER);
+		style.setWrapText(wrap);
+		applyThinBorders(style);
+		return style;
+	}
+
+	private CellStyle buildCenterStyle(XSSFWorkbook wb) {
+		CellStyle style = buildDataStyle(wb, false);
+		style.setAlignment(HorizontalAlignment.CENTER);
+		return style;
+	}
+
+	private void applyThinBorders(CellStyle style) {
+		style.setBorderTop(BorderStyle.THIN);
+		style.setBorderBottom(BorderStyle.THIN);
+		style.setBorderLeft(BorderStyle.THIN);
+		style.setBorderRight(BorderStyle.THIN);
+		style.setTopBorderColor(IndexedColors.GREY_25_PERCENT.getIndex());
+		style.setBottomBorderColor(IndexedColors.GREY_25_PERCENT.getIndex());
+		style.setLeftBorderColor(IndexedColors.GREY_25_PERCENT.getIndex());
+		style.setRightBorderColor(IndexedColors.GREY_25_PERCENT.getIndex());
+	}
+}

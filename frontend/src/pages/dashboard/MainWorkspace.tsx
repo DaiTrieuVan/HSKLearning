@@ -782,7 +782,11 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = () => {
                 />
 
                 {/* 2. VOCAPY QUICK ACTIONS (4 Action Shortcuts) */}
-                <VocapyQuickActions onNavigate={navigate} />
+                <VocapyQuickActions
+                  onNavigate={navigate}
+                  enrolledClasses={classesList}
+                  loadingClasses={loadingClasses}
+                />
 
                 {/* 3. VOCAPY CURRICULUM HUB (Categorized Roadmap with Difficulty Meters) */}
                 <VocapyCurriculumHub onNavigate={navigate} />
@@ -797,6 +801,15 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = () => {
                       loadDailyChallenge()
                       loadStreak()
                       loadLevelData()
+                    }}
+                    onGoToClass={() => {
+                      if (classesList.length === 1) {
+                        navigate(`/classes/${classesList[0].id}`)
+                      } else if (classesList.length > 1) {
+                        document.getElementById('student-classes-section')?.scrollIntoView({ behavior: 'smooth' })
+                      } else {
+                        navigate('/classes/join')
+                      }
                     }}
                   />
 
@@ -881,7 +894,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = () => {
                 )}
 
                 {/* Student Classroom Section */}
-                <div style={{ marginTop: '36px' }}>
+                <div id="student-classes-section" style={{ marginTop: '36px' }}>
                   <div
                     style={{
                       display: 'flex',

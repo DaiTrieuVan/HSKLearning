@@ -5,6 +5,7 @@ import type {
   LoginResponse,
   ApiErrorResponse,
 } from '../types/auth'
+import { dispatchAuthExpired } from '../utils/authSession'
 
 const API_BASE = '/api/v1'
 
@@ -34,10 +35,12 @@ export async function throwApiErrorFromResponse(
 ): Promise<never> {
   const data = (await response.json().catch(() => null)) as ApiErrorResponse | null
   if (response.status === 401) {
+    const expiredMsg = data?.message || 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại'
+    dispatchAuthExpired(expiredMsg)
     throw new ApiError(
       401,
       data?.code || 'UNAUTHORIZED',
-      data?.message || 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại'
+      expiredMsg
     )
   }
   const message = data?.message

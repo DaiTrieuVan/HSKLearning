@@ -175,4 +175,34 @@ class LoginH2Test {
 		mockMvc.perform(post(LOGOUT_URL))
 				.andExpect(status().isOk());
 	}
+
+	@Test
+	@DisplayName("TC-12: Đăng ký thành công, đăng nhập lần 1, đăng xuất, đăng nhập lại thành công")
+	void loginLogoutLoginAgain() throws Exception {
+		RegisterStudentRequest reg = new RegisterStudentRequest("Test User 2", "test.user2@example.com", "Password123!", "Password123!");
+		registrationService.registerStudent(reg);
+
+		String loginBody = """
+				{
+				  "email": "test.user2@example.com",
+				  "password": "Password123!"
+				}
+				""";
+
+		// Login 1
+		mockMvc.perform(post(LOGIN_URL)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(loginBody))
+				.andExpect(status().isOk());
+
+		// Logout
+		mockMvc.perform(post(LOGOUT_URL))
+				.andExpect(status().isOk());
+
+		// Login 2
+		mockMvc.perform(post(LOGIN_URL)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(loginBody))
+				.andExpect(status().isOk());
+	}
 }

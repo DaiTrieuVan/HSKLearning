@@ -130,6 +130,12 @@ public class AssignmentService {
 			throw new ApiException(ApiErrorCode.ASSIGNMENT_EXERCISE_EMPTY);
 		}
 
+		// Đề chuẩn HSK 3.0 phải được xuất bản (READY) mới được giao cho lớp
+		if ("HSK_3_0".equalsIgnoreCase(exercise.getHskStandard())
+				&& exercise.getStatus() == com.hsk.exercise.domain.ExerciseStatus.DRAFT) {
+			throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Đề thi HSK 3.0 đang ở trạng thái Bản nháp, vui lòng xuất bản trước khi giao cho lớp");
+		}
+
 		// 2. Kiểm tra lớp học
 		ClassEntity classroom = classRepository.findById(request.classId())
 				.orElseThrow(() -> new ApiException(ApiErrorCode.CLASS_NOT_FOUND));
@@ -365,7 +371,10 @@ public class AssignmentService {
 							canStart,
 							submissionId,
 							submittedAt,
-							maxScore
+							maxScore,
+							a.getExercise().getExerciseType(),
+							a.getExercise().getHskStandard(),
+							a.getExercise().getHskLevel()
 					);
 				})
 				.toList();
@@ -510,13 +519,16 @@ public class AssignmentService {
 							opt.getId(),
 							opt.getContent(),
 							opt.isCorrect(),
-							opt.getSortOrder()
+							opt.getSortOrder(),
+							opt.getImageUrl()
 					));
 				}
 			}
 
 			Long sectionId = eq.getSection() != null ? eq.getSection().getId() : null;
 			String sectionName = eq.getSection() != null ? eq.getSection().getName() : null;
+			String audioUrl = extractAudioUrl(q.getPayload());
+			String imageUrl = extractImageUrl(q.getPayload());
 
 			result.add(new AssignmentSnapshotQuestionDto(
 					q.getId(),
@@ -528,10 +540,36 @@ public class AssignmentService {
 					eq.getSortOrder(),
 					options,
 					sectionId,
-					sectionName
+					sectionName,
+					audioUrl,
+					imageUrl
 			));
 		}
 		return result;
+	}
+
+	private String extractAudioUrl(String payload) {
+		if (payload == null || payload.isBlank()) return null;
+		try {
+			com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(payload);
+			if (node.hasNonNull("audioUrl")) {
+				return node.get("audioUrl").asText();
+			}
+		} catch (Exception ignored) {
+		}
+		return null;
+	}
+
+	private String extractImageUrl(String payload) {
+		if (payload == null || payload.isBlank()) return null;
+		try {
+			com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(payload);
+			if (node.hasNonNull("imageUrl")) {
+				return node.get("imageUrl").asText();
+			}
+		} catch (Exception ignored) {
+		}
+		return null;
 	}
 
 	public List<AssignmentSnapshotQuestionDto> parseSnapshotQuestions(String json) {
@@ -567,7 +605,10 @@ public class AssignmentService {
 				entity.getTotalPoints(),
 				resolveCurrentStatus(entity),
 				questionCount,
-				entity.getCreatedAt()
+				entity.getCreatedAt(),
+				entity.getExercise().getExerciseType(),
+				entity.getExercise().getHskStandard(),
+				entity.getExercise().getHskLevel()
 		);
 	}
 

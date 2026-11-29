@@ -19,8 +19,28 @@ public record DetailedQuestionResultDto(
 		String payload,
 		List<AssignmentSnapshotOptionDto> options,
 		Long sectionId,
-		String sectionName
+		String sectionName,
+		String audioUrl,
+		String imageUrl
 ) {
+	public DetailedQuestionResultDto(
+			Long questionId,
+			String type,
+			String content,
+			String explanation,
+			BigDecimal maxPoints,
+			BigDecimal pointsEarned,
+			Boolean isCorrect,
+			Long selectedOptionId,
+			String studentTextAnswer,
+			String payload,
+			List<AssignmentSnapshotOptionDto> options,
+			Long sectionId,
+			String sectionName
+	) {
+		this(questionId, type, content, explanation, maxPoints, pointsEarned, isCorrect, selectedOptionId, studentTextAnswer, payload, options, sectionId, sectionName, null, null);
+	}
+
 	public DetailedQuestionResultDto(
 			Long questionId,
 			String type,
@@ -34,7 +54,7 @@ public record DetailedQuestionResultDto(
 			String payload,
 			List<AssignmentSnapshotOptionDto> options
 	) {
-		this(questionId, type, content, explanation, maxPoints, pointsEarned, isCorrect, selectedOptionId, studentTextAnswer, payload, options, null, null);
+		this(questionId, type, content, explanation, maxPoints, pointsEarned, isCorrect, selectedOptionId, studentTextAnswer, payload, options, null, null, null, null);
 	}
 
 	public DetailedQuestionResultDto(
@@ -48,6 +68,6 @@ public record DetailedQuestionResultDto(
 			Long selectedOptionId,
 			List<AssignmentSnapshotOptionDto> options
 	) {
-		this(questionId, type, content, explanation, maxPoints, pointsEarned, isCorrect, selectedOptionId, null, null, options, null, null);
+		this(questionId, type, content, explanation, maxPoints, pointsEarned, isCorrect, selectedOptionId, null, null, options, null, null, null, null);
 	}
 }

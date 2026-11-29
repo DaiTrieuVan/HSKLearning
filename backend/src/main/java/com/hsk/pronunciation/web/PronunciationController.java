@@ -7,6 +7,7 @@ import com.hsk.common.api.ApiException;
 import com.hsk.pronunciation.domain.ReferenceType;
 import com.hsk.pronunciation.dto.PronunciationAssessmentResponse;
 import com.hsk.pronunciation.dto.PronunciationHistoryItemResponse;
+import com.hsk.pronunciation.dto.PronunciationHistoryPageResponse;
 import com.hsk.pronunciation.service.PronunciationAssessmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -59,6 +60,7 @@ public class PronunciationController {
 	 * @param referenceType Loại tham chiếu (VOCABULARY hoặc SENTENCE).
 	 * @param referenceId ID từ vựng tham chiếu (nếu có).
 	 * @param durationSeconds Thời lượng bản ghi âm do client ghi nhận (giây).
+	 * @param recognizedText Văn bản nhận dạng được từ Google Web Speech API trên trình duyệt (nếu có).
 	 * @param principal Thông tin tài khoản người dùng đã đăng nhập.
 	 * @return Kết quả chấm điểm gồm điểm tổng thể, độ chính xác, độ trôi chảy và nhận xét.
 	 */
@@ -70,6 +72,7 @@ public class PronunciationController {
 			@RequestParam(value = "referenceType", required = false) ReferenceType referenceType,
 			@RequestParam(value = "referenceId", required = false) Long referenceId,
 			@RequestParam(value = "durationSeconds", required = false) Double durationSeconds,
+			@RequestParam(value = "recognizedText", required = false) String recognizedText,
 			Principal principal
 	) {
 		UserEntity student = requireUser(principal);
@@ -80,7 +83,8 @@ public class PronunciationController {
 				referenceText,
 				referenceType,
 				referenceId,
-				durationSeconds
+				durationSeconds,
+				recognizedText
 		);
 
 		return ResponseEntity.ok(response);
@@ -102,5 +106,25 @@ public class PronunciationController {
 		UserEntity student = requireUser(principal);
 		List<PronunciationHistoryItemResponse> history = pronunciationAssessmentService.getHistory(student.getId(), limit);
 		return ResponseEntity.ok(history);
+	}
+
+	/**
+	 * Lấy lịch sử luyện phát âm có phân trang (mặc định 10 lượt/trang).
+	 *
+	 * @param page Số trang bắt đầu từ 0.
+	 * @param size Số bản ghi mỗi trang (mặc định 10, tối đa 100).
+	 * @param principal Thông tin tài khoản người dùng đăng nhập.
+	 * @return Trang kết quả lịch sử phát âm kèm metadata phân trang.
+	 */
+	@Operation(summary = "Xem lịch sử luyện phát âm có phân trang (10 lượt/trang)")
+	@GetMapping("/history/paged")
+	public ResponseEntity<PronunciationHistoryPageResponse> getHistoryPaged(
+			@RequestParam(value = "page", defaultValue = "0") int page,
+			@RequestParam(value = "size", defaultValue = "10") int size,
+			Principal principal
+	) {
+		UserEntity student = requireUser(principal);
+		PronunciationHistoryPageResponse paged = pronunciationAssessmentService.getHistoryPage(student.getId(), page, size);
+		return ResponseEntity.ok(paged);
 	}
 }

@@ -24,25 +24,10 @@ export const StrokeFeedback: React.FC<StrokeFeedbackProps> = ({
 }) => {
   if (status === 'drawing') {
     return (
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-          padding: '10px 16px',
-          backgroundColor: '#f8fafc',
-          border: '1.5px solid #cbd5e1',
-          borderRadius: '10px',
-          fontSize: '0.88rem',
-          color: '#334155',
-          fontWeight: 600,
-          boxSizing: 'border-box',
-          minHeight: '44px',
-        }}
-      >
-        <PenTool size={18} color="#10b981" style={{ flexShrink: 0 }} />
+      <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-semibold">
+        <PenTool className="w-4 h-4 text-emerald-500 shrink-0" />
         <span>
-          Đang viết nét thứ <strong>{currentStrokeIndex + 1}</strong>... Hãy vẽ theo đúng hướng và hình dạng gợi ý.
+          Đang viết nét thứ <strong>{currentStrokeIndex + 1}</strong>... Vẽ theo hướng gợi ý.
         </span>
       </div>
     )
@@ -50,23 +35,10 @@ export const StrokeFeedback: React.FC<StrokeFeedbackProps> = ({
 
   if (status === 'idle') {
     return (
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-          padding: '10px 16px',
-          backgroundColor: '#f0fdf4',
-          border: '1px solid #bbf7d0',
-          borderRadius: '10px',
-          fontSize: '0.88rem',
-          color: '#166534',
-          fontWeight: 600,
-        }}
-      >
-        <Info size={18} color="#16a34a" style={{ flexShrink: 0 }} />
+      <div className="flex items-center gap-2 px-3 py-2 bg-emerald-50/70 border border-emerald-200/80 rounded-xl text-xs text-emerald-800 font-semibold">
+        <Info className="w-4 h-4 text-emerald-600 shrink-0" />
         <span>
-          Bắt đầu vẽ nét thứ <strong>{currentStrokeIndex + 1}</strong> trên tổng số <strong>{totalStrokes}</strong> nét của chữ <strong>{hanzi}</strong>.
+          Bắt đầu vẽ nét <strong>{currentStrokeIndex + 1}/{totalStrokes}</strong> của chữ <strong>{hanzi}</strong>.
         </span>
       </div>
     )
@@ -76,26 +48,14 @@ export const StrokeFeedback: React.FC<StrokeFeedbackProps> = ({
     return (
       <div
         role="alert"
-        style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: '10px',
-          padding: '12px 16px',
-          backgroundColor: '#fef2f2',
-          border: '1.5px solid #fecaca',
-          borderRadius: '10px',
-          fontSize: '0.88rem',
-          color: '#991b1b',
-        }}
+        className="flex items-center gap-2 px-3 py-2 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800"
       >
-        <AlertCircle size={20} color="#dc2626" style={{ flexShrink: 0, marginTop: '2px' }} />
-        <div style={{ flex: 1 }}>
-          <div style={{ fontWeight: 700, marginBottom: '2px' }}>
-            Nét thứ {currentStrokeIndex + 1} chưa chính xác!
-          </div>
-          <div style={{ color: '#b91c1c', fontSize: '0.82rem' }}>
-            {errorMessage || 'Nét vẽ chưa đúng thứ tự hoặc hướng nét chưa chuẩn. Vui lòng thử lại theo nét gợi ý!'}
-          </div>
+        <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+        <div className="min-w-0 truncate">
+          <strong className="mr-1">Nét {currentStrokeIndex + 1} chưa chuẩn:</strong>
+          <span className="text-red-700">
+            {errorMessage || 'Sai thứ tự hoặc hướng nét, thử lại theo nét gợi ý!'}
+          </span>
         </div>
       </div>
     )
@@ -103,23 +63,10 @@ export const StrokeFeedback: React.FC<StrokeFeedbackProps> = ({
 
   if (status === 'success_stroke') {
     return (
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-          padding: '10px 16px',
-          backgroundColor: '#ecfdf5',
-          border: '1.5px solid #a7f3d0',
-          borderRadius: '10px',
-          fontSize: '0.88rem',
-          color: '#065f46',
-          fontWeight: 600,
-        }}
-      >
-        <CheckCircle2 size={18} color="#059669" style={{ flexShrink: 0 }} />
+      <div className="flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 font-semibold">
+        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
         <span>
-          Đúng rồi! Nét thứ <strong>{currentStrokeIndex}</strong> đã hoàn thành. Hãy tiếp tục nét tiếp theo!
+          Chuẩn rồi! Hoàn thành nét <strong>{currentStrokeIndex}</strong> — tiếp tục nét tiếp theo.
         </span>
       </div>
     )
@@ -127,54 +74,25 @@ export const StrokeFeedback: React.FC<StrokeFeedbackProps> = ({
 
   if (status === 'completed') {
     return (
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-          padding: '14px 18px',
-          backgroundColor: '#f0fdf4',
-          border: '2px solid #86efac',
-          borderRadius: '12px',
-          color: '#14532d',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Sparkles size={24} color="#16a34a" style={{ flexShrink: 0 }} />
-          <div>
-            <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>
-              Xuất sắc! Bạn đã viết hoàn thành chữ {hanzi}!
-            </div>
+      <div className="flex items-center justify-between flex-wrap gap-2 px-3 py-2 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-900">
+        <div className="flex items-center gap-2 min-w-0">
+          <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span className="font-extrabold text-xs sm:text-sm">
+            Hoàn thành chữ {hanzi}!
             {score !== undefined && (
-              <div style={{ fontSize: '0.82rem', color: '#15803d', fontWeight: 600 }}>
-                Điểm độ chuẩn nét: <strong>{score}/100</strong>
-              </div>
+              <span className="ml-1.5 font-bold text-emerald-700">({score}/100 điểm)</span>
             )}
-          </div>
+          </span>
         </div>
 
         {onReset && (
           <button
             type="button"
             onClick={onReset}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '8px',
-              border: 'none',
-              backgroundColor: '#16a34a',
-              color: '#ffffff',
-              fontWeight: 700,
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer transition shrink-0"
           >
-            <RotateCcw size={16} />
-            <span>Tập viết lại</span>
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Viết lại</span>
           </button>
         )}
       </div>

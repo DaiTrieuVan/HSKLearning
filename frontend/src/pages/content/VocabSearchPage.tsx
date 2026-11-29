@@ -5,7 +5,6 @@ import {
   SearchX,
   Volume2,
   BookOpen,
-  ArrowLeft,
   Sparkles,
   ExternalLink,
   X,
@@ -152,31 +151,12 @@ export const VocabSearchPage: React.FC = () => {
   }, [results, selectedHskTab])
 
   return (
-    <div className="min-h-screen flex flex-col overflow-x-hidden" style={{ backgroundColor: 'var(--bg-page)' }}>
-      {/* Top Header */}
-      <header
-        className="px-3.5 py-3 sm:px-6 sm:py-4 lg:px-8 bg-white flex flex-wrap items-center justify-between gap-x-4 gap-y-3"
-        style={{
-          borderBottom: '2px solid var(--border-card)',
-          boxShadow: '0 2px 4px rgba(0,0,0,0.02)',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="order-1 flex items-center gap-1.5 px-3 py-2 sm:px-3.5 rounded-xl bg-white text-xs sm:text-[0.85rem] font-extrabold cursor-pointer transition-all whitespace-nowrap shrink-0"
-          style={{
-            border: '1.5px solid var(--border-card)',
-            color: 'var(--text-main)',
-          }}
-        >
-          <ArrowLeft size={16} />
-          <span>Quay lại trang chủ</span>
-        </button>
-
-        <div className="order-3 md:order-2 w-full md:w-auto flex items-center gap-2.5 min-w-0">
+    <div className="w-full max-w-6xl mx-auto space-y-5 sm:space-y-6 pb-10">
+      {/* Page Title & Action Row */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <div
-            className="w-9 h-9 rounded-xl text-white flex items-center justify-center font-black text-xl shrink-0 hanzi"
+            className="w-10 h-10 rounded-xl text-white flex items-center justify-center font-black text-xl shrink-0 hanzi shadow-xs"
             style={{
               backgroundColor: 'var(--primary)',
             }}
@@ -184,19 +164,19 @@ export const VocabSearchPage: React.FC = () => {
             查
           </div>
           <div className="min-w-0">
-            <h1 className="m-0 text-base sm:text-[1.15rem] font-extrabold leading-tight" style={{ color: 'var(--text-main)' }}>
+            <h1 className="m-0 text-lg sm:text-xl font-extrabold leading-tight truncate" style={{ color: 'var(--text-main)' }}>
               Tra cứu từ vựng tiếng Trung
             </h1>
-            <span className="block text-xs font-bold leading-snug" style={{ color: 'var(--text-muted)' }}>
-              Hỗ trợ tìm kiếm theo chữ Hán, Pinyin và tiếng Việt
-            </span>
+            <p className="m-0 mt-0.5 text-xs sm:text-sm font-medium" style={{ color: 'var(--text-muted)' }}>
+              Hỗ trợ tìm kiếm theo chữ Hán, Pinyin và nghĩa tiếng Việt
+            </p>
           </div>
         </div>
 
         <button
           type="button"
           onClick={() => navigate('/roadmap')}
-          className="order-2 md:order-3 md:ml-auto flex items-center gap-1.5 px-3 py-2 sm:px-3.5 rounded-xl bg-white text-xs sm:text-[0.82rem] font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+          className="inline-flex items-center self-start sm:self-auto gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 transition"
           style={{
             border: '1.5px solid var(--border-card)',
             color: 'var(--text-main)',
@@ -205,10 +185,10 @@ export const VocabSearchPage: React.FC = () => {
           <BookMarked size={16} color="var(--primary)" />
           <span>Lộ trình HSK</span>
         </button>
-      </header>
+      </div>
 
       {/* Main Content Area */}
-      <main className="flex-1 px-3.5 py-4 sm:px-6 sm:py-8 max-w-[1100px] w-full mx-auto">
+      <main className="w-full">
         {/* Search Input Box */}
         <section
           className="bg-white p-4 sm:p-6 mb-5 sm:mb-7"

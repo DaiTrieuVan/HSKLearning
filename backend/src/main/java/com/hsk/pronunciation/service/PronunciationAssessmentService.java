@@ -8,6 +8,7 @@ import com.hsk.pronunciation.domain.PronunciationAttemptEntity;
 import com.hsk.pronunciation.domain.ReferenceType;
 import com.hsk.pronunciation.dto.PronunciationAssessmentResponse;
 import com.hsk.pronunciation.dto.PronunciationHistoryItemResponse;
+import com.hsk.pronunciation.dto.PronunciationHistoryPageResponse;
 import com.hsk.pronunciation.port.PronunciationAssessmentProvider;
 import com.hsk.pronunciation.port.PronunciationAssessmentResult;
 import com.hsk.pronunciation.repository.PronunciationAttemptRepository;
@@ -22,6 +23,7 @@ import java.util.Locale;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -76,6 +78,9 @@ public class PronunciationAssessmentService {
 	/**
 	 * Tiếp nhận tệp ghi âm, thẩm định tính hợp lệ, gọi dịch vụ nhận dạng và lưu kết quả (TC-01, TC-03, TC-04, TC-05).
 	 *
+	 * <p>Quy tắc Senior Backend: Không đặt @Transactional bao trùm cuộc gọi HTTP mạng ngoài (AI Speech).
+	 * Giao dịch DB chỉ mở ngắn gọn khi ghi kết quả vào bảng pronunciation_attempts, tránh cạn kiệt Connection Pool.
+	 *
 	 * @param studentId ID tài khoản học sinh đã xác thực từ JWT.
 	 * @param audio Tệp âm thanh ghi âm từ client.
 	 * @param referenceText Đoạn chữ Hán hoặc câu mẫu chuẩn.
@@ -84,7 +89,6 @@ public class PronunciationAssessmentService {
 	 * @param clientDurationSeconds Thời lượng bản ghi âm do client đo được (nếu có).
 	 * @return Kết quả chấm điểm phát âm.
 	 */
-	@Transactional
 	public PronunciationAssessmentResponse assessPronunciation(
 			Long studentId,
 			MultipartFile audio,
@@ -92,6 +96,18 @@ public class PronunciationAssessmentService {
 			ReferenceType referenceType,
 			Long referenceId,
 			Double clientDurationSeconds
+	) {
+		return assessPronunciation(studentId, audio, referenceText, referenceType, referenceId, clientDurationSeconds, null);
+	}
+
+	public PronunciationAssessmentResponse assessPronunciation(
+			Long studentId,
+			MultipartFile audio,
+			String referenceText,
+			ReferenceType referenceType,
+			Long referenceId,
+			Double clientDurationSeconds,
+			String clientRecognizedText
 	) {
 		// 1. Thẩm định referenceText
 		validateReferenceText(referenceText);
@@ -107,7 +123,7 @@ public class PronunciationAssessmentService {
 
 			// 4. Gọi Port chấm phát âm độc lập (TC-01, TC-03)
 			// Nếu provider gặp lỗi hoặc quá thời gian, exception được ném ra và KHÔNG lưu bản ghi DB nào (TC-03)
-			PronunciationAssessmentResult result = assessmentProvider.assess(referenceText, audioBytes, contentType);
+			PronunciationAssessmentResult result = assessmentProvider.assess(referenceText, audioBytes, contentType, clientRecognizedText);
 
 			// 5. Chuẩn hóa điểm số
 			BigDecimal overallScore = BigDecimal.valueOf(result.overallScore()).setScale(2, RoundingMode.HALF_UP);
@@ -139,6 +155,7 @@ public class PronunciationAssessmentService {
 					saved.getCompletenessScore(),
 					result.feedbackMessage(),
 					saved.getFeedbackCode(),
+					result.recognizedText(),
 					saved.getAssessedAt()
 			);
 		} finally {
@@ -162,20 +179,55 @@ public class PronunciationAssessmentService {
 		);
 
 		return attempts.stream()
-				.map(a -> new PronunciationHistoryItemResponse(
-						a.getId(),
-						a.getReferenceType(),
-						a.getReferenceId(),
-						a.getReferenceText(),
-						a.getScore(),
-						a.getAccuracyScore(),
-						a.getFluencyScore(),
-						a.getCompletenessScore(),
-						resolveFeedbackMessage(a.getFeedbackCode(), a.getScore()),
-						a.getFeedbackCode(),
-						a.getAssessedAt()
-				))
+				.map(this::toHistoryItemResponse)
 				.toList();
+	}
+
+	/**
+	 * Lấy lịch sử luyện phát âm có phân trang (mặc định 10 lượt/trang).
+	 *
+	 * @param studentId ID tài khoản học sinh.
+	 * @param page Số trang bắt đầu từ 0.
+	 * @param size Số bản ghi mỗi trang (1 - 100).
+	 * @return Trang kết quả kèm metadata phân trang.
+	 */
+	@Transactional(readOnly = true)
+	public PronunciationHistoryPageResponse getHistoryPage(Long studentId, int page, int size) {
+		int boundedPage = Math.max(0, page);
+		int boundedSize = Math.max(1, Math.min(size, 100));
+		Page<PronunciationAttemptEntity> attemptPage = attemptRepository.findByStudentIdOrderByAssessedAtDesc(
+				studentId, PageRequest.of(boundedPage, boundedSize)
+		);
+
+		List<PronunciationHistoryItemResponse> items = attemptPage.getContent().stream()
+				.map(this::toHistoryItemResponse)
+				.toList();
+
+		return new PronunciationHistoryPageResponse(
+				items,
+				attemptPage.getNumber(),
+				attemptPage.getSize(),
+				attemptPage.getTotalElements(),
+				attemptPage.getTotalPages(),
+				attemptPage.hasNext(),
+				attemptPage.hasPrevious()
+		);
+	}
+
+	private PronunciationHistoryItemResponse toHistoryItemResponse(PronunciationAttemptEntity a) {
+		return new PronunciationHistoryItemResponse(
+				a.getId(),
+				a.getReferenceType(),
+				a.getReferenceId(),
+				a.getReferenceText(),
+				a.getScore(),
+				a.getAccuracyScore(),
+				a.getFluencyScore(),
+				a.getCompletenessScore(),
+				resolveFeedbackMessage(a.getFeedbackCode(), a.getScore()),
+				a.getFeedbackCode(),
+				a.getAssessedAt()
+		);
 	}
 
 	private void validateReferenceText(String referenceText) {

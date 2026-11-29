@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
 import {
   GraduationCap,
   Clock,
@@ -48,7 +47,6 @@ interface DraftSection {
 
 export const MockExamManagementPage: React.FC = () => {
   const { user } = useAuth()
-  const navigate = useNavigate()
 
   // State danh sách đề thi thử
   const [mockExams, setMockExams] = useState<MockExamItem[]>([])
@@ -377,32 +375,21 @@ export const MockExamManagementPage: React.FC = () => {
 
   return (
     <div className="w-full max-w-6xl mx-auto pb-16 sm:pb-20 space-y-4 sm:space-y-5">
-      {/* Compact Top Action Bar (Title block removed) */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+      {/* Compact Top Action Bar */}
+      <div className={`flex flex-wrap items-center gap-2.5 sm:gap-3 ${!isCreating ? 'justify-end' : 'justify-between'}`}>
         {!isCreating ? (
-          <>
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap"
-            >
-              <ArrowLeft className="w-4 h-4 shrink-0" />
-              <span>Quay lại Bảng điều khiển</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setIsCreating(true)
-                setErrorMessage(null)
-                setSuccessMessage(null)
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--primary)] hover:opacity-95 text-white font-bold rounded-xl shadow-sm transition text-xs sm:text-sm whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Tạo đề thi mới</span>
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => {
+              setIsCreating(true)
+              setErrorMessage(null)
+              setSuccessMessage(null)
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--primary)] hover:opacity-95 text-white font-bold rounded-xl shadow-sm transition text-xs sm:text-sm whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Tạo đề thi mới</span>
+          </button>
         ) : (
           <button
             type="button"
@@ -464,7 +451,7 @@ export const MockExamManagementPage: React.FC = () => {
                       key={lvl}
                       type="button"
                       onClick={() => setHskLevel(lvl)}
-                      className={`py-2 px-2 rounded-xl border text-xs sm:text-sm font-bold transition whitespace-nowrap ${
+                      className={`py-2 px-2 rounded-xl border text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
                         hskLevel === lvl
                           ? 'border-[var(--primary)] bg-[var(--primary-light)] text-[var(--primary)]'
                           : 'border-[var(--border-card)] bg-white text-[var(--text-main)] hover:bg-slate-50'
@@ -602,7 +589,7 @@ export const MockExamManagementPage: React.FC = () => {
                         <HelpCircle className="w-7 h-7 mx-auto mb-2 opacity-50" />
                         <p className="font-semibold">Phần này chưa có câu hỏi nào</p>
                         <p className="mt-1 text-xs text-red-500">
-                          (Cần ít nhất 1 câu hỏi để có thể xuất bản ở trạng thái READY theo quy tắc TC-05)
+                          (Cần ít nhất 1 câu hỏi để có thể xuất bản đề thi)
                         </p>
                       </div>
                     ) : (
@@ -717,17 +704,17 @@ export const MockExamManagementPage: React.FC = () => {
             <div className="bg-white border border-dashed border-[var(--border-card)] rounded-2xl px-5 py-10 sm:py-14 text-center">
               <GraduationCap className="w-12 h-12 text-slate-400 mx-auto mb-3.5" />
               <h3 className="text-base sm:text-lg font-bold text-[var(--text-main)] mb-1.5">
-                Chưa có đề thi thử nào
+                Chưa có đề thi thử tự do nào
               </h3>
               <p className="text-[var(--text-muted)] text-xs sm:text-sm mb-5 max-w-md mx-auto leading-relaxed">
-                Bắt đầu tạo đề thi thử theo cấu trúc kỳ thi HSK để chuẩn bị cho học sinh của bạn.
+                Ghép các câu hỏi từ Ngân hàng câu hỏi cá nhân thành đề thi thử nhiều phần để giao cho lớp học.
               </p>
               <button
                 type="button"
                 onClick={() => setIsCreating(true)}
-                className="inline-flex items-center justify-center gap-2 bg-[var(--primary)] hover:opacity-95 text-white px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-xs transition whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 bg-[var(--primary)] hover:opacity-95 text-white px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-xs transition whitespace-nowrap cursor-pointer"
               >
-                Tạo đề thi đầu tiên
+                Tạo đề tự do đầu tiên
               </button>
             </div>
           ) : (

@@ -243,6 +243,18 @@ public final class AiTopicVocabCatalog {
 	}
 
 	/**
+	 * Tự động điền thông tin từ vựng cho chữ Hán (trả bản ghi khớp trong catalog hoặc bản ghi mặc định).
+	 */
+	public static AiVocabAutofillItemDto autofillWord(String hanzi) {
+		AiVocabAutofillItemDto found = lookupByHanzi(hanzi);
+		if (found != null) {
+			return found;
+		}
+		String safeHanzi = hanzi != null ? hanzi.trim() : "";
+		return new AiVocabAutofillItemDto(safeHanzi, "", "", "noun", "", "", "");
+	}
+
+	/**
 	 * Sinh danh sách từ vựng chuẩn ngữ nghĩa, pinyin và câu ví dụ theo chủ đề và số lượng yêu cầu.
 	 */
 	public static List<AiVocabAutofillItemDto> getWordsForTopic(String topic, int count) {

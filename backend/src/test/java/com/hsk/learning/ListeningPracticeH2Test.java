@@ -80,6 +80,7 @@ class ListeningPracticeH2Test {
 	private static final String LOGIN_URL = "/api/v1/auth/login";
 	private static final String LISTENING_PRACTICES_URL = "/api/listening-practices";
 
+	private static final String ADMIN_EMAIL = "admin_listening@test.com";
 	private static final String TEACHER_EMAIL = "teacher_listening@test.com";
 	private static final String STUDENT_EMAIL = "student_listening@test.com";
 	private static final String PASSWORD = "Password123";
@@ -147,12 +148,21 @@ class ListeningPracticeH2Test {
 	private LessonProgressRepository lessonProgressRepository;
 
 	private String studentToken;
+	private Long adminId;
 	private Long teacherId;
 	private Long studentId;
 
 	@BeforeEach
 	void setUp() throws Exception {
 		tearDown();
+
+		// Tạo Admin (chủ sở hữu kho luyện nghe công khai toàn hệ thống)
+		registrationService.registerStudent(
+				new RegisterStudentRequest("Quản trị viên Luyện nghe", ADMIN_EMAIL, PASSWORD, PASSWORD));
+		UserEntity admin = userRepository.findByEmailIgnoreCase(ADMIN_EMAIL).orElseThrow();
+		adminId = admin.getId();
+		RoleEntity adminRole = roleRepository.findByCode(RoleCode.ADMIN).orElseThrow();
+		userRoleRepository.save(UserRoleEntity.of(admin, adminRole, null));
 
 		// Tạo Teacher
 		registrationService.registerStudent(
@@ -370,10 +380,10 @@ class ListeningPracticeH2Test {
 	}
 
 	@Test
-	@DisplayName("TC-03: Dữ liệu rỗng - Bài nghe thiếu audio tự động không hiển thị cho học sinh")
+	@DisplayName("TC-03: Dữ liệu rỗng & phân tách phạm vi - Bài nghe thiếu audio hoặc của giáo viên không hiển thị trong kho công khai học sinh")
 	void tc03_listeningPracticeMissingAudio_exerciseExcludedFromStudentListing() throws Exception {
-		// 1. Tạo bài nghe CÓ audio hợp lệ
-		QuestionResponse qWithAudio = questionService.createMultipleChoiceQuestion(teacherId, new CreateQuestionRequest(
+		// 1. Tạo bài nghe công khai của ADMIN CÓ audio hợp lệ
+		QuestionResponse qWithAudio = questionService.createMultipleChoiceQuestion(adminId, new CreateQuestionRequest(
 				"Câu hỏi có audio",
 				"Giải thích",
 				QuestionType.MCQ,
@@ -388,7 +398,7 @@ class ListeningPracticeH2Test {
 		));
 
 		ExerciseEntity exerciseWithAudio = new ExerciseEntity();
-		exerciseWithAudio.setOwnerId(teacherId);
+		exerciseWithAudio.setOwnerId(adminId);
 		exerciseWithAudio.setTitle("Bài nghe HỢP LỆ (Có Audio)");
 		exerciseWithAudio.setStatus(ExerciseStatus.READY);
 		exerciseWithAudio.setExerciseType(ExerciseType.LISTENING);
@@ -398,8 +408,8 @@ class ListeningPracticeH2Test {
 		exerciseWithAudio.addQuestion(new ExerciseQuestionEntity(exerciseWithAudio, entityWithAudio, BigDecimal.TEN, 1));
 		exerciseRepository.save(exerciseWithAudio);
 
-		// 2. Tạo bài nghe KHÔNG CÓ audio (audioUrl = null)
-		QuestionResponse qWithoutAudio = questionService.createMultipleChoiceQuestion(teacherId, new CreateQuestionRequest(
+		// 2. Tạo bài nghe công khai của ADMIN nhưng KHÔNG CÓ audio (audioUrl = null) -> Phải bị loại bỏ
+		QuestionResponse qWithoutAudio = questionService.createMultipleChoiceQuestion(adminId, new CreateQuestionRequest(
 				"Câu hỏi KHÔNG CÓ audio",
 				"Giải thích",
 				QuestionType.MCQ,
@@ -414,7 +424,7 @@ class ListeningPracticeH2Test {
 		));
 
 		ExerciseEntity exerciseWithoutAudio = new ExerciseEntity();
-		exerciseWithoutAudio.setOwnerId(teacherId);
+		exerciseWithoutAudio.setOwnerId(adminId);
 		exerciseWithoutAudio.setTitle("Bài nghe THIẾU AUDIO (Không hợp lệ)");
 		exerciseWithoutAudio.setStatus(ExerciseStatus.READY);
 		exerciseWithoutAudio.setExerciseType(ExerciseType.LISTENING);
@@ -424,15 +434,40 @@ class ListeningPracticeH2Test {
 		exerciseWithoutAudio.addQuestion(new ExerciseQuestionEntity(exerciseWithoutAudio, entityWithoutAudio, BigDecimal.TEN, 1));
 		exerciseRepository.save(exerciseWithoutAudio);
 
-		// 3. Học sinh mở danh sách bài nghe
-		MvcResult result = mockMvc.perform(get(LISTENING_PRACTICES_URL)
+		// 3. Tạo bài nghe riêng của TEACHER có audio -> Phải bị ẩn khỏi kho công khai toàn hệ thống
+		QuestionResponse qTeacherPrivate = questionService.createMultipleChoiceQuestion(teacherId, new CreateQuestionRequest(
+				"Câu hỏi nghe riêng của giáo viên",
+				"Giải thích",
+				QuestionType.MCQ,
+				null,
+				List.of(
+						new CreateQuestionOptionRequest("Phương án 1", true),
+						new CreateQuestionOptionRequest("Phương án 2", false)
+				),
+				"/uploads/audio/teacher_private_clip.mp3",
+				"Transcript",
+				"Pinyin"
+		));
+
+		ExerciseEntity teacherPrivateExercise = new ExerciseEntity();
+		teacherPrivateExercise.setOwnerId(teacherId);
+		teacherPrivateExercise.setTitle("Bài nghe riêng của giáo viên");
+		teacherPrivateExercise.setStatus(ExerciseStatus.READY);
+		teacherPrivateExercise.setExerciseType(ExerciseType.LISTENING);
+		teacherPrivateExercise.setHskLevel(3);
+
+		QuestionEntity entityTeacherPrivate = questionRepository.findById(qTeacherPrivate.id()).orElseThrow();
+		teacherPrivateExercise.addQuestion(new ExerciseQuestionEntity(teacherPrivateExercise, entityTeacherPrivate, BigDecimal.TEN, 1));
+		exerciseRepository.save(teacherPrivateExercise);
+
+		// 4. Học sinh mở danh sách bài nghe công khai -> Chỉ thấy bài của ADMIN có audio hợp lệ
+		mockMvc.perform(get(LISTENING_PRACTICES_URL)
 						.header("Authorization", "Bearer " + studentToken))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$", hasSize(1))) // Chỉ có 1 bài nghe hợp lệ
-				.andExpect(jsonPath("$[0].title", is("Bài nghe HỢP LỆ (Có Audio)")))
-				.andReturn();
+				.andExpect(jsonPath("$[0].title", is("Bài nghe HỢP LỆ (Có Audio)")));
 
-		// 4. Lọc theo cấp độ HSK 3
+		// 5. Lọc theo cấp độ HSK 3
 		mockMvc.perform(get(LISTENING_PRACTICES_URL)
 						.param("hskLevel", "3")
 						.header("Authorization", "Bearer " + studentToken))
@@ -440,7 +475,7 @@ class ListeningPracticeH2Test {
 				.andExpect(jsonPath("$", hasSize(1)))
 				.andExpect(jsonPath("$[0].title", is("Bài nghe HỢP LỆ (Có Audio)")));
 
-		// 5. Lọc theo cấp độ HSK khác (HSK 5) -> Rỗng
+		// 6. Lọc theo cấp độ HSK khác (HSK 5) -> Rỗng
 		mockMvc.perform(get(LISTENING_PRACTICES_URL)
 						.param("hskLevel", "5")
 						.header("Authorization", "Bearer " + studentToken))

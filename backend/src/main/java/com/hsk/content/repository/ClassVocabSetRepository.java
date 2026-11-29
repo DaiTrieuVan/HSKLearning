@@ -17,6 +17,14 @@ public interface ClassVocabSetRepository extends JpaRepository<ClassVocabSetEnti
 
 	List<ClassVocabSetEntity> findAllByVocabSetId(Long vocabSetId);
 
+	@Query("""
+		SELECT cvs FROM ClassVocabSetEntity cvs
+		JOIN FETCH cvs.classroom
+		WHERE cvs.vocabSet.id IN :vocabSetIds
+		ORDER BY cvs.assignedAt DESC
+	""")
+	List<ClassVocabSetEntity> findAllWithClassroomByVocabSetIdIn(@Param("vocabSetIds") java.util.Collection<Long> vocabSetIds);
+
 	void deleteByClassroomIdAndVocabSetId(Long classId, Long vocabSetId);
 
 	@Query("""

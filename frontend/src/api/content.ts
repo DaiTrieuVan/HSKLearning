@@ -75,13 +75,22 @@ export interface GrammarPointItem {
   examples: GrammarExampleItem[]
 }
 
+export interface AssignedClassSummary {
+  classId: number
+  classTitle: string
+  joinCode: string
+}
+
 export interface VocabSetItem {
   id: number
   teacherId: number
   title: string
   description?: string
+  color?: string
   itemCount: number
   createdAt: string
+  updatedAt?: string
+  assignedClasses?: AssignedClassSummary[]
 }
 
 export interface ImportVocabResult {
@@ -460,7 +469,7 @@ export async function getMyVocabSets(token: string): Promise<VocabSetItem[]> {
 }
 
 export async function createVocabSet(
-  payload: { title: string; description?: string; vocabularyIds?: number[] },
+  payload: { title: string; description?: string; color?: string; vocabularyIds?: number[] },
   token: string
 ): Promise<VocabSetItem> {
   const response = await fetch(`${API_BASE}/vocab-sets`, {
@@ -475,6 +484,66 @@ export async function createVocabSet(
   const data = await response.json().catch(() => null)
   if (!response.ok) {
     throw new ApiError(response.status, data?.code || 'ERROR', data?.message || 'Không thể tạo bộ từ vựng')
+  }
+  return data
+}
+
+export async function updateVocabSet(
+  vocabSetId: number,
+  payload: { title: string; description?: string; color?: string },
+  token: string
+): Promise<VocabSetItem> {
+  const response = await fetch(`${API_BASE}/vocab-sets/${vocabSetId}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(response.status, data?.code || 'UPDATE_VOCAB_SET_FAILED', data?.message || 'Không thể cập nhật bộ từ vựng')
+  }
+  return {
+    id: data.id,
+    teacherId: data.teacherId,
+    title: data.title,
+    description: data.description,
+    color: data.color,
+    itemCount: typeof data.itemCount === 'number' ? data.itemCount : (data.wordCount ?? 0),
+    createdAt: data.createdAt,
+    updatedAt: data.updatedAt,
+    assignedClasses: data.assignedClasses,
+  }
+}
+
+export async function updateVocabulary(
+  id: number,
+  payload: {
+    hanzi?: string
+    pinyin?: string
+    meaning?: string
+    partOfSpeech?: string
+    exampleSentence?: string
+    examplePinyin?: string
+    exampleMeaning?: string
+  },
+  token: string
+): Promise<VocabularyItem> {
+  const response = await fetch(`${API_BASE}/vocabularies/${id}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(response.status, data?.code || 'UPDATE_VOCAB_FAILED', data?.message || 'Không thể cập nhật từ vựng')
   }
   return data
 }
@@ -563,6 +632,67 @@ export async function removeVocabularyFromVocabSet(
   }
 }
 
+export interface BatchRemoveVocabSetItemsResponse {
+  removedCount: number
+  totalRequested: number
+}
+
+export async function removeVocabulariesBatchFromVocabSet(
+  vocabSetId: number,
+  vocabularyIds: number[],
+  token: string
+): Promise<BatchRemoveVocabSetItemsResponse> {
+  const response = await fetch(`${API_BASE}/vocab-sets/${vocabSetId}/vocabularies/batch-remove`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ vocabularyIds }),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      data?.code || 'BATCH_REMOVE_VOCAB_FAILED',
+      data?.message || 'Không thể gỡ các từ đã chọn khỏi bộ'
+    )
+  }
+  return data
+}
+
+export async function quickSaveWordsToSet(
+  vocabSetId: number,
+  words: Array<{
+    hanzi: string
+    pinyin?: string
+    meaning: string
+    partOfSpeech?: string
+    exampleSentence?: string
+  }>,
+  token: string
+): Promise<BatchAddVocabSetItemsResponse> {
+  const response = await fetch(`${API_BASE}/vocabularies/batch-save`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ vocabSetId, words }),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      data?.code || 'BATCH_SAVE_WORDS_FAILED',
+      data?.message || 'Không thể tạo và lưu từ vào bộ'
+    )
+  }
+  return data
+}
+
 export async function deleteVocabSet(vocabSetId: number, token: string): Promise<void> {
   const response = await fetch(`${API_BASE}/vocab-sets/${vocabSetId}`, {
     method: 'DELETE',
@@ -588,6 +718,22 @@ export async function assignVocabSetToClass(
   })
   if (!response.ok) {
     throw new ApiError(response.status, 'ASSIGN_VOCAB_SET_FAILED', 'Không thể gán bộ từ vựng cho lớp học')
+  }
+}
+
+export async function unassignVocabSetFromClass(
+  classId: number,
+  vocabSetId: number,
+  token: string
+): Promise<void> {
+  const response = await fetch(`${API_BASE}/classes/${classId}/vocab-sets/${vocabSetId}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  })
+  if (!response.ok && response.status !== 204) {
+    throw new ApiError(response.status, 'UNASSIGN_VOCAB_SET_FAILED', 'Không thể gỡ bộ từ vựng khỏi lớp học')
   }
 }
 

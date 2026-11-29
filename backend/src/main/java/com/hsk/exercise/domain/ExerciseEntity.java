@@ -60,7 +60,7 @@ public class ExerciseEntity {
 	private BigDecimal passingScore;
 
 	@Column(name = "hsk_standard", length = 20)
-	private String hskStandard = "HSK_3_0";
+	private String hskStandard;
 
 	@OneToMany(mappedBy = "exercise", cascade = CascadeType.ALL, orphanRemoval = true)
 	@OrderBy("sortOrder ASC")

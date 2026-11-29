@@ -103,13 +103,13 @@ class Hsk30ExamH2Test {
 	void setUp() throws Exception {
 		tearDown();
 
-		// Tạo Teacher
+		// Tạo Admin (tài liệu/đề thi chung toàn hệ thống chỉ do Admin quản lý)
 		registrationService.registerStudent(
-				new RegisterStudentRequest("Giáo viên HSK30", TEACHER_EMAIL, PASSWORD, PASSWORD));
+				new RegisterStudentRequest("Quản trị viên HSK30", TEACHER_EMAIL, PASSWORD, PASSWORD));
 		UserEntity teacher = userRepository.findByEmailIgnoreCase(TEACHER_EMAIL).orElseThrow();
 		teacherId = teacher.getId();
-		RoleEntity teacherRole = roleRepository.findByCode(RoleCode.TEACHER).orElseThrow();
-		userRoleRepository.save(UserRoleEntity.of(teacher, teacherRole, null));
+		RoleEntity adminRole = roleRepository.findByCode(RoleCode.ADMIN).orElseThrow();
+		userRoleRepository.save(UserRoleEntity.of(teacher, adminRole, null));
 
 		// Tạo Student
 		registrationService.registerStudent(

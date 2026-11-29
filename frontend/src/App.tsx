@@ -1,4 +1,5 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { useEffect } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { AuthPage } from './pages/auth/AuthPage'
 import { MainWorkspace } from './pages/dashboard/MainWorkspace'
@@ -25,13 +26,15 @@ import { ClassStudentProgressPage } from './pages/classroom/ClassStudentProgress
 import { SrsReviewPage } from './pages/learning/SrsReviewPage'
 import { ListeningPracticeListPage } from './pages/learning/ListeningPracticeListPage'
 import { ListeningPracticeDetailPage } from './pages/learning/ListeningPracticeDetailPage'
+import { ListeningVideoStudyPage } from './pages/learning/ListeningVideoStudyPage'
 import { HanziWritingPracticePage } from './pages/learning/HanziWritingPracticePage'
 import { PronunciationPracticePage } from './pages/learning/PronunciationPracticePage'
 import { AiLearningAssistantPage } from './pages/learning/AiLearningAssistantPage'
 import { PrivateVocabManagementPage } from './pages/teacher/PrivateVocabManagementPage'
 import { AddWordsToVocabSetPage } from './pages/teacher/AddWordsToVocabSetPage'
-import { MockExamManagementPage } from './pages/teacher/MockExamManagementPage'
 import { Hsk30ExamManagementPage } from './pages/teacher/Hsk30ExamManagementPage'
+import { Hsk30ExamEditorPage } from './pages/teacher/Hsk30ExamEditorPage'
+import { Hsk30ExamOverviewPage } from './pages/learning/Hsk30ExamOverviewPage'
 import { Hsk30TakeExamPage } from './pages/learning/Hsk30TakeExamPage'
 import { StudentVocabSetsPage } from './pages/learning/StudentVocabSetsPage'
 import { StudentWordsListPage } from './pages/learning/StudentWordsListPage'
@@ -49,6 +52,15 @@ import { AppLayout } from './layouts/AppLayout'
 
 function AppRoutes() {
   const { isLoggedIn, user } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  // Đảm bảo luôn reset đường dẫn về '/' khi đăng xuất hoặc hết phiên đăng nhập
+  useEffect(() => {
+    if (!isLoggedIn && location.pathname !== '/') {
+      navigate('/', { replace: true })
+    }
+  }, [isLoggedIn, location.pathname, navigate])
 
   if (!isLoggedIn) {
     return <AuthPage />
@@ -63,7 +75,6 @@ function AppRoutes() {
         <Route path="/progress" element={<PersonalProgressPage />} />
         <Route path="/history" element={<SubmissionHistoryPage />} />
         <Route path="/roadmap" element={<HskRoadmapPage />} />
-        <Route path="/srs/review" element={<SrsReviewPage />} />
         <Route path="/listening" element={<ListeningPracticeListPage />} />
         <Route path="/listening/:id" element={<ListeningPracticeDetailPage />} />
         <Route path="/writing" element={<HanziWritingPracticePage />} />
@@ -74,28 +85,28 @@ function AppRoutes() {
         <Route path="/vocab-sets" element={isTeacher ? <TeacherVocabSetsPage /> : <StudentVocabSetsPage />} />
         <Route path="/words" element={<StudentWordsListPage />} />
         <Route path="/practice" element={<PracticeHubPage />} />
-        <Route path="/practice/flashcard" element={<VocabFlashcardPracticePage />} />
-        <Route path="/practice/quiz" element={<VocabQuizPracticePage />} />
-        <Route path="/practice/match" element={<VocabMatchPracticePage />} />
-        <Route path="/practice/writing" element={<VocabWritingPracticePage />} />
-        <Route path="/practice/writing/pdf" element={<VocabWritingPdfPage />} />
-        <Route path="/practice/typing" element={<VocabTypingPracticePage />} />
-        <Route path="/practice/dictation" element={<VocabDictationPracticePage />} />
         <Route path="/vocab-sets/:vocabSetId/add-words" element={<AddWordsToVocabSetPage />} />
         <Route path="/teacher/private-vocab" element={<PrivateVocabManagementPage />} />
         <Route path="/private-vocab" element={<PrivateVocabManagementPage />} />
         <Route path="/questions" element={<QuestionBankPage />} />
         <Route path="/exercises" element={<ExerciseManagementPage />} />
-        <Route path="/mock-exams" element={<MockExamManagementPage />} />
+        <Route path="/mock-exams" element={isTeacher ? <Navigate to="/exercises" replace /> : <Navigate to="/hsk30/exams" replace />} />
         <Route path="/mock-exams/history" element={<MockExamHistoryPage />} />
         <Route path="/hsk30/exams" element={<Hsk30ExamManagementPage />} />
-        <Route path="/hsk30/exams/:id/take" element={<Hsk30TakeExamPage />} />
+        <Route path="/hsk30/exams/:id" element={<Hsk30ExamOverviewPage />} />
+        <Route
+          path="/hsk30/exams/:id/edit"
+          element={
+            isTeacher || user?.roles.includes('ADMIN')
+              ? <Hsk30ExamEditorPage />
+              : <Navigate to="/hsk30/exams" replace />
+          }
+        />
         <Route path="/classes/create" element={<CreateClassPage />} />
         <Route path="/classes/join" element={<JoinClassPage />} />
         <Route path="/classes/:classId" element={<ClassDetailPage />} />
         <Route path="/classes/:classId/gradebook" element={<ClassGradebookPage />} />
         <Route path="/classes/:classId/students/:studentId" element={<ClassStudentProgressPage />} />
-        <Route path="/classes/:classId/assignments/:assignmentId/take" element={<TakeAssignmentPage />} />
         <Route path="/classes/:classId/assignments/:assignmentId/submissions" element={<AssignmentSubmissionsPage />} />
         <Route path="/classes/:classId/assignments/:assignmentId/submissions/:submissionId" element={<StudentSubmissionDetailPage />} />
         <Route path="/profile" element={<UserProfilePage />} />
@@ -103,6 +114,17 @@ function AppRoutes() {
         <Route path="/vocab-search" element={<VocabSearchPage />} />
         <Route path="/materials" element={<MaterialManagementPage />} />
       </Route>
+      <Route path="/practice/flashcard" element={<VocabFlashcardPracticePage />} />
+      <Route path="/practice/quiz" element={<VocabQuizPracticePage />} />
+      <Route path="/practice/match" element={<VocabMatchPracticePage />} />
+      <Route path="/practice/writing" element={<VocabWritingPracticePage />} />
+      <Route path="/practice/writing/pdf" element={<VocabWritingPdfPage />} />
+      <Route path="/practice/typing" element={<VocabTypingPracticePage />} />
+      <Route path="/practice/dictation" element={<VocabDictationPracticePage />} />
+      <Route path="/srs/review" element={<SrsReviewPage />} />
+      <Route path="/listening/videos/:id" element={<ListeningVideoStudyPage />} />
+      <Route path="/classes/:classId/assignments/:assignmentId/take" element={<TakeAssignmentPage />} />
+      <Route path="/hsk30/exams/:id/take" element={<Hsk30TakeExamPage />} />
       <Route path="/materials/:materialId/present" element={<MaterialPresentationPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -18,9 +18,18 @@ import {
 import { useAuth } from '../../context/AuthContext'
 import {
   downloadOriginalMaterial,
+  fetchProtectedSlideBlob,
   getMaterialDetail,
   type MaterialDetail,
 } from '../../api/material'
+import {
+  evictMaterialCache,
+  getCachedMaterialDetail,
+  loadPresentationState,
+  prefetchSlideBlob,
+  savePresentationState,
+  setCachedMaterialDetail,
+} from '../../utils/materialCache'
 import { ProtectedSlideCanvas } from '../../components/material/ProtectedSlideCanvas'
 import { ProtectedPdfViewer } from '../../components/material/ProtectedPdfViewer'
 
@@ -33,41 +42,75 @@ export const MaterialPresentationPage: React.FC = () => {
 
   const numericId = Number(materialId)
   const classIdParam = searchParams.get('classId')
+  const userId = user?.id
 
-  const [detail, setDetail] = useState<MaterialDetail | null>(null)
-  const [loading, setLoading] = useState(true)
+  const initialViewState = loadPresentationState(userId, numericId)
+  const cachedDetail = getCachedMaterialDetail(userId, numericId)
+
+  const [detail, setDetail] = useState<MaterialDetail | null>(cachedDetail)
+  const [loading, setLoading] = useState(!cachedDetail)
   const [error, setError] = useState<string | null>(null)
 
-  const [currentPage, setCurrentPage] = useState(1)
+  const [currentPage, setCurrentPage] = useState(() => initialViewState?.currentPage ?? 1)
   const [pdfNumPages, setPdfNumPages] = useState(0)
   const [scrollRequestKey, setScrollRequestKey] = useState(0)
-  const [pageInput, setPageInput] = useState('1')
-  const [zoom, setZoom] = useState(1)
+  const [pageInput, setPageInput] = useState(() => String(initialViewState?.currentPage ?? 1))
+  const [zoom, setZoom] = useState(() => initialViewState?.zoom ?? 1)
   const [showThumbs, setShowThumbs] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+    initialViewState?.showThumbs !== undefined
+      ? initialViewState.showThumbs
+      : typeof window !== 'undefined'
+        ? window.innerWidth >= 1024
+        : true
   )
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [downloading, setDownloading] = useState(false)
 
   const stageContainerRef = useRef<HTMLDivElement | null>(null)
   const touchStartRef = useRef<{ x: number; y: number } | null>(null)
+  const initialScrollTopRef = useRef<number>(initialViewState?.scrollTop ?? 0)
+  const detailVersionRef = useRef<string | null>(cachedDetail?.updatedAt ?? null)
 
   const loadDetail = useCallback(async () => {
     if (!token || !numericId) return
     try {
       const data = await getMaterialDetail(token, numericId)
+      if (detailVersionRef.current && detailVersionRef.current !== data.updatedAt) {
+        evictMaterialCache(userId, numericId)
+      }
+      detailVersionRef.current = data.updatedAt
+      setCachedMaterialDetail(userId, data)
       setDetail(data)
       setError(null)
+      if (data.totalPages > 0) {
+        setCurrentPage((prev) => Math.max(1, Math.min(data.totalPages, prev)))
+      }
     } catch (err) {
+      evictMaterialCache(userId, numericId)
+      setDetail(null)
       setError(err instanceof Error ? err.message : 'Không thể mở giáo trình')
     } finally {
       setLoading(false)
     }
-  }, [token, numericId])
+  }, [token, userId, numericId])
 
   useEffect(() => {
     loadDetail()
   }, [loadDetail])
+
+  // Lưu trạng thái trang, mức zoom và thanh thumbnail để khi thoát ra vào lại không bị reset về trang 1
+  useEffect(() => {
+    if (!numericId) return
+    savePresentationState(userId, numericId, { currentPage, zoom, showThumbs })
+  }, [userId, numericId, currentPage, zoom, showThumbs])
+
+  const handlePdfScrollTopChange = useCallback(
+    (scrollTop: number) => {
+      if (!numericId) return
+      savePresentationState(userId, numericId, { scrollTop })
+    },
+    [userId, numericId]
+  )
 
   // Poll nếu giáo trình đang ở trạng thái PROCESSING
   useEffect(() => {
@@ -83,10 +126,29 @@ export const MaterialPresentationPage: React.FC = () => {
   }, [currentPage])
 
   const isPdf = detail?.fileType === 'PDF'
+  const cacheVersion = detail?.updatedAt || 'v1'
   const totalPages = isPdf && pdfNumPages > 0 ? pdfNumPages : detail?.totalPages || 0
   const protectFromDownload = detail ? !detail.canDownload : true
   const watermarkText =
     protectFromDownload && user ? `${user.fullName} • ${user.email}` : undefined
+
+  // Tải ngầm 2 slide kế tiếp và 1 slide trước đó sau khi ưu tiên slide hiện tại để bấm chuyển trang tức thì
+  useEffect(() => {
+    if (!token || !detail || isPdf || detail.status !== 'READY' || detail.totalPages <= 1) {
+      return
+    }
+    const timer = window.setTimeout(() => {
+      const neighbors = [currentPage + 1, currentPage + 2, currentPage - 1].filter(
+        (p) => p >= 1 && p <= detail.totalPages
+      )
+      for (const pageNum of neighbors) {
+        prefetchSlideBlob(userId, detail.id, detail.updatedAt, pageNum, () =>
+          fetchProtectedSlideBlob(token, detail.id, pageNum)
+        )
+      }
+    }, 120)
+    return () => window.clearTimeout(timer)
+  }, [token, userId, detail, isPdf, currentPage])
 
   const goToPage = useCallback(
     (target: number) => {
@@ -333,9 +395,12 @@ export const MaterialPresentationPage: React.FC = () => {
                   <div className="pointer-events-none overflow-hidden rounded-lg">
                     <ProtectedSlideCanvas
                       token={token}
+                      userId={userId}
                       materialId={detail.id}
+                      cacheVersion={cacheVersion}
                       pageNumber={p.pageNumber}
                       protectFromDownload={protectFromDownload}
+                      lazy
                     />
                   </div>
                   <span
@@ -356,9 +421,13 @@ export const MaterialPresentationPage: React.FC = () => {
           <main className="relative flex-1 overflow-hidden bg-slate-950">
             <ProtectedPdfViewer
               token={token}
+              userId={userId}
               materialId={detail.id}
+              cacheVersion={cacheVersion}
               zoom={zoom}
               currentPage={currentPage}
+              initialScrollTop={initialScrollTopRef.current}
+              onScrollTopChange={handlePdfScrollTopChange}
               onTotalPages={setPdfNumPages}
               onVisiblePageChange={setCurrentPage}
               protectFromDownload={protectFromDownload}
@@ -415,7 +484,9 @@ export const MaterialPresentationPage: React.FC = () => {
             >
               <ProtectedSlideCanvas
                 token={token}
+                userId={userId}
                 materialId={detail.id}
+                cacheVersion={cacheVersion}
                 pageNumber={currentPage}
                 zoom={zoom}
                 protectFromDownload={protectFromDownload}
@@ -471,9 +542,12 @@ export const MaterialPresentationPage: React.FC = () => {
                 <div className="pointer-events-none overflow-hidden rounded">
                   <ProtectedSlideCanvas
                     token={token}
+                    userId={userId}
                     materialId={detail.id}
+                    cacheVersion={cacheVersion}
                     pageNumber={p.pageNumber}
                     protectFromDownload={protectFromDownload}
+                    lazy
                   />
                 </div>
                 <span className="text-center text-[10px] font-bold text-slate-300">

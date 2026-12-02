@@ -8,6 +8,7 @@ import {
   installAuthFetchInterceptor,
   isJwtExpired,
 } from '../utils/authSession'
+import { clearAllMaterialCaches } from '../utils/materialCache'
 
 // Kích hoạt interceptor sớm ngay khi module được nạp
 installAuthFetchInterceptor()
@@ -49,6 +50,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const handleAuthExpired = (event: Event) => {
       const customEvent = event as CustomEvent<{ message?: string }>
+      clearAllMaterialCaches()
       setSession(null)
       setSessionExpiredNotice(
         customEvent.detail?.message || 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.'
@@ -79,6 +81,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
 
   const logout = async () => {
+    clearAllMaterialCaches()
     setSessionExpiredNotice(null)
     setSession(null)
     localStorage.removeItem(AUTH_STORAGE_KEY)

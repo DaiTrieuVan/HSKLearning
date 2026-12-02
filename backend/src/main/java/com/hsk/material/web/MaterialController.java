@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.List;
 
+import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -34,6 +35,7 @@ import com.hsk.material.dto.UpdateClassMaterialDownloadRequest;
 import com.hsk.material.dto.UpdateMaterialRequest;
 import com.hsk.material.service.MaterialService;
 import com.hsk.material.service.MaterialService.DownloadedMaterial;
+import com.hsk.material.service.MaterialService.StoredMaterialResource;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -173,32 +175,32 @@ public class MaterialController {
 	}
 
 	@GetMapping("/materials/{id}/slides/{pageNumber}/image")
-	@Operation(summary = "Tải ảnh PNG của một trang slide PowerPoint phục vụ trình chiếu trên canvas")
-	public ResponseEntity<byte[]> getSlideImage(
+	@Operation(summary = "Stream ảnh slide PowerPoint (JPEG/PNG) phục vụ trình chiếu trên canvas")
+	public ResponseEntity<Resource> getSlideImage(
 			@PathVariable Long id,
 			@PathVariable int pageNumber,
 			Principal principal) {
-		byte[] pngBytes = materialService.readSlideImage(principal.getName(), id, pageNumber);
+		StoredMaterialResource slide = materialService.loadSlideImageResource(principal.getName(), id, pageNumber);
 		return ResponseEntity.ok()
-				.contentType(MediaType.IMAGE_PNG)
+				.contentType(slide.mediaType())
 				.cacheControl(CacheControl.noStore())
 				.header("X-Content-Type-Options", "nosniff")
 				.header(HttpHeaders.CONTENT_DISPOSITION, "inline")
-				.body(pngBytes);
+				.body(slide.resource());
 	}
 
 	@GetMapping("/materials/{id}/document")
-	@Operation(summary = "Stream dữ liệu PDF nội tuyến để frontend tự render lên canvas (không lộ file URL)")
-	public ResponseEntity<byte[]> getPdfDocumentStream(
+	@Operation(summary = "Stream trực tiếp dữ liệu PDF từ ổ đĩa để frontend tự render lên canvas (không nạp hết vào heap)")
+	public ResponseEntity<Resource> getPdfDocumentStream(
 			@PathVariable Long id,
 			Principal principal) {
-		byte[] pdfBytes = materialService.readPdfDocument(principal.getName(), id);
+		Resource pdfResource = materialService.loadPdfDocumentResource(principal.getName(), id);
 		return ResponseEntity.ok()
 				.contentType(MediaType.APPLICATION_PDF)
 				.cacheControl(CacheControl.noStore())
 				.header("X-Content-Type-Options", "nosniff")
 				.header(HttpHeaders.CONTENT_DISPOSITION, "inline")
-				.body(pdfBytes);
+				.body(pdfResource);
 	}
 
 	@GetMapping("/materials/{id}/download")

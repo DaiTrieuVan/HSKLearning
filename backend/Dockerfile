@@ -18,8 +18,10 @@ RUN mvn clean package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
-# Cài đặt các gói font và thư viện đồ họa hệ thống cho Alpine Linux (hỗ trợ xử lý tệp đồ họa, PDF)
-RUN apk add --no-cache fontconfig freetype ttf-dejavu
+# Cài đặt font hệ thống (Latin/Tiếng Việt/Pinyin + đầy đủ Hán tự CJK) và Fontconfig để render PPTX không bị lỗi ô vuông
+RUN apk add --no-cache fontconfig freetype ttf-dejavu ttf-liberation font-noto-cjk
+COPY docker/fonts-local.conf /etc/fonts/local.conf
+RUN fc-cache -fv
 
 # Tạo user không có đặc quyền root để tăng tính bảo mật
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup

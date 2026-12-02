@@ -1,14 +1,19 @@
 import React, { useEffect, useState } from 'react'
-import { X, Upload, FileText, Presentation, Lock, Download, Loader2, AlertCircle } from 'lucide-react'
+import { X, Upload, FileText, Presentation, Lock, Download, Loader2, AlertCircle, Globe, BookMarked } from 'lucide-react'
 import {
   uploadMaterial,
   updateMaterial,
   type MaterialSummary,
 } from '../../api/material'
+import { getHskLevels, getLessonsByLevel, type HskLevelItem, type LessonItem } from '../../api/content'
 
 interface MaterialUploadDrawerProps {
   open: boolean
   token: string
+  isAdmin?: boolean
+  presetPublic?: boolean
+  presetHskLevel?: number | null
+  presetLessonId?: number | null
   editingMaterial?: MaterialSummary | null
   onClose: () => void
   onSaved: (material: MaterialSummary) => void
@@ -25,6 +30,10 @@ function formatBytes(bytes: number): string {
 export const MaterialUploadDrawer: React.FC<MaterialUploadDrawerProps> = ({
   open,
   token,
+  isAdmin = false,
+  presetPublic = false,
+  presetHskLevel = null,
+  presetLessonId = null,
   editingMaterial,
   onClose,
   onSaved,
@@ -36,6 +45,11 @@ export const MaterialUploadDrawer: React.FC<MaterialUploadDrawerProps> = ({
   const [description, setDescription] = useState('')
   const [hskLevel, setHskLevel] = useState<string>('')
   const [defaultAllowDownload, setDefaultAllowDownload] = useState(false)
+  const [isPublic, setIsPublic] = useState(false)
+  const [lessonId, setLessonId] = useState<string>('')
+  const [hskLevels, setHskLevels] = useState<HskLevelItem[]>([])
+  const [levelLessons, setLevelLessons] = useState<LessonItem[]>([])
+  const [loadingLessons, setLoadingLessons] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -47,17 +61,47 @@ export const MaterialUploadDrawer: React.FC<MaterialUploadDrawerProps> = ({
       setDescription(editingMaterial.description || '')
       setHskLevel(editingMaterial.hskLevel != null ? String(editingMaterial.hskLevel) : '')
       setDefaultAllowDownload(editingMaterial.defaultAllowDownload)
+      setIsPublic(Boolean(editingMaterial.isPublic))
+      setLessonId(editingMaterial.lessonId != null ? String(editingMaterial.lessonId) : '')
       setFile(null)
     } else {
       setTitle('')
       setDescription('')
-      setHskLevel('')
+      setHskLevel(presetHskLevel != null ? String(presetHskLevel) : '')
       setDefaultAllowDownload(false)
+      setIsPublic(isAdmin ? presetPublic : false)
+      setLessonId(presetLessonId != null ? String(presetLessonId) : '')
       setFile(null)
     }
     setError(null)
     setSubmitting(false)
-  }, [open, editingMaterial])
+  }, [open, editingMaterial, isAdmin, presetPublic, presetHskLevel, presetLessonId])
+
+  useEffect(() => {
+    if (!open || !isAdmin) return
+    getHskLevels({ includeHidden: true, token })
+      .then((list) => setHskLevels(list))
+      .catch(() => setHskLevels([]))
+  }, [open, isAdmin, token])
+
+  useEffect(() => {
+    if (!open || !isAdmin) return
+    const lvlNum = hskLevel ? Number(hskLevel) : null
+    if (!lvlNum) {
+      setLevelLessons([])
+      return
+    }
+    const matchedLevel = hskLevels.find((l) => l.levelNumber === lvlNum)
+    if (!matchedLevel) {
+      setLevelLessons([])
+      return
+    }
+    setLoadingLessons(true)
+    getLessonsByLevel(matchedLevel.id, token, true)
+      .then((list) => setLevelLessons(list))
+      .catch(() => setLevelLessons([]))
+      .finally(() => setLoadingLessons(false))
+  }, [open, isAdmin, hskLevel, hskLevels, token])
 
   useEffect(() => {
     if (!open) return
@@ -100,6 +144,7 @@ export const MaterialUploadDrawer: React.FC<MaterialUploadDrawerProps> = ({
     }
 
     const parsedLevel = hskLevel ? Number(hskLevel) : null
+    const parsedLessonId = isAdmin && lessonId ? Number(lessonId) : null
 
     setSubmitting(true)
     try {
@@ -110,6 +155,13 @@ export const MaterialUploadDrawer: React.FC<MaterialUploadDrawerProps> = ({
           description: description.trim() || null,
           hskLevel: parsedLevel,
           defaultAllowDownload,
+          ...(isAdmin
+            ? {
+                isPublic,
+                lessonId: parsedLessonId,
+                clearLesson: parsedLessonId === null,
+              }
+            : {}),
         })
       } else {
         if (!file) {
@@ -123,6 +175,12 @@ export const MaterialUploadDrawer: React.FC<MaterialUploadDrawerProps> = ({
           description: description.trim() || undefined,
           hskLevel: parsedLevel,
           defaultAllowDownload,
+          ...(isAdmin
+            ? {
+                isPublic,
+                lessonId: parsedLessonId,
+              }
+            : {}),
         })
       }
       onSaved(saved)
@@ -289,6 +347,68 @@ export const MaterialUploadDrawer: React.FC<MaterialUploadDrawerProps> = ({
                 className="w-full resize-none rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
+
+            {isAdmin && (
+              <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <div className={`mt-0.5 rounded-lg p-1.5 ${isPublic ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'}`}>
+                      <Globe size={16} />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">
+                        {isPublic ? 'Công khai trên web cho học sinh tự học' : 'Chưa công khai (chỉ quản trị/chia sẻ lớp)'}
+                      </p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                        Khi bật, giáo trình sẽ xuất hiện trong Thư viện giáo trình và ngay trong bài học Lộ trình HSK để mọi học sinh mở xem ngay.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isPublic}
+                    onClick={() => setIsPublic((v) => !v)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                      isPublic ? 'bg-emerald-600' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                        isPublic ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div>
+                  <label htmlFor="material-lesson" className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                    <BookMarked size={14} className="text-emerald-600" />
+                    <span>Gắn vào bài học Lộ trình HSK (tùy chọn)</span>
+                  </label>
+                  <select
+                    id="material-lesson"
+                    value={lessonId}
+                    onChange={(e) => setLessonId(e.target.value)}
+                    disabled={!hskLevel || loadingLessons}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                  >
+                    <option value="">
+                      {!hskLevel
+                        ? 'Chọn Cấp độ HSK ở trên trước để chọn bài học'
+                        : loadingLessons
+                          ? 'Đang tải danh sách bài học...'
+                          : 'Không gắn bài học cụ thể (chỉ hiện ở Thư viện chung)'}
+                    </option>
+                    {levelLessons.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        #{l.sortOrder} - {l.title} {l.hidden ? '(Đang ẩn)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
 
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
               <div className="flex items-start justify-between gap-3">

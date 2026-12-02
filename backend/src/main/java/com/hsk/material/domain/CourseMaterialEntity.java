@@ -9,6 +9,7 @@ import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import com.hsk.account.domain.UserEntity;
+import com.hsk.content.domain.LessonEntity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -54,6 +55,11 @@ public class CourseMaterialEntity {
 	@Column(name = "hsk_level")
 	private Integer hskLevel;
 
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "lesson_id")
+	@OnDelete(action = OnDeleteAction.SET_NULL)
+	private LessonEntity lesson;
+
 	@Enumerated(EnumType.STRING)
 	@Column(name = "file_type", nullable = false, length = 16)
 	private MaterialFileType fileType;
@@ -79,6 +85,9 @@ public class CourseMaterialEntity {
 
 	@Column(name = "default_allow_download", nullable = false)
 	private boolean defaultAllowDownload;
+
+	@Column(name = "is_public", nullable = false)
+	private boolean publicMaterial = false;
 
 	@CreatedDate
 	@Column(name = "created_at", nullable = false, updatable = false)
@@ -118,6 +127,11 @@ public class CourseMaterialEntity {
 		this.description = description;
 		this.hskLevel = hskLevel;
 		this.defaultAllowDownload = defaultAllowDownload;
+	}
+
+	public void updatePublicSettings(boolean publicMaterial, LessonEntity lesson) {
+		this.publicMaterial = publicMaterial;
+		this.lesson = lesson;
 	}
 
 	public void markProcessing() {

@@ -26,6 +26,7 @@ import {
   ChevronRight,
   X,
   Presentation,
+  Library,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { getSrsSummary, type SrsSummary } from '../api/srs'
@@ -309,6 +310,17 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 {!isCollapsed && <span>Lộ trình HSK</span>}
               </button>
 
+              {/* 2.1. Thư viện giáo trình công khai (PDF / PPTX) */}
+              <button
+                type="button"
+                onClick={() => navigate('/materials/library')}
+                style={navItemStyle(isActive('/materials/library'))}
+                title={isCollapsed ? 'Thư viện giáo trình' : undefined}
+              >
+                <Library size={20} style={{ flexShrink: 0, color: isActive('/materials/library') ? 'var(--primary)' : '#64748b' }} />
+                {!isCollapsed && <span>Thư viện giáo trình</span>}
+              </button>
+
               {/* 3.1. Luyện nghe hiểu (HTT-10-CN-001) */}
               <button
                 type="button"
@@ -463,6 +475,36 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               >
                 <ShieldCheck size={20} style={{ flexShrink: 0, color: isActive('/') ? 'var(--primary)' : '#64748b' }} />
                 {!isCollapsed && <span>Bảng điều khiển Admin</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/admin/roadmap')}
+                style={navItemStyle(isActive('/admin/roadmap'))}
+                title={isCollapsed ? 'Quản trị Lộ trình HSK' : undefined}
+              >
+                <BookMarked size={20} style={{ flexShrink: 0, color: isActive('/admin/roadmap') ? 'var(--primary)' : '#64748b' }} />
+                {!isCollapsed && <span>Quản trị Lộ trình HSK</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/materials')}
+                style={navItemStyle(isActive('/materials'))}
+                title={isCollapsed ? 'Giáo trình hệ thống' : undefined}
+              >
+                <Presentation size={20} style={{ flexShrink: 0, color: isActive('/materials') ? 'var(--primary)' : '#64748b' }} />
+                {!isCollapsed && <span>Giáo trình hệ thống</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/listening')}
+                style={navItemStyle(isActive('/listening'))}
+                title={isCollapsed ? 'Kho luyện nghe' : undefined}
+              >
+                <Headphones size={20} style={{ flexShrink: 0, color: isActive('/listening') ? 'var(--primary)' : '#64748b' }} />
+                {!isCollapsed && <span>Kho luyện nghe</span>}
               </button>
 
               <button

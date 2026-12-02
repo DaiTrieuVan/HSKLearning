@@ -18,9 +18,15 @@ import {
   Check,
   RotateCcw,
   Award,
+  Presentation,
+  FileText,
+  Play,
+  Lock,
+  Download,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { getLessonStudy, type LessonStudyData, type VocabularyItem } from '../../api/content'
+import { getPublicMaterials, type MaterialSummary } from '../../api/material'
 import {
   getLessonProgress,
   markLessonComplete,
@@ -40,8 +46,9 @@ export const LessonStudyPage: React.FC = () => {
   const [errorStatus, setErrorStatus] = useState<number | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  // Active tab: 'VOCAB' | 'GRAMMAR' | 'FLASHCARD'
-  const [activeTab, setActiveTab] = useState<'VOCAB' | 'GRAMMAR' | 'FLASHCARD'>('VOCAB')
+  // Active tab: 'VOCAB' | 'GRAMMAR' | 'MATERIALS' | 'FLASHCARD'
+  const [activeTab, setActiveTab] = useState<'VOCAB' | 'GRAMMAR' | 'MATERIALS' | 'FLASHCARD'>('VOCAB')
+  const [lessonMaterials, setLessonMaterials] = useState<MaterialSummary[]>([])
 
   // Lesson completion states (HTT-04-CN-004)
   const [progressData, setProgressData] = useState<LessonProgressResponse | null>(null)
@@ -112,13 +119,15 @@ export const LessonStudyPage: React.FC = () => {
           return
         }
 
-        const [data, prog] = await Promise.all([
+        const [data, prog, mats] = await Promise.all([
           getLessonStudy(idNum, token || undefined),
           token ? getLessonProgress(idNum, token).catch(() => null) : Promise.resolve(null),
+          token ? getPublicMaterials(token, { lessonId: idNum }).catch(() => [] as MaterialSummary[]) : Promise.resolve([] as MaterialSummary[]),
         ])
         if (isMounted) {
           setLessonData(data)
           setProgressData(prog)
+          setLessonMaterials(mats)
           // TC-03: If grammar points are empty, default to VOCAB tab
           setActiveTab('VOCAB')
         }
@@ -536,6 +545,20 @@ export const LessonStudyPage: React.FC = () => {
                 <span>Ngữ pháp ({lessonData.grammarPoints.length})</span>
               </button>
             ) : null}
+
+            {lessonMaterials.length > 0 && (
+              <button
+                onClick={() => setActiveTab('MATERIALS')}
+                className={`flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all flex-1 sm:flex-initial ${
+                  activeTab === 'MATERIALS'
+                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
+                    : 'text-gray-600 hover:text-emerald-700 hover:bg-emerald-50'
+                }`}
+              >
+                <Presentation className="w-4 h-4 shrink-0" />
+                <span>Giáo trình ({lessonMaterials.length})</span>
+              </button>
+            )}
 
             <button
               onClick={() => {
@@ -1018,6 +1041,59 @@ export const LessonStudyPage: React.FC = () => {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* TAB: GIÁO TRÌNH / SLIDE ĐÍNH KÈM BÀI HỌC */}
+        {activeTab === 'MATERIALS' && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {lessonMaterials.map((mat) => {
+              const isPdf = mat.fileType === 'PDF'
+              return (
+                <div
+                  key={mat.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div
+                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                          isPdf ? 'bg-rose-50 text-rose-600' : 'bg-amber-50 text-amber-600'
+                        }`}
+                      >
+                        {isPdf ? <FileText className="h-5 w-5" /> : <Presentation className="h-5 w-5" />}
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
+                          mat.defaultAllowDownload
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'border-slate-200 bg-slate-50 text-slate-600'
+                        }`}
+                      >
+                        {mat.defaultAllowDownload ? <Download className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                        {mat.defaultAllowDownload ? 'Cho tải' : 'Chỉ xem'}
+                      </span>
+                    </div>
+                    <h3 className="mt-3 text-base font-bold text-slate-900">{mat.title}</h3>
+                    {mat.description && (
+                      <p className="mt-1 line-clamp-2 text-xs text-slate-500">{mat.description}</p>
+                    )}
+                    <p className="mt-2 text-xs font-medium text-slate-500">
+                      {mat.fileType} • {mat.totalPages} trang
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/materials/${mat.id}/present`)}
+                    className="mt-4 inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700"
+                  >
+                    <Play className="h-4 w-4" />
+                    <span>Mở trình chiếu học ngay</span>
+                  </button>
+                </div>
+              )
+            })}
           </div>
         )}
 

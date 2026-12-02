@@ -12,6 +12,8 @@ export interface MaterialSummary {
   title: string
   description?: string | null
   hskLevel?: number | null
+  lessonId?: number | null
+  lessonTitle?: string | null
   fileType: MaterialFileType
   originalFilename: string
   fileSizeBytes: number
@@ -19,6 +21,7 @@ export interface MaterialSummary {
   status: MaterialStatus
   errorMessage?: string | null
   defaultAllowDownload: boolean
+  isPublic: boolean
   sharedClassCount: number
   createdAt: string
   updatedAt: string
@@ -37,6 +40,8 @@ export interface MaterialDetail {
   title: string
   description?: string | null
   hskLevel?: number | null
+  lessonId?: number | null
+  lessonTitle?: string | null
   fileType: MaterialFileType
   originalFilename: string
   fileSizeBytes: number
@@ -44,6 +49,7 @@ export interface MaterialDetail {
   status: MaterialStatus
   errorMessage?: string | null
   defaultAllowDownload: boolean
+  isPublic: boolean
   canDownload: boolean
   owner: boolean
   pages: MaterialPageInfo[]
@@ -89,6 +95,8 @@ export interface UploadMaterialPayload {
   description?: string
   hskLevel?: number | null
   defaultAllowDownload: boolean
+  isPublic?: boolean
+  lessonId?: number | null
 }
 
 export interface UpdateMaterialPayload {
@@ -96,6 +104,9 @@ export interface UpdateMaterialPayload {
   description?: string | null
   hskLevel?: number | null
   defaultAllowDownload?: boolean
+  isPublic?: boolean
+  lessonId?: number | null
+  clearLesson?: boolean
 }
 
 function authHeaders(token: string, json = false): HeadersInit {
@@ -125,6 +136,12 @@ export async function uploadMaterial(
     form.append('hskLevel', String(payload.hskLevel))
   }
   form.append('defaultAllowDownload', String(payload.defaultAllowDownload))
+  if (payload.isPublic != null) {
+    form.append('isPublic', String(payload.isPublic))
+  }
+  if (payload.lessonId != null) {
+    form.append('lessonId', String(payload.lessonId))
+  }
 
   const response = await fetch(`${API_BASE}/materials`, {
     method: 'POST',
@@ -139,7 +156,13 @@ export async function uploadMaterial(
 
 export async function getMyMaterials(
   token: string,
-  filters?: { keyword?: string; hskLevel?: number | null; fileType?: MaterialFileType | '' }
+  filters?: {
+    keyword?: string
+    hskLevel?: number | null
+    fileType?: MaterialFileType | ''
+    scope?: 'ALL' | 'PUBLIC' | 'MINE'
+    lessonId?: number | null
+  }
 ): Promise<MaterialSummary[]> {
   const params = new URLSearchParams()
   if (filters?.keyword?.trim()) {
@@ -151,6 +174,12 @@ export async function getMyMaterials(
   if (filters?.fileType) {
     params.set('fileType', filters.fileType)
   }
+  if (filters?.scope) {
+    params.set('scope', filters.scope)
+  }
+  if (filters?.lessonId != null) {
+    params.set('lessonId', String(filters.lessonId))
+  }
   const qs = params.toString()
   const url = `${API_BASE}/materials${qs ? `?${qs}` : ''}`
   const response = await fetch(url, {
@@ -158,6 +187,39 @@ export async function getMyMaterials(
   })
   if (!response.ok) {
     await throwApiErrorFromResponse(response, 'FETCH_MATERIALS_FAILED', 'Không thể tải danh sách giáo trình')
+  }
+  return (await response.json()) as MaterialSummary[]
+}
+
+export async function getPublicMaterials(
+  token: string,
+  filters?: {
+    keyword?: string
+    hskLevel?: number | null
+    fileType?: MaterialFileType | ''
+    lessonId?: number | null
+  }
+): Promise<MaterialSummary[]> {
+  const params = new URLSearchParams()
+  if (filters?.keyword?.trim()) {
+    params.set('keyword', filters.keyword.trim())
+  }
+  if (filters?.hskLevel != null) {
+    params.set('hskLevel', String(filters.hskLevel))
+  }
+  if (filters?.fileType) {
+    params.set('fileType', filters.fileType)
+  }
+  if (filters?.lessonId != null) {
+    params.set('lessonId', String(filters.lessonId))
+  }
+  const qs = params.toString()
+  const url = `${API_BASE}/materials/public${qs ? `?${qs}` : ''}`
+  const response = await fetch(url, {
+    headers: authHeaders(token),
+  })
+  if (!response.ok) {
+    await throwApiErrorFromResponse(response, 'FETCH_PUBLIC_MATERIALS_FAILED', 'Không thể tải thư viện giáo trình công khai')
   }
   return (await response.json()) as MaterialSummary[]
 }

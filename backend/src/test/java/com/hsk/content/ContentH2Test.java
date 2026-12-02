@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -45,12 +46,17 @@ import com.hsk.classroom.repository.ClassJoinAttemptRepository;
 import com.hsk.classroom.repository.ClassMemberEventRepository;
 import com.hsk.classroom.repository.ClassMemberRepository;
 import com.hsk.classroom.repository.ClassRepository;
+import com.hsk.common.audit.AuditLogRepository;
 import com.hsk.content.dto.BatchAddVocabSetItemsRequest;
 import com.hsk.content.dto.CreateGrammarExampleRequest;
 import com.hsk.content.dto.CreateGrammarPointRequest;
+import com.hsk.content.dto.CreateHskLevelRequest;
 import com.hsk.content.dto.CreateLessonRequest;
 import com.hsk.content.dto.CreateVocabSetRequest;
 import com.hsk.content.dto.CreateVocabularyRequest;
+import com.hsk.content.dto.ReorderLessonsRequest;
+import com.hsk.content.dto.UpdateGrammarPointRequest;
+import com.hsk.content.dto.UpdateHskLevelRequest;
 import com.hsk.content.dto.UpdateLessonRequest;
 import com.hsk.content.domain.HskLevelEntity;
 import com.hsk.content.repository.ClassVocabSetRepository;
@@ -112,6 +118,9 @@ class ContentH2Test {
 	private PasswordResetTokenRepository passwordResetTokenRepository;
 
 	@Autowired
+	private AuditLogRepository auditLogRepository;
+
+	@Autowired
 	private LessonRepository lessonRepository;
 
 	@Autowired
@@ -138,6 +147,11 @@ class ContentH2Test {
 	@Autowired
 	private HskLevelRepository levelRepository;
 
+	private static final String ADMIN_EMAIL = "admin_content@test.com";
+
+	private UserEntity adminUser;
+	private String adminToken;
+
 	private UserEntity teacherUser;
 	private String teacherToken;
 
@@ -151,6 +165,13 @@ class ContentH2Test {
 		tearDown();
 		seedHskLevelsIfMissing();
 
+		// Admin registration & role
+		registrationService.registerStudent(
+				new RegisterStudentRequest("Quản Trị Viên", ADMIN_EMAIL, PASSWORD, PASSWORD));
+		adminUser = userRepository.findByEmailIgnoreCase(ADMIN_EMAIL).orElseThrow();
+		RoleEntity adminRole = roleRepository.findByCode(RoleCode.ADMIN).orElseThrow();
+		userRoleRepository.save(UserRoleEntity.of(adminUser, adminRole, null));
+
 		// Teacher registration & role
 		registrationService.registerStudent(
 				new RegisterStudentRequest("Giáo Viên Trương", TEACHER_EMAIL, PASSWORD, PASSWORD));
@@ -163,6 +184,7 @@ class ContentH2Test {
 				new RegisterStudentRequest("Học Sinh Lý", STUDENT_EMAIL, PASSWORD, PASSWORD));
 		studentUser = userRepository.findByEmailIgnoreCase(STUDENT_EMAIL).orElseThrow();
 
+		adminToken = loginAndGetToken(ADMIN_EMAIL, PASSWORD);
 		teacherToken = loginAndGetToken(TEACHER_EMAIL, PASSWORD);
 		studentToken = loginAndGetToken(STUDENT_EMAIL, PASSWORD);
 	}
@@ -199,6 +221,7 @@ class ContentH2Test {
 		classRepository.deleteAll();
 		teacherRequestRepository.deleteAll();
 		passwordResetTokenRepository.deleteAll();
+		auditLogRepository.deleteAll();
 		userRoleRepository.deleteAll();
 		userRepository.deleteAll();
 	}
@@ -224,9 +247,73 @@ class ContentH2Test {
 	}
 
 	@Test
-	@DisplayName("HTT-03-CN-002 & 003: Should create, update, and soft-hide a lesson (QTN-14)")
+	@DisplayName("HTT-03-CN-001: Admin CRUD HSK levels, duplicate validation, visibility toggle, and RBAC")
+	void shouldManageHskLevelsWithAdminRbac() throws Exception {
+		CreateHskLevelRequest req = new CreateHskLevelRequest(
+			"HSK_7_9",
+			"HSK 7-9 - Cao cấp nâng cao",
+			7,
+			"Lộ trình HSK 3.0 bậc cao cấp",
+			11000
+		);
+
+		// Teacher & Student are forbidden from creating HSK levels
+		mockMvc.perform(post("/api/v1/content/levels")
+				.header("Authorization", "Bearer " + teacherToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(req)))
+			.andExpect(status().isForbidden());
+
+		mockMvc.perform(post("/api/v1/content/levels")
+				.header("Authorization", "Bearer " + studentToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(req)))
+			.andExpect(status().isForbidden());
+
+		// Admin creates level
+		String createdJson = mockMvc.perform(post("/api/v1/content/levels")
+				.header("Authorization", "Bearer " + adminToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(req)))
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.code", is("HSK_7_9")))
+			.andExpect(jsonPath("$.levelNumber", is(7)))
+			.andReturn().getResponse().getContentAsString();
+		Long levelId = ((Number) com.jayway.jsonpath.JsonPath.read(createdJson, "$.id")).longValue();
+
+		// Duplicate code/number rejected with 409
+		mockMvc.perform(post("/api/v1/content/levels")
+				.header("Authorization", "Bearer " + adminToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(req)))
+			.andExpect(status().isConflict());
+
+		// Admin updates level
+		UpdateHskLevelRequest updateReq = new UpdateHskLevelRequest(
+			"HSK 7-9 - Chuyên sâu", 7, "Mô tả mới", 11092, null
+		);
+		mockMvc.perform(put("/api/v1/content/levels/" + levelId)
+				.header("Authorization", "Bearer " + adminToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(updateReq)))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.title", is("HSK 7-9 - Chuyên sâu")));
+
+		// Admin hides level -> non-admin cannot see it even with includeHidden=true
+		mockMvc.perform(patch("/api/v1/content/levels/" + levelId + "/visibility")
+				.param("hidden", "true")
+				.header("Authorization", "Bearer " + adminToken))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.hidden", is(true)));
+
+		// Cleanup custom level so tearDown/subsequent tests keep HSK 1-6 clean
+		levelRepository.deleteById(levelId);
+	}
+
+	@Test
+	@DisplayName("HTT-03-CN-002 & 003: Admin creates, updates, reorders, and soft-hides lessons; Teacher/Student forbidden")
 	void shouldCreateAndUpdateAndSoftHideLesson() throws Exception {
-		// 1. Create Lesson
+		// 1. Create Lesson (Teacher forbidden, Admin succeeds)
 		CreateLessonRequest createReq = new CreateLessonRequest(
 			hsk1.getId(),
 			"Bài 3: Bạn là người nước nào?",
@@ -234,8 +321,14 @@ class ContentH2Test {
 			3
 		);
 
-		String response = mockMvc.perform(post("/api/v1/content/lessons")
+		mockMvc.perform(post("/api/v1/content/lessons")
 				.header("Authorization", "Bearer " + teacherToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(createReq)))
+			.andExpect(status().isForbidden());
+
+		String response = mockMvc.perform(post("/api/v1/content/lessons")
+				.header("Authorization", "Bearer " + adminToken)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(createReq)))
 			.andExpect(status().isCreated())
@@ -244,6 +337,25 @@ class ContentH2Test {
 
 		Number lessonIdNum = com.jayway.jsonpath.JsonPath.read(response, "$.id");
 		Long lessonId = lessonIdNum.longValue();
+
+		// Create second lesson to test reorder
+		CreateLessonRequest createReq2 = new CreateLessonRequest(hsk1.getId(), "Bài 4: Gia đình", "Gia đình", 4);
+		String res2 = mockMvc.perform(post("/api/v1/content/lessons")
+				.header("Authorization", "Bearer " + adminToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(createReq2)))
+			.andExpect(status().isCreated())
+			.andReturn().getResponse().getContentAsString();
+		Long lessonId2 = ((Number) com.jayway.jsonpath.JsonPath.read(res2, "$.id")).longValue();
+
+		// Reorder lessons: put lessonId2 before lessonId
+		mockMvc.perform(put("/api/v1/content/levels/" + hsk1.getId() + "/lessons/reorder")
+				.header("Authorization", "Bearer " + adminToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(new ReorderLessonsRequest(List.of(lessonId2, lessonId)))))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$[0].id", is(lessonId2.intValue())))
+			.andExpect(jsonPath("$[0].sortOrder", is(1)));
 
 		// 2. Update Lesson
 		UpdateLessonRequest updateReq = new UpdateLessonRequest(
@@ -254,7 +366,7 @@ class ContentH2Test {
 		);
 
 		mockMvc.perform(put("/api/v1/content/lessons/" + lessonId)
-				.header("Authorization", "Bearer " + teacherToken)
+				.header("Authorization", "Bearer " + adminToken)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(updateReq)))
 			.andExpect(status().isOk())
@@ -262,16 +374,16 @@ class ContentH2Test {
 
 		// 3. Soft-hide Lesson (QTN-14)
 		mockMvc.perform(delete("/api/v1/content/lessons/" + lessonId)
-				.header("Authorization", "Bearer " + teacherToken))
+				.header("Authorization", "Bearer " + adminToken))
 			.andExpect(status().isNoContent());
 
 		// Verify hidden lesson is not in default listing
-		mockMvc.perform(get("/api/v1/content/levels/1/lessons?includeHidden=false"))
+		mockMvc.perform(get("/api/v1/content/levels/" + hsk1.getId() + "/lessons?includeHidden=false"))
 			.andExpect(status().isOk());
 	}
 
 	@Test
-	@DisplayName("HTT-03-CN-004: Should enforce unique (Hanzi, Pinyin) in shared pool (QTN-07)")
+	@DisplayName("HTT-03-CN-004: Should enforce unique (Hanzi, Pinyin) in shared pool (Admin only, QTN-07)")
 	void shouldEnforceUniqueHanziPinyinInSharedPool() throws Exception {
 		CreateVocabularyRequest vocabReq = new CreateVocabularyRequest(
 			"学习",
@@ -286,9 +398,16 @@ class ContentH2Test {
 			false
 		);
 
-		// First creation succeeds
+		// Teacher cannot write directly into shared system pool
 		mockMvc.perform(post("/api/v1/content/vocabularies")
 				.header("Authorization", "Bearer " + teacherToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(vocabReq)))
+			.andExpect(status().isForbidden());
+
+		// First creation succeeds for Admin
+		mockMvc.perform(post("/api/v1/content/vocabularies")
+				.header("Authorization", "Bearer " + adminToken)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(vocabReq)))
 			.andExpect(status().isCreated())
@@ -296,7 +415,7 @@ class ContentH2Test {
 
 		// Duplicate creation fails with 409 CONFLICT (QTN-07)
 		mockMvc.perform(post("/api/v1/content/vocabularies")
-				.header("Authorization", "Bearer " + teacherToken)
+				.header("Authorization", "Bearer " + adminToken)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(vocabReq)))
 			.andExpect(status().isConflict())
@@ -356,17 +475,17 @@ class ContentH2Test {
 		mockMvc.perform(multipart("/api/v1/content/vocabularies/import")
 				.file(file)
 				.param("levelId", String.valueOf(hsk1.getId()))
-				.header("Authorization", "Bearer " + teacherToken))
+				.header("Authorization", "Bearer " + adminToken))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.successCount", greaterThanOrEqualTo(4)));
 	}
 
 	@Test
-	@DisplayName("HTT-03-CN-008: Should create grammar point with examples")
+	@DisplayName("HTT-03-CN-008: Admin should create and update grammar point with examples")
 	void shouldCreateGrammarPointWithExamples() throws Exception {
 		CreateLessonRequest createReq = new CreateLessonRequest(hsk1.getId(), "Bài Ngữ Pháp", "Mô tả", 10);
 		String res = mockMvc.perform(post("/api/v1/content/lessons")
-				.header("Authorization", "Bearer " + teacherToken)
+				.header("Authorization", "Bearer " + adminToken)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(createReq)))
 			.andExpect(status().isCreated())
@@ -384,13 +503,31 @@ class ContentH2Test {
 			)
 		);
 
-		mockMvc.perform(post("/api/v1/content/lessons/" + lessonId + "/grammar")
-				.header("Authorization", "Bearer " + teacherToken)
+		String grammarRes = mockMvc.perform(post("/api/v1/content/lessons/" + lessonId + "/grammar")
+				.header("Authorization", "Bearer " + adminToken)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(req)))
 			.andExpect(status().isCreated())
 			.andExpect(jsonPath("$.title", is("Câu chữ 是 (Shì)")))
-			.andExpect(jsonPath("$.examples", hasSize(2)));
+			.andExpect(jsonPath("$.examples", hasSize(2)))
+			.andReturn().getResponse().getContentAsString();
+		Long grammarId = ((Number) com.jayway.jsonpath.JsonPath.read(grammarRes, "$.id")).longValue();
+
+		UpdateGrammarPointRequest updateGrammar = new UpdateGrammarPointRequest(
+			"Câu chữ 是 (Cập nhật)",
+			"Chủ ngữ + 是 + Tân ngữ",
+			"Giải thích chi tiết hơn về câu chữ 是",
+			1,
+			List.of(new CreateGrammarExampleRequest("她是老师。", "Tā shì lǎoshī.", "Cô ấy là giáo viên.", 1))
+		);
+
+		mockMvc.perform(put("/api/v1/content/grammar/" + grammarId)
+				.header("Authorization", "Bearer " + adminToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(updateGrammar)))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.title", is("Câu chữ 是 (Cập nhật)")))
+			.andExpect(jsonPath("$.examples", hasSize(1)));
 	}
 
 	@Test

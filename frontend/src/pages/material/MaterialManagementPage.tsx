@@ -16,6 +16,8 @@ import {
   RefreshCw,
   Users,
   BookOpen,
+  Globe,
+  BookMarked,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
@@ -41,6 +43,7 @@ export const MaterialManagementPage: React.FC = () => {
   const { user } = useAuth()
   const navigate = useNavigate()
   const token = user?.token || ''
+  const isAdmin = Boolean(user?.roles.includes('ADMIN'))
 
   const [materials, setMaterials] = useState<MaterialSummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -50,6 +53,7 @@ export const MaterialManagementPage: React.FC = () => {
   const [keyword, setKeyword] = useState('')
   const [fileTypeFilter, setFileTypeFilter] = useState<MaterialFileType | ''>('')
   const [hskFilter, setHskFilter] = useState<string>('')
+  const [publicFilter, setPublicFilter] = useState<'ALL' | 'PUBLIC' | 'PRIVATE'>('ALL')
 
   // Drawers & inline states
   const [uploadDrawerOpen, setUploadDrawerOpen] = useState(false)
@@ -110,9 +114,15 @@ export const MaterialManagementPage: React.FC = () => {
       if (levelNum != null && m.hskLevel !== levelNum) {
         return false
       }
+      if (isAdmin && publicFilter === 'PUBLIC' && !m.isPublic) {
+        return false
+      }
+      if (isAdmin && publicFilter === 'PRIVATE' && m.isPublic) {
+        return false
+      }
       return true
     })
-  }, [materials, keyword, fileTypeFilter, hskFilter])
+  }, [materials, keyword, fileTypeFilter, hskFilter, isAdmin, publicFilter])
 
   const handleSavedMaterial = (saved: MaterialSummary) => {
     setMaterials((prev) => {
@@ -208,6 +218,19 @@ export const MaterialManagementPage: React.FC = () => {
                 </option>
               ))}
             </select>
+
+            {isAdmin && (
+              <select
+                value={publicFilter}
+                onChange={(e) => setPublicFilter(e.target.value as 'ALL' | 'PUBLIC' | 'PRIVATE')}
+                aria-label="Lọc theo phạm vi hiển thị"
+                className="col-span-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 focus:border-emerald-500 focus:outline-none sm:col-span-1 sm:w-44"
+              >
+                <option value="ALL">Tất cả phạm vi</option>
+                <option value="PUBLIC">Công khai trên web</option>
+                <option value="PRIVATE">Chưa công khai</option>
+              </select>
+            )}
           </div>
         </div>
 
@@ -352,6 +375,12 @@ export const MaterialManagementPage: React.FC = () => {
                         HSK {m.hskLevel}
                       </span>
                     )}
+                    {m.isPublic && (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white shadow-sm">
+                        <Globe size={11} />
+                        Công khai
+                      </span>
+                    )}
                   </div>
 
                   {/* Download Protection Badge */}
@@ -376,6 +405,15 @@ export const MaterialManagementPage: React.FC = () => {
                   </h3>
                   {m.description && (
                     <p className="mt-1 line-clamp-2 text-xs text-slate-500">{m.description}</p>
+                  )}
+
+                  {m.lessonTitle && (
+                    <div className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">
+                      <BookMarked size={12} className="shrink-0" />
+                      <span className="truncate" title={m.lessonTitle}>
+                        {m.lessonTitle}
+                      </span>
+                    </div>
                   )}
 
                   <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
@@ -528,6 +566,8 @@ export const MaterialManagementPage: React.FC = () => {
       <MaterialUploadDrawer
         open={uploadDrawerOpen}
         token={token}
+        isAdmin={isAdmin}
+        presetPublic={isAdmin}
         editingMaterial={editingMaterial}
         onClose={() => setUploadDrawerOpen(false)}
         onSaved={handleSavedMaterial}

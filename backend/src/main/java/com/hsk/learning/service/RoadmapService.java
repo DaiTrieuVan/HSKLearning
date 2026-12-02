@@ -69,13 +69,35 @@ public class RoadmapService {
 			}
 		}
 
+		// Lấy trước toàn bộ bài học hiển thị của các cấp độ để đếm từ vựng & ngữ pháp theo batch (tránh N+1 query)
+		Map<Long, List<LessonEntity>> lessonsByLevelId = new HashMap<>();
+		List<Long> allLessonIds = new ArrayList<>();
+		for (HskLevelEntity level : visibleLevels) {
+			List<LessonEntity> visibleLessons = lessonRepository.findAllByHskLevelIdAndHiddenFalseOrderBySortOrderAsc(level.getId());
+			lessonsByLevelId.put(level.getId(), visibleLessons);
+			for (LessonEntity lesson : visibleLessons) {
+				allLessonIds.add(lesson.getId());
+			}
+		}
+
+		Map<Long, Integer> vocabCountMap = new HashMap<>();
+		Map<Long, Integer> grammarCountMap = new HashMap<>();
+		if (!allLessonIds.isEmpty()) {
+			for (Object[] row : lessonVocabularyRepository.countByLessonIds(allLessonIds)) {
+				vocabCountMap.put(((Number) row[0]).longValue(), ((Number) row[1]).intValue());
+			}
+			for (Object[] row : grammarPointRepository.countByLessonIds(allLessonIds)) {
+				grammarCountMap.put(((Number) row[0]).longValue(), ((Number) row[1]).intValue());
+			}
+		}
+
 		List<RoadmapLevelDto> levelDtos = new ArrayList<>();
 		int totalCompletedAllLevels = 0;
 		int totalLessonsAllLevels = 0;
 
 		for (HskLevelEntity level : visibleLevels) {
 			// HTT-04-CN-001-TC-03: Bài học đang ẩn không xuất hiện và không tính vào tiến độ
-			List<LessonEntity> visibleLessons = lessonRepository.findAllByHskLevelIdAndHiddenFalseOrderBySortOrderAsc(level.getId());
+			List<LessonEntity> visibleLessons = lessonsByLevelId.getOrDefault(level.getId(), List.of());
 
 			List<RoadmapLessonDto> lessonDtos = new ArrayList<>();
 			int completedInLevel = 0;
@@ -87,8 +109,8 @@ public class RoadmapService {
 					completedInLevel++;
 				}
 
-				int vocabCount = lessonVocabularyRepository.findAllByLessonIdOrderBySortOrderAsc(lesson.getId()).size();
-				int grammarCount = grammarPointRepository.findAllByLessonIdOrderBySortOrderAsc(lesson.getId()).size();
+				int vocabCount = vocabCountMap.getOrDefault(lesson.getId(), 0);
+				int grammarCount = grammarCountMap.getOrDefault(lesson.getId(), 0);
 
 				lessonDtos.add(new RoadmapLessonDto(
 						lesson.getId(),

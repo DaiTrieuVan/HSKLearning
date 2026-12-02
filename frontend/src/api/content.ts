@@ -102,25 +102,241 @@ export interface ImportVocabResult {
 
 const API_BASE = '/api/v1/content'
 
-export async function getHskLevels(): Promise<HskLevelItem[]> {
-  const response = await fetch(`${API_BASE}/levels`, {
-    headers: { Accept: 'application/json' },
-  })
+export async function getHskLevels(options?: { includeHidden?: boolean; token?: string }): Promise<HskLevelItem[]> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (options?.token) headers['Authorization'] = `Bearer ${options.token}`
+  const qs = options?.includeHidden ? '?includeHidden=true' : ''
+  const response = await fetch(`${API_BASE}/levels${qs}`, { headers })
   if (!response.ok) {
     throw new ApiError(response.status, 'FETCH_LEVELS_FAILED', 'Không thể tải danh sách cấp độ HSK')
   }
   return response.json()
 }
 
-export async function getLessonsByLevel(levelId: number, token?: string): Promise<LessonItem[]> {
+export async function createHskLevel(
+  payload: {
+    code: string
+    title: string
+    levelNumber: number
+    description?: string
+    targetVocabCount?: number
+  },
+  token: string
+): Promise<HskLevelItem> {
+  const response = await fetch(`${API_BASE}/levels`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(response.status, data?.code || 'CREATE_LEVEL_FAILED', data?.message || 'Không thể tạo cấp độ HSK')
+  }
+  return data
+}
+
+export async function updateHskLevel(
+  levelId: number,
+  payload: {
+    title?: string
+    levelNumber?: number
+    description?: string
+    targetVocabCount?: number
+    hidden?: boolean
+  },
+  token: string
+): Promise<HskLevelItem> {
+  const response = await fetch(`${API_BASE}/levels/${levelId}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(response.status, data?.code || 'UPDATE_LEVEL_FAILED', data?.message || 'Không thể cập nhật cấp độ HSK')
+  }
+  return data
+}
+
+export async function updateHskLevelVisibility(
+  levelId: number,
+  hidden: boolean,
+  token: string
+): Promise<HskLevelItem> {
+  const response = await fetch(`${API_BASE}/levels/${levelId}/visibility?hidden=${hidden}`, {
+    method: 'PATCH',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(response.status, data?.code || 'UPDATE_LEVEL_VISIBILITY_FAILED', data?.message || 'Không thể đổi trạng thái cấp độ')
+  }
+  return data
+}
+
+export async function getLessonsByLevel(
+  levelId: number,
+  token?: string,
+  includeHidden = false
+): Promise<LessonItem[]> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (token) headers['Authorization'] = `Bearer ${token}`
-
-  const response = await fetch(`${API_BASE}/levels/${levelId}/lessons`, { headers })
+  const qs = includeHidden ? '?includeHidden=true' : ''
+  const response = await fetch(`${API_BASE}/levels/${levelId}/lessons${qs}`, { headers })
   if (!response.ok) {
     throw new ApiError(response.status, 'FETCH_LESSONS_FAILED', 'Không thể tải bài học')
   }
   return response.json()
+}
+
+export async function updateLesson(
+  lessonId: number,
+  payload: { title?: string; description?: string; sortOrder?: number; hidden?: boolean },
+  token: string
+): Promise<LessonItem> {
+  const response = await fetch(`${API_BASE}/lessons/${lessonId}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(response.status, data?.code || 'UPDATE_LESSON_FAILED', data?.message || 'Không thể cập nhật bài học')
+  }
+  return data
+}
+
+export async function reorderLevelLessons(
+  levelId: number,
+  orderedLessonIds: number[],
+  token: string
+): Promise<LessonItem[]> {
+  const response = await fetch(`${API_BASE}/levels/${levelId}/lessons/reorder`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ orderedLessonIds }),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(response.status, data?.code || 'REORDER_LESSONS_FAILED', data?.message || 'Không thể sắp xếp thứ tự bài học')
+  }
+  return data
+}
+
+export async function removeVocabularyFromLesson(
+  lessonId: number,
+  vocabularyId: number,
+  token: string
+): Promise<void> {
+  const response = await fetch(`${API_BASE}/lessons/${lessonId}/vocabularies/${vocabularyId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    throw new ApiError(response.status, data?.code || 'REMOVE_VOCAB_FAILED', data?.message || 'Không thể gỡ từ vựng khỏi bài học')
+  }
+}
+
+export async function searchAccessibleVocabularies(
+  query: string,
+  token: string
+): Promise<VocabularyItem[]> {
+  const qs = query.trim() ? `?query=${encodeURIComponent(query.trim())}` : ''
+  const response = await fetch(`${API_BASE}/vocabularies${qs}`, {
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  })
+  if (!response.ok) {
+    throw new ApiError(response.status, 'SEARCH_VOCAB_FAILED', 'Không thể tìm kiếm từ vựng')
+  }
+  return response.json()
+}
+
+export async function createGrammarPoint(
+  lessonId: number,
+  payload: {
+    title: string
+    structure?: string
+    explanation: string
+    sortOrder?: number
+    examples?: Array<{ hanzi: string; pinyin: string; meaning: string; sortOrder?: number }>
+  },
+  token: string
+): Promise<GrammarPointItem> {
+  const response = await fetch(`${API_BASE}/lessons/${lessonId}/grammar`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(response.status, data?.code || 'CREATE_GRAMMAR_FAILED', data?.message || 'Không thể thêm điểm ngữ pháp')
+  }
+  return data
+}
+
+export async function updateGrammarPoint(
+  grammarId: number,
+  payload: {
+    title: string
+    structure?: string
+    explanation: string
+    sortOrder?: number
+    examples?: Array<{ hanzi: string; pinyin: string; meaning: string; sortOrder?: number }>
+  },
+  token: string
+): Promise<GrammarPointItem> {
+  const response = await fetch(`${API_BASE}/grammar/${grammarId}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(response.status, data?.code || 'UPDATE_GRAMMAR_FAILED', data?.message || 'Không thể cập nhật điểm ngữ pháp')
+  }
+  return data
+}
+
+export async function deleteGrammarPoint(grammarId: number, token: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/grammar/${grammarId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    throw new ApiError(response.status, data?.code || 'DELETE_GRAMMAR_FAILED', data?.message || 'Không thể xóa điểm ngữ pháp')
+  }
 }
 
 export async function createLesson(

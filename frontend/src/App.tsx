@@ -48,6 +48,8 @@ import { VocabTypingPracticePage } from './pages/learning/VocabTypingPracticePag
 import { VocabDictationPracticePage } from './pages/learning/VocabDictationPracticePage'
 import { MaterialManagementPage } from './pages/material/MaterialManagementPage'
 import { MaterialPresentationPage } from './pages/material/MaterialPresentationPage'
+import { PublicMaterialLibraryPage } from './pages/material/PublicMaterialLibraryPage'
+import { AdminRoadmapStudioPage } from './pages/admin/AdminRoadmapStudioPage'
 import { AppLayout } from './layouts/AppLayout'
 
 function AppRoutes() {
@@ -112,7 +114,23 @@ function AppRoutes() {
         <Route path="/profile" element={<UserProfilePage />} />
         <Route path="/teacher-request" element={<TeacherRequestPage />} />
         <Route path="/vocab-search" element={<VocabSearchPage />} />
-        <Route path="/materials" element={<MaterialManagementPage />} />
+        <Route
+          path="/admin/roadmap"
+          element={
+            user?.roles.includes('ADMIN')
+              ? <AdminRoadmapStudioPage />
+              : <Navigate to="/roadmap" replace />
+          }
+        />
+        <Route path="/materials/library" element={<PublicMaterialLibraryPage />} />
+        <Route
+          path="/materials"
+          element={
+            isTeacher || user?.roles.includes('ADMIN')
+              ? <MaterialManagementPage />
+              : <Navigate to="/materials/library" replace />
+          }
+        />
       </Route>
       <Route path="/practice/flashcard" element={<VocabFlashcardPracticePage />} />
       <Route path="/practice/quiz" element={<VocabQuizPracticePage />} />

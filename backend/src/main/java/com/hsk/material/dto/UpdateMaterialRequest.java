@@ -17,6 +17,12 @@ public record UpdateMaterialRequest(
 		@Max(value = 6, message = "Cấp HSK từ 1 đến 6")
 		Integer hskLevel,
 
-		Boolean defaultAllowDownload
+		Boolean defaultAllowDownload,
+
+		Boolean isPublic,
+
+		Long lessonId,
+
+		Boolean clearLesson
 ) {
 }

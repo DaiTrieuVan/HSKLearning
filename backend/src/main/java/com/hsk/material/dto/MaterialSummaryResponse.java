@@ -12,6 +12,8 @@ public record MaterialSummaryResponse(
 		String title,
 		String description,
 		Integer hskLevel,
+		Long lessonId,
+		String lessonTitle,
 		MaterialFileType fileType,
 		String originalFilename,
 		long fileSizeBytes,
@@ -19,6 +21,7 @@ public record MaterialSummaryResponse(
 		MaterialStatus status,
 		String errorMessage,
 		boolean defaultAllowDownload,
+		boolean isPublic,
 		long sharedClassCount,
 		Instant createdAt,
 		Instant updatedAt

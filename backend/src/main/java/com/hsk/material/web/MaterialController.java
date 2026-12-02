@@ -69,22 +69,37 @@ public class MaterialController {
 			@RequestParam(value = "description", required = false) String description,
 			@RequestParam(value = "hskLevel", required = false) Integer hskLevel,
 			@RequestParam(value = "defaultAllowDownload", defaultValue = "false") boolean defaultAllowDownload,
+			@RequestParam(value = "isPublic", defaultValue = "false") boolean isPublic,
+			@RequestParam(value = "lessonId", required = false) Long lessonId,
 			Principal principal) {
 		MaterialSummaryResponse response = materialService.uploadMaterial(
-				principal.getName(), file, title, description, hskLevel, defaultAllowDownload
+				principal.getName(), file, title, description, hskLevel, defaultAllowDownload, isPublic, lessonId
 		);
 		return ResponseEntity.status(HttpStatus.CREATED).body(response);
 	}
 
 	@GetMapping("/materials")
 	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
-	@Operation(summary = "Danh sách giáo trình cá nhân của giáo viên")
+	@Operation(summary = "Danh sách giáo trình của giáo viên hoặc toàn bộ giáo trình hệ thống (Admin)")
 	public ResponseEntity<List<MaterialSummaryResponse>> listMyMaterials(
 			@RequestParam(value = "keyword", required = false) String keyword,
 			@RequestParam(value = "hskLevel", required = false) Integer hskLevel,
 			@RequestParam(value = "fileType", required = false) MaterialFileType fileType,
+			@RequestParam(value = "scope", required = false) String scope,
+			@RequestParam(value = "lessonId", required = false) Long lessonId,
 			Principal principal) {
-		return ResponseEntity.ok(materialService.listMyMaterials(principal.getName(), keyword, hskLevel, fileType));
+		return ResponseEntity.ok(materialService.listMyMaterials(principal.getName(), keyword, hskLevel, fileType, scope, lessonId));
+	}
+
+	@GetMapping("/materials/public")
+	@Operation(summary = "Thư viện giáo trình công khai trên web (học sinh tự học không cần vào lớp)")
+	public ResponseEntity<List<MaterialSummaryResponse>> listPublicMaterials(
+			@RequestParam(value = "keyword", required = false) String keyword,
+			@RequestParam(value = "hskLevel", required = false) Integer hskLevel,
+			@RequestParam(value = "fileType", required = false) MaterialFileType fileType,
+			@RequestParam(value = "lessonId", required = false) Long lessonId,
+			Principal principal) {
+		return ResponseEntity.ok(materialService.listPublicMaterials(principal.getName(), keyword, hskLevel, fileType, lessonId));
 	}
 
 	@GetMapping("/materials/{id}")

@@ -176,75 +176,82 @@ public class YouTubeMetadataService {
 	}
 
 	/**
-	 * Dùng AI Provider (Gemini/Groq) tự động bổ sung Pinyin (có dấu thanh điệu) và Nghĩa tiếng Việt
-	 * cho các câu còn thiếu thông tin. Nếu AI không khả dụng vẫn trả về danh sách gốc an toàn.
+	 * Dùng AI Provider (Gemini/Groq/OpenAI) tự động bổ sung Pinyin (có dấu thanh điệu) và Nghĩa tiếng Việt
+	 * cho các câu còn thiếu thông tin theo từng lô 25 câu (tối đa 150 câu).
+	 * Nếu AI không khả dụng vẫn trả về danh sách gốc an toàn.
 	 */
 	public EnrichResult enrichCuesWithAi(List<CueInput> inputCues) {
 		if (inputCues == null || inputCues.isEmpty()) {
 			return new EnrichResult(List.of(), false);
 		}
 
-		List<Integer> indicesToEnrich = new ArrayList<>();
-		StringBuilder userPrompt = new StringBuilder();
-		userPrompt.append("Hãy chuyển đổi từng câu tiếng Trung sau sang Pinyin có dấu thanh điệu chuẩn và dịch nghĩa tiếng Việt tự nhiên.\n");
-		userPrompt.append("Trả về ĐÚNG 1 mảng JSON hợp lệ (không thêm markdown, không giải thích ngoài JSON), gồm các object có trường: index, pinyin, translationVi.\n\n");
-
-		int maxBatch = Math.min(inputCues.size(), 40);
-		for (int i = 0; i < maxBatch; i++) {
+		int maxTotal = Math.min(inputCues.size(), 150);
+		List<Integer> missingIndices = new ArrayList<>();
+		for (int i = 0; i < maxTotal; i++) {
 			CueInput cue = inputCues.get(i);
 			boolean missingPinyin = cue.pinyin() == null || cue.pinyin().isBlank();
 			boolean missingTranslation = cue.translationVi() == null || cue.translationVi().isBlank();
 			if (missingPinyin || missingTranslation) {
-				indicesToEnrich.add(i);
-				userPrompt.append(i).append(". ").append(cue.hanzi()).append('\n');
+				missingIndices.add(i);
 			}
 		}
 
-		if (indicesToEnrich.isEmpty()) {
+		if (missingIndices.isEmpty()) {
 			return new EnrichResult(inputCues, false);
 		}
 
+		List<CueInput> enriched = new ArrayList<>(inputCues);
+		boolean updatedAny = false;
 		String systemPrompt = "Bạn là chuyên gia ngôn ngữ tiếng Trung HSK. Chỉ trả về duy nhất JSON array hợp lệ với các khóa index, pinyin, translationVi.";
 
-		try {
-			AssistantAnswerResult answerResult = aiProvider.answer(systemPrompt, userPrompt.toString());
-			if (answerResult == null || answerResult.answer() == null || answerResult.answer().isBlank()) {
-				return new EnrichResult(inputCues, false);
+		int chunkSize = 25;
+		for (int start = 0; start < missingIndices.size(); start += chunkSize) {
+			List<Integer> chunk = missingIndices.subList(start, Math.min(start + chunkSize, missingIndices.size()));
+			StringBuilder userPrompt = new StringBuilder();
+			userPrompt.append("Hãy chuyển đổi từng câu tiếng Trung sau sang Pinyin có dấu thanh điệu chuẩn và dịch nghĩa tiếng Việt tự nhiên.\n");
+			userPrompt.append("Trả về ĐÚNG 1 mảng JSON hợp lệ (không thêm markdown, không giải thích ngoài JSON), gồm các object có trường: index, pinyin, translationVi.\n\n");
+
+			for (Integer idx : chunk) {
+				userPrompt.append(idx).append(". ").append(enriched.get(idx).hanzi()).append('\n');
 			}
 
-			String raw = answerResult.answer().trim();
-			int startIdx = raw.indexOf('[');
-			int endIdx = raw.lastIndexOf(']');
-			if (startIdx < 0 || endIdx <= startIdx) {
-				return new EnrichResult(inputCues, false);
-			}
-
-			JsonNode arr = objectMapper.readTree(raw.substring(startIdx, endIdx + 1));
-			if (!arr.isArray()) {
-				return new EnrichResult(inputCues, false);
-			}
-
-			List<CueInput> enriched = new ArrayList<>(inputCues);
-			boolean updatedAny = false;
-			for (JsonNode item : arr) {
-				int idx = item.path("index").asInt(-1);
-				if (idx < 0 || idx >= enriched.size()) continue;
-				CueInput orig = enriched.get(idx);
-				String aiPinyin = item.path("pinyin").asText("").trim();
-				String aiVi = item.path("translationVi").asText("").trim();
-				String finalPinyin = (orig.pinyin() != null && !orig.pinyin().isBlank()) ? orig.pinyin() : aiPinyin;
-				String finalVi = (orig.translationVi() != null && !orig.translationVi().isBlank()) ? orig.translationVi() : aiVi;
-				if (!finalPinyin.equals(orig.pinyin()) || !finalVi.equals(orig.translationVi())) {
-					enriched.set(idx, new CueInput(orig.startMs(), orig.endMs(), orig.hanzi(), finalPinyin, finalVi));
-					updatedAny = true;
+			try {
+				AssistantAnswerResult answerResult = aiProvider.answer(systemPrompt, userPrompt.toString());
+				if (answerResult == null || answerResult.answer() == null || answerResult.answer().isBlank()) {
+					continue;
 				}
-			}
 
-			return new EnrichResult(enriched, updatedAny);
-		} catch (Exception ex) {
-			log.warn("Không thể dùng AI sinh Pinyin/dịch cho lời thoại (giữ nguyên dữ liệu gốc): {}", ex.getMessage());
-			return new EnrichResult(inputCues, false);
+				String raw = answerResult.answer().trim();
+				int startIdx = raw.indexOf('[');
+				int endIdx = raw.lastIndexOf(']');
+				if (startIdx < 0 || endIdx <= startIdx) {
+					continue;
+				}
+
+				JsonNode arr = objectMapper.readTree(raw.substring(startIdx, endIdx + 1));
+				if (!arr.isArray()) {
+					continue;
+				}
+
+				for (JsonNode item : arr) {
+					int idx = item.path("index").asInt(-1);
+					if (idx < 0 || idx >= enriched.size()) continue;
+					CueInput orig = enriched.get(idx);
+					String aiPinyin = item.path("pinyin").asText("").trim();
+					String aiVi = item.path("translationVi").asText("").trim();
+					String finalPinyin = (orig.pinyin() != null && !orig.pinyin().isBlank()) ? orig.pinyin() : aiPinyin;
+					String finalVi = (orig.translationVi() != null && !orig.translationVi().isBlank()) ? orig.translationVi() : aiVi;
+					if (!finalPinyin.equals(orig.pinyin()) || !finalVi.equals(orig.translationVi())) {
+						enriched.set(idx, new CueInput(orig.startMs(), orig.endMs(), orig.hanzi(), finalPinyin, finalVi));
+						updatedAny = true;
+					}
+				}
+			} catch (Exception ex) {
+				log.warn("Không thể dùng AI sinh Pinyin/dịch cho lô lời thoại bắt đầu tại {}: {}", start, ex.getMessage());
+			}
 		}
+
+		return new EnrichResult(enriched, updatedAny);
 	}
 
 	private int toMillis(String hoursStr, String minutesStr, String secondsStr, String millisStr) {

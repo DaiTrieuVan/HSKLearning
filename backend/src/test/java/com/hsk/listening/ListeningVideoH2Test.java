@@ -1,11 +1,14 @@
 package com.hsk.listening;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -20,6 +23,7 @@ import com.hsk.account.repository.RoleRepository;
 import com.hsk.account.repository.UserRepository;
 import com.hsk.account.repository.UserRoleRepository;
 import com.hsk.account.service.RegistrationService;
+import com.hsk.common.audit.AuditLogRepository;
 import com.hsk.listening.repository.ListeningVideoCueRepository;
 import com.hsk.listening.repository.ListeningVideoProgressRepository;
 import com.hsk.listening.repository.ListeningVideoRepository;
@@ -46,6 +50,7 @@ class ListeningVideoH2Test {
 	private static final String BASE_URL = "/api/v1/listening-videos";
 
 	private static final String TEACHER_EMAIL = "lv_teacher@test.com";
+	private static final String PLAIN_TEACHER_EMAIL = "lv_plain_teacher@test.com";
 	private static final String STUDENT1_EMAIL = "lv_student1@test.com";
 	private static final String STUDENT2_EMAIL = "lv_student2@test.com";
 	private static final String PASSWORD = "Password123";
@@ -74,19 +79,25 @@ class ListeningVideoH2Test {
 	@Autowired
 	private ListeningVideoProgressRepository progressRepository;
 
+	@Autowired
+	private AuditLogRepository auditLogRepository;
+
 	private final ObjectMapper objectMapper = new ObjectMapper();
 	private String teacherToken;
+	private String plainTeacherToken;
 	private String student1Token;
 	private String student2Token;
 
 	@BeforeEach
 	void setUp() throws Exception {
 		cleanTestData();
-		registerUser(TEACHER_EMAIL, "Cô Giáo Nghe", true);
-		registerUser(STUDENT1_EMAIL, "Học Sinh 1", false);
-		registerUser(STUDENT2_EMAIL, "Học Sinh 2", false);
+		registerUser(TEACHER_EMAIL, "Cô Giáo Nghe", RoleCode.ADMIN);
+		registerUser(PLAIN_TEACHER_EMAIL, "Giáo Viên Thường", RoleCode.TEACHER);
+		registerUser(STUDENT1_EMAIL, "Học Sinh 1", null);
+		registerUser(STUDENT2_EMAIL, "Học Sinh 2", null);
 
 		teacherToken = loginAndGetToken(TEACHER_EMAIL);
+		plainTeacherToken = loginAndGetToken(PLAIN_TEACHER_EMAIL);
 		student1Token = loginAndGetToken(STUDENT1_EMAIL);
 		student2Token = loginAndGetToken(STUDENT2_EMAIL);
 	}
@@ -100,7 +111,8 @@ class ListeningVideoH2Test {
 		progressRepository.deleteAll();
 		cueRepository.deleteAll();
 		videoRepository.deleteAll();
-		for (String email : List.of(TEACHER_EMAIL, STUDENT1_EMAIL, STUDENT2_EMAIL)) {
+		auditLogRepository.deleteAll();
+		for (String email : List.of(TEACHER_EMAIL, PLAIN_TEACHER_EMAIL, STUDENT1_EMAIL, STUDENT2_EMAIL)) {
 			userRepository.findByEmailIgnoreCase(email).ifPresent(user -> {
 				userRoleRepository.deleteAll(userRoleRepository.findByUser_Id(user.getId()));
 				userRepository.delete(user);
@@ -108,12 +120,12 @@ class ListeningVideoH2Test {
 		}
 	}
 
-	private void registerUser(String email, String fullName, boolean isTeacher) {
+	private void registerUser(String email, String fullName, RoleCode extraRole) {
 		registrationService.registerStudent(new RegisterStudentRequest(fullName, email, PASSWORD, PASSWORD));
-		if (isTeacher) {
+		if (extraRole != null) {
 			UserEntity user = userRepository.findByEmailIgnoreCase(email).orElseThrow();
-			RoleEntity adminRole = roleRepository.findByCode(RoleCode.ADMIN).orElseThrow();
-			userRoleRepository.save(UserRoleEntity.of(user, adminRole, null));
+			RoleEntity role = roleRepository.findByCode(extraRole).orElseThrow();
+			userRoleRepository.save(UserRoleEntity.of(user, role, null));
 		}
 	}
 
@@ -303,5 +315,163 @@ class ListeningVideoH2Test {
 				.andExpect(jsonPath("$.cues[1].startMs", is(4500)))
 				.andExpect(jsonPath("$.cues[1].endMs", is(8000)))
 				.andExpect(jsonPath("$.cues[1].hanzi", is("我很高兴认识你")));
+	}
+
+	@Test
+	@DisplayName("Admin thấy mọi video (kể cả của người khác & đang ẩn), sửa được link YouTube/thumbnail/cues và bật tắt PUBLIC/PRIVATE")
+	void adminEditsLinkMetadataCuesAndTogglesVisibility() throws Exception {
+		// Giáo viên thường tạo video (mặc định bị ép PRIVATE, giống trường hợp dữ liệu mẫu do teacher tạo)
+		String createBody = objectMapper.writeValueAsString(Map.of(
+				"youtubeUrl", "https://www.youtube.com/watch?v=9H4m1oG8G1A",
+				"title", "Bài nghe mẫu link hỏng",
+				"description", "Mô tả cũ",
+				"hskLevel", 1,
+				"category", "HSK_3_0",
+				"visibility", "PUBLIC",
+				"cues", List.of(
+						Map.of("startMs", 0, "endMs", 2500, "hanzi", "你好", "pinyin", "Nǐ hǎo", "translationVi", "Xin chào")
+				)
+		));
+
+		MvcResult createdRes = mockMvc.perform(post(BASE_URL)
+						.header("Authorization", "Bearer " + plainTeacherToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(createBody))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.visibility", is("PRIVATE")))
+				.andReturn();
+		long videoId = objectMapper.readTree(createdRes.getResponse().getContentAsString()).path("id").asLong();
+
+		// Admin xem danh sách với filter visibility=PRIVATE -> vẫn thấy và có isOwner=true
+		mockMvc.perform(get(BASE_URL)
+						.param("visibility", "PRIVATE")
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(1)))
+				.andExpect(jsonPath("$[0].id", is((int) videoId)))
+				.andExpect(jsonPath("$[0].isOwner", is(true)));
+
+		// Admin dùng PUT đổi sang link YouTube thật, đổi tiêu đề, HSK 3, category, bật PUBLIC và cập nhật 2 câu lời thoại mới
+		String updateBody = objectMapper.writeValueAsString(Map.of(
+				"youtubeUrl", "https://youtu.be/M7lc1UVf-VE",
+				"title", "HSK 3 - Bài nghe đã thay link thật",
+				"description", "Mô tả mới đã cập nhật",
+				"hskLevel", 3,
+				"category", "DAILY_CONVERSATION",
+				"visibility", "PUBLIC",
+				"cues", List.of(
+						Map.of("startMs", 500, "endMs", 3500, "hanzi", "请问去北京怎么走？", "pinyin", "Qǐngwèn qù Běijīng zěnme zǒu?", "translationVi", "Xin hỏi đi Bắc Kinh thế nào?"),
+						Map.of("startMs", 3600, "endMs", 7000, "hanzi", "一直往前走", "pinyin", "Yìzhí wǎng qián zǒu", "translationVi", "Cứ đi thẳng về phía trước")
+				)
+		));
+
+		mockMvc.perform(put(BASE_URL + "/" + videoId)
+						.header("Authorization", "Bearer " + teacherToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(updateBody))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.youtubeVideoId", is("M7lc1UVf-VE")))
+				.andExpect(jsonPath("$.thumbnailUrl", containsString("M7lc1UVf-VE")))
+				.andExpect(jsonPath("$.title", is("HSK 3 - Bài nghe đã thay link thật")))
+				.andExpect(jsonPath("$.hskLevel", is(3)))
+				.andExpect(jsonPath("$.category", is("DAILY_CONVERSATION")))
+				.andExpect(jsonPath("$.visibility", is("PUBLIC")))
+				.andExpect(jsonPath("$.cues", hasSize(2)))
+				.andExpect(jsonPath("$.cues[1].hanzi", is("一直往前走")));
+
+		// Học sinh 1 thấy bài nghe sau khi Admin chuyển sang PUBLIC
+		mockMvc.perform(get(BASE_URL)
+						.header("Authorization", "Bearer " + student1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(1)))
+				.andExpect(jsonPath("$[0].id", is((int) videoId)));
+
+		// Admin tắt công khai bằng PATCH /visibility -> PRIVATE
+		mockMvc.perform(patch(BASE_URL + "/" + videoId + "/visibility")
+						.header("Authorization", "Bearer " + teacherToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("visibility", "PRIVATE"))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.visibility", is("PRIVATE")));
+
+		// Học sinh 1 không còn thấy bài nghe đó nữa
+		mockMvc.perform(get(BASE_URL)
+						.header("Authorization", "Bearer " + student1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(0)));
+
+		// Admin vẫn thấy trong tab Đang ẩn (PRIVATE)
+		mockMvc.perform(get(BASE_URL)
+						.param("visibility", "PRIVATE")
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(1)))
+				.andExpect(jsonPath("$[0].id", is((int) videoId)));
+	}
+
+	@Test
+	@DisplayName("RBAC: Teacher/Student không được sửa bài người khác hoặc gọi PATCH visibility, và tự sửa bài của mình luôn bị giữ PRIVATE")
+	void enforcesRbacOnUpdateAndVisibilityToggle() throws Exception {
+		// Admin tạo bài nghe PUBLIC
+		String adminCreateBody = objectMapper.writeValueAsString(Map.of(
+				"youtubeUrl", "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+				"title", "Bài nghe hệ thống",
+				"hskLevel", 1,
+				"category", "HSK_3_0",
+				"visibility", "PUBLIC",
+				"cues", List.of(Map.of("startMs", 0, "endMs", 2000, "hanzi", "你好"))
+		));
+		MvcResult adminRes = mockMvc.perform(post(BASE_URL)
+						.header("Authorization", "Bearer " + teacherToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(adminCreateBody))
+				.andExpect(status().isCreated())
+				.andReturn();
+		long adminVideoId = objectMapper.readTree(adminRes.getResponse().getContentAsString()).path("id").asLong();
+
+		// Teacher thường không thể sửa bài của Admin (403)
+		mockMvc.perform(put(BASE_URL + "/" + adminVideoId)
+						.header("Authorization", "Bearer " + plainTeacherToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(adminCreateBody))
+				.andExpect(status().isForbidden());
+
+		// Student không thể gọi PATCH /visibility (403)
+		mockMvc.perform(patch(BASE_URL + "/" + adminVideoId + "/visibility")
+						.header("Authorization", "Bearer " + student1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("visibility", "PRIVATE"))))
+				.andExpect(status().isForbidden());
+
+		// Teacher thường cũng không thể gọi PATCH /visibility (403)
+		mockMvc.perform(patch(BASE_URL + "/" + adminVideoId + "/visibility")
+						.header("Authorization", "Bearer " + plainTeacherToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("visibility", "PRIVATE"))))
+				.andExpect(status().isForbidden());
+
+		// Student tạo video cá nhân rồi tự sửa và cố gửi visibility=PUBLIC -> vẫn bị ép PRIVATE
+		MvcResult studentRes = mockMvc.perform(post(BASE_URL)
+						.header("Authorization", "Bearer " + student1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(adminCreateBody))
+				.andExpect(status().isCreated())
+				.andReturn();
+		long studentVideoId = objectMapper.readTree(studentRes.getResponse().getContentAsString()).path("id").asLong();
+
+		mockMvc.perform(put(BASE_URL + "/" + studentVideoId)
+						.header("Authorization", "Bearer " + student1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"youtubeUrl", "https://youtu.be/abc123XYZ_9",
+								"title", "Video tự học đã sửa",
+								"hskLevel", 2,
+								"category", "CUSTOM",
+								"visibility", "PUBLIC",
+								"cues", List.of(Map.of("startMs", 0, "endMs", 2500, "hanzi", "再见"))
+						))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.youtubeVideoId", is("abc123XYZ_9")))
+				.andExpect(jsonPath("$.visibility", is("PRIVATE")));
 	}
 }

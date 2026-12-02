@@ -75,6 +75,8 @@ export interface CreateListeningVideoPayload {
   cues: CueInput[]
 }
 
+export type UpdateListeningVideoPayload = CreateListeningVideoPayload
+
 export interface PreviewYouTubeResponse {
   youtubeVideoId: string
   title: string
@@ -100,11 +102,12 @@ const API_BASE = '/api/v1/listening-videos'
 
 export async function getListeningVideos(
   token: string,
-  params?: { hskLevel?: number; category?: string; q?: string }
+  params?: { hskLevel?: number; category?: string; visibility?: 'PUBLIC' | 'PRIVATE' | 'ALL'; q?: string }
 ): Promise<ListeningVideoItem[]> {
   const qs = new URLSearchParams()
   if (params?.hskLevel) qs.set('hskLevel', String(params.hskLevel))
   if (params?.category && params.category !== 'ALL') qs.set('category', params.category)
+  if (params?.visibility && params.visibility !== 'ALL') qs.set('visibility', params.visibility)
   if (params?.q && params.q.trim()) qs.set('q', params.q.trim())
 
   const url = qs.toString() ? `${API_BASE}?${qs.toString()}` : API_BASE
@@ -191,6 +194,50 @@ export async function createListeningVideo(
     await throwApiErrorFromResponse(response, 'CREATE_LISTENING_VIDEO_FAILED', 'Không thể tạo bài luyện nghe')
   }
   return (await response.json()) as ListeningVideoDetail
+}
+
+export async function updateListeningVideo(
+  id: number,
+  payload: UpdateListeningVideoPayload,
+  token: string
+): Promise<ListeningVideoDetail> {
+  const response = await fetch(`${API_BASE}/${id}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) {
+    await throwApiErrorFromResponse(response, 'UPDATE_LISTENING_VIDEO_FAILED', 'Không thể cập nhật bài luyện nghe')
+  }
+  return (await response.json()) as ListeningVideoDetail
+}
+
+export async function updateListeningVideoVisibility(
+  id: number,
+  visibility: 'PUBLIC' | 'PRIVATE',
+  token: string
+): Promise<ListeningVideoItem> {
+  const response = await fetch(`${API_BASE}/${id}/visibility`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ visibility }),
+  })
+  if (!response.ok) {
+    await throwApiErrorFromResponse(
+      response,
+      'UPDATE_LISTENING_VIDEO_VISIBILITY_FAILED',
+      'Không thể cập nhật trạng thái hiển thị bài luyện nghe'
+    )
+  }
+  return (await response.json()) as ListeningVideoItem
 }
 
 export async function deleteListeningVideo(id: number, token: string): Promise<void> {

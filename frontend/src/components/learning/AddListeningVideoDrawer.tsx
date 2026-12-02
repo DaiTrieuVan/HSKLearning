@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Video,
   Sparkles,
@@ -11,12 +11,15 @@ import {
   CheckCircle2,
   Globe,
   Lock,
+  ExternalLink,
+  Pencil,
 } from 'lucide-react'
 import { SlideOverDrawer } from '../practice/SlideOverDrawer'
 import {
   createListeningVideo,
   enrichListeningCues,
   previewYouTubeVideo,
+  updateListeningVideo,
   type CueInput,
   type ListeningVideoCategory,
   type ListeningVideoDetail,
@@ -26,8 +29,9 @@ interface AddListeningVideoDrawerProps {
   open: boolean
   onClose: () => void
   token: string
-  isTeacherOrAdmin: boolean
-  onCreated: (created: ListeningVideoDetail) => void
+  isAdmin: boolean
+  editingVideo?: ListeningVideoDetail | null
+  onSaved: (saved: ListeningVideoDetail) => void
 }
 
 interface EditableCue {
@@ -59,16 +63,19 @@ export const AddListeningVideoDrawer: React.FC<AddListeningVideoDrawerProps> = (
   open,
   onClose,
   token,
-  isTeacherOrAdmin,
-  onCreated,
+  isAdmin,
+  editingVideo = null,
+  onSaved,
 }) => {
+  const isEditMode = Boolean(editingVideo)
+
   const [youtubeUrl, setYoutubeUrl] = useState('')
   const [previewThumb, setPreviewThumb] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [hskLevel, setHskLevel] = useState<number>(1)
-  const [category, setCategory] = useState<ListeningVideoCategory>(isTeacherOrAdmin ? 'HSK_3_0' : 'CUSTOM')
-  const [visibility, setVisibility] = useState<'PUBLIC' | 'PRIVATE'>(isTeacherOrAdmin ? 'PUBLIC' : 'PRIVATE')
+  const [category, setCategory] = useState<ListeningVideoCategory>(isAdmin ? 'HSK_3_0' : 'CUSTOM')
+  const [visibility, setVisibility] = useState<'PUBLIC' | 'PRIVATE'>(isAdmin ? 'PUBLIC' : 'PRIVATE')
 
   const [cueTab, setCueTab] = useState<'MANUAL' | 'SRT'>('SRT')
   const [srtText, setSrtText] = useState('')
@@ -82,6 +89,45 @@ export const AddListeningVideoDrawer: React.FC<AddListeningVideoDrawerProps> = (
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    setError(null)
+    setNotice(null)
+    setSrtText('')
+
+    if (editingVideo) {
+      setYoutubeUrl(`https://www.youtube.com/watch?v=${editingVideo.youtubeVideoId}`)
+      setPreviewThumb(editingVideo.thumbnailUrl || null)
+      setTitle(editingVideo.title || '')
+      setDescription(editingVideo.description || '')
+      setHskLevel(editingVideo.hskLevel || 1)
+      setCategory(editingVideo.category || 'HSK_3_0')
+      setVisibility(editingVideo.visibility || 'PRIVATE')
+      setCues(
+        editingVideo.cues.length > 0
+          ? editingVideo.cues.map((c) => ({
+              startSec: String(Number((c.startMs / 1000).toFixed(2))),
+              endSec: String(Number((c.endMs / 1000).toFixed(2))),
+              hanzi: c.hanzi || '',
+              pinyin: c.pinyin || '',
+              translationVi: c.translationVi || '',
+            }))
+          : [{ startSec: '0', endSec: '3.5', hanzi: '', pinyin: '', translationVi: '' }]
+      )
+      setCueTab('MANUAL')
+    } else {
+      setYoutubeUrl('')
+      setPreviewThumb(null)
+      setTitle('')
+      setDescription('')
+      setHskLevel(1)
+      setCategory(isAdmin ? 'HSK_3_0' : 'CUSTOM')
+      setVisibility(isAdmin ? 'PUBLIC' : 'PRIVATE')
+      setCues([{ startSec: '0', endSec: '3.5', hanzi: '你好', pinyin: 'Nǐ hǎo', translationVi: 'Xin chào' }])
+      setCueTab('SRT')
+    }
+  }, [open, editingVideo, isAdmin])
 
   const handlePreview = async () => {
     if (!youtubeUrl.trim()) {
@@ -209,27 +255,20 @@ export const AddListeningVideoDrawer: React.FC<AddListeningVideoDrawerProps> = (
 
     setSubmitting(true)
     try {
-      const created = await createListeningVideo(
-        {
-          youtubeUrl: youtubeUrl.trim(),
-          title: title.trim(),
-          description: description.trim() || undefined,
-          hskLevel,
-          category,
-          visibility: isTeacherOrAdmin ? visibility : 'PRIVATE',
-          cues: cueInputs,
-        },
-        token
-      )
-      onCreated(created)
+      const payload = {
+        youtubeUrl: youtubeUrl.trim(),
+        title: title.trim(),
+        description: description.trim() || undefined,
+        hskLevel,
+        category,
+        visibility: isAdmin ? visibility : ('PRIVATE' as const),
+        cues: cueInputs,
+      }
+      const saved = editingVideo
+        ? await updateListeningVideo(editingVideo.id, payload, token)
+        : await createListeningVideo(payload, token)
+      onSaved(saved)
       onClose()
-      // Reset fields for next use
-      setYoutubeUrl('')
-      setPreviewThumb(null)
-      setTitle('')
-      setDescription('')
-      setSrtText('')
-      setNotice(null)
     } catch (err: any) {
       setError(err?.message || 'Không thể lưu bài luyện nghe. Vui lòng thử lại.')
     } finally {
@@ -264,12 +303,16 @@ export const AddListeningVideoDrawer: React.FC<AddListeningVideoDrawerProps> = (
     <SlideOverDrawer
       open={open}
       onClose={onClose}
-      ariaLabel="Thêm video luyện nghe YouTube"
-      title="Thêm video luyện nghe YouTube"
-      subtitle="Dán link YouTube + lời thoại có mốc thời gian để tạo bài nghe chép chính tả"
+      ariaLabel={isEditMode ? 'Chỉnh sửa bài luyện nghe YouTube' : 'Thêm video luyện nghe YouTube'}
+      title={isEditMode ? 'Chỉnh sửa bài luyện nghe YouTube' : 'Thêm video luyện nghe YouTube'}
+      subtitle={
+        isEditMode
+          ? 'Cập nhật đường dẫn YouTube, tiêu đề, trạng thái hiển thị và từng câu lời thoại'
+          : 'Dán link YouTube + lời thoại có mốc thời gian để tạo bài nghe chép chính tả'
+      }
       headerIcon={
         <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-          <Video className="w-5 h-5" />
+          {isEditMode ? <Pencil className="w-4 h-4" /> : <Video className="w-5 h-5" />}
         </div>
       }
       footer={
@@ -288,7 +331,7 @@ export const AddListeningVideoDrawer: React.FC<AddListeningVideoDrawerProps> = (
             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold shadow-sm cursor-pointer transition-colors"
           >
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>Lưu bài luyện nghe</span>
+            <span>{isEditMode ? 'Lưu thay đổi' : 'Lưu bài luyện nghe'}</span>
           </button>
         </div>
       }
@@ -330,12 +373,25 @@ export const AddListeningVideoDrawer: React.FC<AddListeningVideoDrawerProps> = (
               className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold shrink-0 cursor-pointer inline-flex items-center gap-1"
             >
               {previewLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>Lấy thông tin</span>
+              <span>Nhận diện</span>
             </button>
           </div>
           {previewThumb && (
-            <div className="mt-2 rounded-xl overflow-hidden border border-slate-200 aspect-video bg-slate-100">
-              <img src={previewThumb} alt="YouTube thumbnail preview" className="w-full h-full object-cover" />
+            <div className="mt-2 space-y-1.5">
+              <div className="rounded-xl overflow-hidden border border-slate-200 aspect-video bg-slate-100">
+                <img src={previewThumb} alt="YouTube thumbnail preview" className="w-full h-full object-cover" />
+              </div>
+              {youtubeUrl.trim().startsWith('http') && (
+                <a
+                  href={youtubeUrl.trim()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 hover:text-sky-700"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Kiểm tra video trên YouTube</span>
+                </a>
+              )}
             </div>
           )}
         </div>
@@ -352,6 +408,21 @@ export const AddListeningVideoDrawer: React.FC<AddListeningVideoDrawerProps> = (
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Ví dụ: HSK 1 - Bài 1: Xin chào (你好)"
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-emerald-500"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="lv-description" className="block text-xs font-extrabold text-slate-700">
+            Mô tả ngắn
+          </label>
+          <textarea
+            id="lv-description"
+            name="description"
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Mô tả nội dung hoặc mục tiêu luyện nghe của bài..."
             className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-emerald-500"
           />
         </div>
@@ -397,7 +468,7 @@ export const AddListeningVideoDrawer: React.FC<AddListeningVideoDrawerProps> = (
         </div>
 
         {/* Visibility */}
-        {isTeacherOrAdmin ? (
+        {isAdmin ? (
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -416,18 +487,18 @@ export const AddListeningVideoDrawer: React.FC<AddListeningVideoDrawerProps> = (
               onClick={() => setVisibility('PRIVATE')}
               className={`p-2.5 rounded-xl border text-left text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
                 visibility === 'PRIVATE'
-                  ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                  ? 'border-amber-500 bg-amber-50 text-amber-800'
                   : 'border-slate-200 bg-white text-slate-600'
               }`}
             >
               <Lock className="w-4 h-4 shrink-0" />
-              <span>Riêng tư (chỉ mình thấy)</span>
+              <span>Đang ẩn (Chỉ Admin thấy)</span>
             </button>
           </div>
         ) : (
           <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex items-center gap-2">
             <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span>Video học viên tự thêm sẽ được lưu ở chế độ cá nhân (chỉ mình bạn nhìn thấy).</span>
+            <span>Video tự thêm sẽ được lưu ở chế độ cá nhân (chỉ mình bạn nhìn thấy).</span>
           </div>
         )}
 

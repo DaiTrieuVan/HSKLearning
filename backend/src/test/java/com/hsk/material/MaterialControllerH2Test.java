@@ -61,6 +61,10 @@ import com.hsk.classroom.repository.ClassMemberEventRepository;
 import com.hsk.classroom.repository.ClassMemberRepository;
 import com.hsk.classroom.repository.ClassRepository;
 import com.hsk.common.audit.AuditLogRepository;
+import com.hsk.content.domain.HskLevelEntity;
+import com.hsk.content.domain.LessonEntity;
+import com.hsk.content.repository.HskLevelRepository;
+import com.hsk.content.repository.LessonRepository;
 import com.hsk.material.repository.ClassCourseMaterialRepository;
 import com.hsk.material.repository.CourseMaterialPageRepository;
 import com.hsk.material.repository.CourseMaterialRepository;
@@ -71,6 +75,7 @@ import com.hsk.material.repository.CourseMaterialRepository;
 class MaterialControllerH2Test {
 
 	private static final String LOGIN_URL = "/api/v1/auth/login";
+	private static final String ADMIN_EMAIL = "admin_material@test.com";
 	private static final String TEACHER_EMAIL = "teacher_material@test.com";
 	private static final String STUDENT_A_EMAIL = "student_a_mat@test.com";
 	private static final String STUDENT_B_EMAIL = "student_b_mat@test.com";
@@ -110,7 +115,12 @@ class MaterialControllerH2Test {
 	private CourseMaterialPageRepository courseMaterialPageRepository;
 	@Autowired
 	private CourseMaterialRepository courseMaterialRepository;
+	@Autowired
+	private HskLevelRepository hskLevelRepository;
+	@Autowired
+	private LessonRepository lessonRepository;
 
+	private String adminToken;
 	private String teacherToken;
 	private String studentAToken;
 	private String studentBToken;
@@ -119,6 +129,11 @@ class MaterialControllerH2Test {
 	@BeforeEach
 	void setUp() throws Exception {
 		cleanupData();
+
+		registrationService.registerStudent(new RegisterStudentRequest("Admin System", ADMIN_EMAIL, PASSWORD, PASSWORD));
+		UserEntity admin = userRepository.findByEmailIgnoreCase(ADMIN_EMAIL).orElseThrow();
+		RoleEntity adminRole = roleRepository.findByCode(RoleCode.ADMIN).orElseThrow();
+		userRoleRepository.save(UserRoleEntity.of(admin, adminRole, null));
 
 		registrationService.registerStudent(new RegisterStudentRequest("Co Giao An", TEACHER_EMAIL, PASSWORD, PASSWORD));
 		UserEntity teacher = userRepository.findByEmailIgnoreCase(TEACHER_EMAIL).orElseThrow();
@@ -129,6 +144,7 @@ class MaterialControllerH2Test {
 		registrationService.registerStudent(new RegisterStudentRequest("Hoc Sinh B", STUDENT_B_EMAIL, PASSWORD, PASSWORD));
 		registrationService.registerStudent(new RegisterStudentRequest("Nguoi Ngoai", OUTSIDER_EMAIL, PASSWORD, PASSWORD));
 
+		adminToken = authenticate(ADMIN_EMAIL, PASSWORD);
 		teacherToken = authenticate(TEACHER_EMAIL, PASSWORD);
 		studentAToken = authenticate(STUDENT_A_EMAIL, PASSWORD);
 		studentBToken = authenticate(STUDENT_B_EMAIL, PASSWORD);
@@ -421,5 +437,73 @@ class MaterialControllerH2Test {
 						.param("title", "Student Upload")
 						.header("Authorization", "Bearer " + studentAToken))
 				.andExpect(status().isForbidden());
+	}
+
+	@Test
+	@DisplayName("Admin xuat ban giao trinh cong khai gan bai hoc; Teacher bi chan isPublic=true; Hoc sinh ngoai lop xem duoc nhung bi chan tai khi tat cho tai")
+	void adminPublicMaterialAndLessonAttachmentRbac() throws Exception {
+		HskLevelEntity hsk1 = hskLevelRepository.findByCode("HSK_1")
+				.orElseGet(() -> hskLevelRepository.save(new HskLevelEntity("HSK_1", "HSK 1", 1, "HSK 1", 500)));
+		LessonEntity lesson = lessonRepository.save(new LessonEntity(hsk1, "Bài Test Gắn Giáo Trình", "Mô tả", 99, null));
+
+		byte[] pdfBytes = createSamplePdf(2);
+		MockMultipartFile teacherPublicAttempt = new MockMultipartFile(
+				"file", "teacher-public.pdf", MediaType.APPLICATION_PDF_VALUE, pdfBytes
+		);
+
+		// Teacher khong duoc dat isPublic=true
+		mockMvc.perform(multipart("/api/v1/materials")
+						.file(teacherPublicAttempt)
+						.param("title", "Teacher Public Attempt")
+						.param("isPublic", "true")
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isForbidden());
+
+		// Admin upload giao trinh cong khai gan vao bai hoc, khoa tai ve
+		MockMultipartFile adminPublicPdf = new MockMultipartFile(
+				"file", "hsk1-bai1.pdf", MediaType.APPLICATION_PDF_VALUE, pdfBytes
+		);
+		MvcResult uploadRes = mockMvc.perform(multipart("/api/v1/materials")
+						.file(adminPublicPdf)
+						.param("title", "Giáo trình chuẩn HSK 1 Bài 1")
+						.param("hskLevel", "1")
+						.param("defaultAllowDownload", "false")
+						.param("isPublic", "true")
+						.param("lessonId", String.valueOf(lesson.getId()))
+						.header("Authorization", "Bearer " + adminToken))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.isPublic", is(true)))
+				.andExpect(jsonPath("$.lessonId", is(lesson.getId().intValue())))
+				.andReturn();
+		long publicMatId = objectMapper.readTree(uploadRes.getResponse().getContentAsString()).path("id").asLong();
+
+		// Hoc sinh ngoai lop (outsiderToken) tim thay trong thu vien cong khai theo lessonId
+		mockMvc.perform(get("/api/v1/materials/public")
+						.param("lessonId", String.valueOf(lesson.getId()))
+						.header("Authorization", "Bearer " + outsiderToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(1)))
+				.andExpect(jsonPath("$[0].id", is((int) publicMatId)));
+
+		// Hoc sinh ngoai lop xem duoc chi tiet & stream PDF
+		mockMvc.perform(get("/api/v1/materials/" + publicMatId)
+						.header("Authorization", "Bearer " + outsiderToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.isPublic", is(true)))
+				.andExpect(jsonPath("$.canDownload", is(false)));
+
+		mockMvc.perform(get("/api/v1/materials/" + publicMatId + "/document")
+						.header("Authorization", "Bearer " + outsiderToken))
+				.andExpect(status().isOk());
+
+		// Nhung bi chan tai file goc vi defaultAllowDownload=false
+		mockMvc.perform(get("/api/v1/materials/" + publicMatId + "/download")
+						.header("Authorization", "Bearer " + outsiderToken))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code", is("MATERIAL_DOWNLOAD_NOT_ALLOWED")));
+
+		// Cleanup lesson created in test
+		courseMaterialRepository.deleteById(publicMatId);
+		lessonRepository.deleteById(lesson.getId());
 	}
 }

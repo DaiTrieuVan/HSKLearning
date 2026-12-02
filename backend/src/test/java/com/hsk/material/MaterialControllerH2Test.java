@@ -193,7 +193,7 @@ class MaterialControllerH2Test {
 				box.setShapeType(ShapeType.RECT);
 				box.setAnchor(new Rectangle(60, 80, 500, 120));
 				box.setFillColor(new Color(16, 185, 129));
-				box.setText("HSK PowerPoint Slide " + i);
+				box.setText("Bài " + i + ": 第二课 你是哪国人 (jièshào - giới thiệu)");
 			}
 			ppt.write(baos);
 			return baos.toByteArray();
@@ -326,13 +326,14 @@ class MaterialControllerH2Test {
 		MvcResult slideRes = mockMvc.perform(get("/api/v1/materials/" + pptxMaterialId + "/slides/1/image")
 						.header("Authorization", "Bearer " + studentAToken))
 				.andExpect(status().isOk())
+				.andExpect(header().string("Content-Type", containsString("image/jpeg")))
 				.andExpect(header().string("Cache-Control", containsString("no-store")))
 				.andExpect(header().string("X-Content-Type-Options", is("nosniff")))
 				.andReturn();
-		byte[] pngData = slideRes.getResponse().getContentAsByteArray();
-		assertTrue(pngData.length > 100);
-		assertEquals((byte) 0x89, pngData[0]);
-		assertEquals((byte) 0x50, pngData[1]);
+		byte[] jpegData = slideRes.getResponse().getContentAsByteArray();
+		assertTrue(jpegData.length > 100);
+		assertEquals((byte) 0xFF, jpegData[0]);
+		assertEquals((byte) 0xD8, jpegData[1]);
 
 		mockMvc.perform(get("/api/v1/materials/" + pdfMaterialId + "/download")
 						.header("Authorization", "Bearer " + studentAToken))

@@ -14,6 +14,7 @@ import {
   AlertCircle,
   BookOpen,
   Headphones,
+  Pencil,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
@@ -23,6 +24,7 @@ import {
   type ListeningVideoDetail,
 } from '../../api/listeningVideo'
 import { YouTubeSegmentPlayer } from '../../components/learning/YouTubeSegmentPlayer'
+import { AddListeningVideoDrawer } from '../../components/learning/AddListeningVideoDrawer'
 import { playCorrectSound, playWrongSound } from '../../utils/gameSounds'
 
 type StudyMode = 'DICTATION' | 'SHADOWING'
@@ -79,6 +81,10 @@ export const ListeningVideoStudyPage: React.FC = () => {
   const [detail, setDetail] = useState<ListeningVideoDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [editDrawerOpen, setEditDrawerOpen] = useState(false)
+
+  const isAdmin = Boolean(user?.roles?.includes('ADMIN'))
+  const canManage = Boolean(isAdmin || detail?.isOwner)
 
   // Study controls
   const [studyMode, setStudyMode] = useState<StudyMode>('DICTATION')
@@ -371,6 +377,18 @@ export const ListeningVideoStudyPage: React.FC = () => {
               </span>
             </div>
 
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => setEditDrawerOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer transition-colors"
+                title="Chỉnh sửa link YouTube, thông tin bài nghe và lời thoại"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Chỉnh sửa</span>
+              </button>
+            )}
+
             {completedCount > 0 && (
               <button
                 type="button"
@@ -412,6 +430,7 @@ export const ListeningVideoStudyPage: React.FC = () => {
           {/* COLUMN 1 (4/12): YOUTUBE PLAYER + SEGMENT CONTROLS */}
           <div className="lg:col-span-5 xl:col-span-4 space-y-3">
             <YouTubeSegmentPlayer
+              key={detail.youtubeVideoId}
               youtubeVideoId={detail.youtubeVideoId}
               activeCue={activeCue}
               replayNonce={replayNonce}
@@ -747,6 +766,25 @@ export const ListeningVideoStudyPage: React.FC = () => {
           </div>
         </div>
       </main>
+
+      {user && canManage && (
+        <AddListeningVideoDrawer
+          open={editDrawerOpen}
+          onClose={() => setEditDrawerOpen(false)}
+          token={user.token}
+          isAdmin={isAdmin}
+          editingVideo={detail}
+          onSaved={(updated) => {
+            setDetail(updated)
+            setCompletedIds(new Set(updated.completedCueIds || []))
+            setActiveIndex((prev) => Math.min(prev, Math.max(0, updated.cues.length - 1)))
+            setAnswerInput('')
+            setRevealedCount(0)
+            setFeedbackState('IDLE')
+            setDiffTokens([])
+          }}
+        />
+      )}
     </div>
   )
 }

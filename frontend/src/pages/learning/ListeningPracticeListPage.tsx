@@ -24,15 +24,12 @@ import {
 import { useAuth } from '../../context/AuthContext'
 import {
   deleteListeningVideo,
-  getListeningVideoDetail,
   getListeningVideos,
   updateListeningVideoVisibility,
   type ListeningVideoCategory,
-  type ListeningVideoDetail,
   type ListeningVideoItem,
 } from '../../api/listeningVideo'
 import { getListeningPractices, type ListeningPracticeItem } from '../../api/listening'
-import { AddListeningVideoDrawer } from '../../components/learning/AddListeningVideoDrawer'
 
 type CategoryTab = 'ALL' | ListeningVideoCategory | 'MCQ_EXERCISES'
 
@@ -86,9 +83,6 @@ export const ListeningPracticeListPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
-  const [drawerOpen, setDrawerOpen] = useState(false)
-  const [editingVideo, setEditingVideo] = useState<ListeningVideoDetail | null>(null)
-  const [loadingEditId, setLoadingEditId] = useState<number | null>(null)
   const [togglingVisibilityId, setTogglingVisibilityId] = useState<number | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
@@ -196,24 +190,12 @@ export const ListeningPracticeListPage: React.FC = () => {
     return counts
   }, [videos, mcqPractices, isAdmin, selectedVisibility])
 
-  const handleOpenCreateDrawer = () => {
-    setEditingVideo(null)
-    setDrawerOpen(true)
+  const handleOpenCreateStudio = () => {
+    navigate('/listening/studio/new')
   }
 
-  const handleOpenEditDrawer = async (videoId: number) => {
-    if (!user) return
-    setLoadingEditId(videoId)
-    setError(null)
-    try {
-      const detail = await getListeningVideoDetail(videoId, user.token)
-      setEditingVideo(detail)
-      setDrawerOpen(true)
-    } catch (err: any) {
-      setError(err?.message || 'Không thể tải chi tiết bài nghe để chỉnh sửa.')
-    } finally {
-      setLoadingEditId(null)
-    }
+  const handleOpenEditStudio = (videoId: number) => {
+    navigate(`/listening/studio/${videoId}`)
   }
 
   const handleToggleVisibility = async (video: ListeningVideoItem) => {
@@ -260,7 +242,7 @@ export const ListeningPracticeListPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            onClick={handleOpenCreateDrawer}
+            onClick={handleOpenCreateStudio}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer transition-all active:scale-95 shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -493,7 +475,7 @@ export const ListeningPracticeListPage: React.FC = () => {
             )}
             <button
               type="button"
-              onClick={handleOpenCreateDrawer}
+              onClick={handleOpenCreateStudio}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
             >
               <Plus className="w-4 h-4" />
@@ -635,16 +617,11 @@ export const ListeningPracticeListPage: React.FC = () => {
                               <div className="flex items-center gap-1">
                                 <button
                                   type="button"
-                                  disabled={loadingEditId === video.id}
-                                  onClick={() => void handleOpenEditDrawer(video.id)}
+                                  onClick={() => handleOpenEditStudio(video.id)}
                                   className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold cursor-pointer transition-colors"
-                                  title="Chỉnh sửa link YouTube, tiêu đề và lời thoại"
+                                  title="Mở Listening Studio để chỉnh sửa link, bóc tách tự động và lời thoại"
                                 >
-                                  {loadingEditId === video.id ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : (
-                                    <Pencil className="w-3 h-3" />
-                                  )}
+                                  <Pencil className="w-3 h-3" />
                                   <span>Sửa</span>
                                 </button>
 
@@ -706,30 +683,6 @@ export const ListeningPracticeListPage: React.FC = () => {
             </section>
           ))}
         </div>
-      )}
-
-      {/* Slide-Over Drawer for Creating / Editing YouTube Videos (Zero Modal) */}
-      {user && (
-        <AddListeningVideoDrawer
-          open={drawerOpen}
-          onClose={() => {
-            setDrawerOpen(false)
-            setEditingVideo(null)
-          }}
-          token={user.token}
-          isAdmin={isAdmin}
-          editingVideo={editingVideo}
-          onSaved={(saved) => {
-            const wasEditing = Boolean(editingVideo)
-            setEditingVideo(null)
-            void loadData()
-            if (wasEditing) {
-              setNotice(`Đã lưu thay đổi cho bài nghe "${saved.title}".`)
-            } else {
-              navigate(`/listening/videos/${saved.id}`)
-            }
-          }}
-        />
       )}
     </div>
   )

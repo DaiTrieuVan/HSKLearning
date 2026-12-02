@@ -89,6 +89,15 @@ export interface EnrichCuesResponse {
   aiEnriched: boolean
 }
 
+export interface ExtractCuesResponse {
+  cues: CueInput[]
+  source: 'YOUTUBE_MANUAL' | 'YOUTUBE_AUTO' | 'AUDIO_WHISPER' | 'AUDIO_GEMINI' | string
+  language: string
+  aiEnriched: boolean
+  durationSeconds?: number | null
+  warning?: string | null
+}
+
 export interface UpdateListeningProgressResponse {
   completedCueIds: number[]
   completedCount: number
@@ -175,6 +184,56 @@ export async function enrichListeningCues(
     await throwApiErrorFromResponse(response, 'ENRICH_CUES_FAILED', 'Không thể phân tích phụ đề')
   }
   return (await response.json()) as EnrichCuesResponse
+}
+
+export async function extractYouTubeCaptions(
+  payload: { youtubeUrl: string; preferredLang?: string; enrichWithAi?: boolean },
+  token: string
+): Promise<ExtractCuesResponse> {
+  const response = await fetch(`${API_BASE}/extract-youtube-captions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) {
+    await throwApiErrorFromResponse(
+      response,
+      'EXTRACT_YOUTUBE_CAPTIONS_FAILED',
+      'Không thể tự động lấy phụ đề từ video YouTube này'
+    )
+  }
+  return (await response.json()) as ExtractCuesResponse
+}
+
+export async function transcribeListeningAudio(
+  file: File,
+  enrichWithAi: boolean,
+  token: string
+): Promise<ExtractCuesResponse> {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('enrichWithAi', String(enrichWithAi))
+
+  const response = await fetch(`${API_BASE}/transcribe-audio`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  })
+  if (!response.ok) {
+    await throwApiErrorFromResponse(
+      response,
+      'TRANSCRIBE_AUDIO_FAILED',
+      'Không thể tự động bóc tách lời thoại từ tệp âm thanh'
+    )
+  }
+  return (await response.json()) as ExtractCuesResponse
 }
 
 export async function createListeningVideo(

@@ -24,7 +24,6 @@ import {
   type ListeningVideoDetail,
 } from '../../api/listeningVideo'
 import { YouTubeSegmentPlayer } from '../../components/learning/YouTubeSegmentPlayer'
-import { AddListeningVideoDrawer } from '../../components/learning/AddListeningVideoDrawer'
 import { playCorrectSound, playWrongSound } from '../../utils/gameSounds'
 
 type StudyMode = 'DICTATION' | 'SHADOWING'
@@ -81,7 +80,6 @@ export const ListeningVideoStudyPage: React.FC = () => {
   const [detail, setDetail] = useState<ListeningVideoDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [editDrawerOpen, setEditDrawerOpen] = useState(false)
 
   const isAdmin = Boolean(user?.roles?.includes('ADMIN'))
   const canManage = Boolean(isAdmin || detail?.isOwner)
@@ -380,12 +378,12 @@ export const ListeningVideoStudyPage: React.FC = () => {
             {canManage && (
               <button
                 type="button"
-                onClick={() => setEditDrawerOpen(true)}
+                onClick={() => navigate(`/listening/studio/${detail.id}`)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer transition-colors"
-                title="Chỉnh sửa link YouTube, thông tin bài nghe và lời thoại"
+                title="Mở Listening Studio toàn màn hình để chỉnh sửa link YouTube, bóc tách tự động và lời thoại"
               >
                 <Pencil className="w-3.5 h-3.5" />
-                <span>Chỉnh sửa</span>
+                <span>Mở Studio sửa</span>
               </button>
             )}
 
@@ -766,25 +764,6 @@ export const ListeningVideoStudyPage: React.FC = () => {
           </div>
         </div>
       </main>
-
-      {user && canManage && (
-        <AddListeningVideoDrawer
-          open={editDrawerOpen}
-          onClose={() => setEditDrawerOpen(false)}
-          token={user.token}
-          isAdmin={isAdmin}
-          editingVideo={detail}
-          onSaved={(updated) => {
-            setDetail(updated)
-            setCompletedIds(new Set(updated.completedCueIds || []))
-            setActiveIndex((prev) => Math.min(prev, Math.max(0, updated.cues.length - 1)))
-            setAnswerInput('')
-            setRevealedCount(0)
-            setFeedbackState('IDLE')
-            setDiffTokens([])
-          }}
-        />
-      )}
     </div>
   )
 }

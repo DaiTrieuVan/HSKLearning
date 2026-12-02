@@ -27,6 +27,7 @@ import { SrsReviewPage } from './pages/learning/SrsReviewPage'
 import { ListeningPracticeListPage } from './pages/learning/ListeningPracticeListPage'
 import { ListeningPracticeDetailPage } from './pages/learning/ListeningPracticeDetailPage'
 import { ListeningVideoStudyPage } from './pages/learning/ListeningVideoStudyPage'
+import { ListeningVideoStudioPage } from './pages/learning/ListeningVideoStudioPage'
 import { HanziWritingPracticePage } from './pages/learning/HanziWritingPracticePage'
 import { PronunciationPracticePage } from './pages/learning/PronunciationPracticePage'
 import { AiLearningAssistantPage } from './pages/learning/AiLearningAssistantPage'
@@ -140,6 +141,8 @@ function AppRoutes() {
       <Route path="/practice/typing" element={<VocabTypingPracticePage />} />
       <Route path="/practice/dictation" element={<VocabDictationPracticePage />} />
       <Route path="/srs/review" element={<SrsReviewPage />} />
+      <Route path="/listening/studio/new" element={<ListeningVideoStudioPage />} />
+      <Route path="/listening/studio/:id" element={<ListeningVideoStudioPage />} />
       <Route path="/listening/videos/:id" element={<ListeningVideoStudyPage />} />
       <Route path="/classes/:classId/assignments/:assignmentId/take" element={<TakeAssignmentPage />} />
       <Route path="/hsk30/exams/:id/take" element={<Hsk30TakeExamPage />} />

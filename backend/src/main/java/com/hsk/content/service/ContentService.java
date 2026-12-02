@@ -23,6 +23,7 @@ import com.hsk.content.dto.BatchAddVocabSetItemsResponse;
 import com.hsk.content.dto.BatchRemoveVocabSetItemsResponse;
 import com.hsk.content.dto.BatchSaveWordsRequest;
 import com.hsk.content.dto.CreateGrammarPointRequest;
+import com.hsk.content.dto.CreateHskLevelRequest;
 import com.hsk.content.dto.CreateLessonRequest;
 import com.hsk.content.dto.CreateVocabSetRequest;
 import com.hsk.content.dto.CreateVocabularyRequest;
@@ -35,6 +36,8 @@ import com.hsk.content.dto.LessonStudyResponse;
 import com.hsk.content.dto.StudentVocabWordItemDto;
 import com.hsk.content.dto.StudentWordsPageResponse;
 import com.hsk.content.dto.StudentWordsStatsDto;
+import com.hsk.content.dto.UpdateGrammarPointRequest;
+import com.hsk.content.dto.UpdateHskLevelRequest;
 import com.hsk.content.dto.UpdateLessonRequest;
 import com.hsk.content.dto.UpdateVocabularyRequest;
 import com.hsk.content.dto.VocabSetResponse;
@@ -147,6 +150,74 @@ public class ContentService {
 		return HskLevelResponse.fromEntity(entity);
 	}
 
+	@Transactional
+	public HskLevelResponse createLevel(CreateHskLevelRequest req) {
+		String normalizedCode = req.code().trim().toUpperCase().replaceAll("\\s+", "_");
+		String normalizedTitle = req.title().trim();
+
+		if (levelRepository.findByCodeIgnoreCase(normalizedCode).isPresent()) {
+			throw new ApiException(ApiErrorCode.RESOURCE_ALREADY_EXISTS, "Mã cấp độ HSK đã tồn tại");
+		}
+		if (levelRepository.findByLevelNumber(req.levelNumber()).isPresent()) {
+			throw new ApiException(ApiErrorCode.RESOURCE_ALREADY_EXISTS, "Thứ tự cấp độ HSK đã tồn tại");
+		}
+		if (levelRepository.findByTitleIgnoreCase(normalizedTitle).isPresent()) {
+			throw new ApiException(ApiErrorCode.RESOURCE_ALREADY_EXISTS, "Tên cấp độ HSK đã tồn tại");
+		}
+
+		String description = req.description() != null && !req.description().isBlank() ? req.description().trim() : null;
+		HskLevelEntity entity = new HskLevelEntity(
+			normalizedCode,
+			normalizedTitle,
+			req.levelNumber(),
+			description,
+			req.targetVocabCount() != null ? req.targetVocabCount() : 150
+		);
+		return HskLevelResponse.fromEntity(levelRepository.save(entity));
+	}
+
+	@Transactional
+	public HskLevelResponse updateLevel(Long id, UpdateHskLevelRequest req) {
+		HskLevelEntity entity = levelRepository.findById(id)
+			.orElseThrow(() -> new ApiException(ApiErrorCode.HSK_LEVEL_NOT_FOUND));
+
+		if (req.title() != null && !req.title().isBlank()) {
+			String normalizedTitle = req.title().trim();
+			levelRepository.findByTitleIgnoreCase(normalizedTitle).ifPresent(existing -> {
+				if (!existing.getId().equals(id)) {
+					throw new ApiException(ApiErrorCode.RESOURCE_ALREADY_EXISTS, "Tên cấp độ HSK đã tồn tại");
+				}
+			});
+			entity.setTitle(normalizedTitle);
+		}
+		if (req.levelNumber() != null && !req.levelNumber().equals(entity.getLevelNumber())) {
+			levelRepository.findByLevelNumber(req.levelNumber()).ifPresent(existing -> {
+				if (!existing.getId().equals(id)) {
+					throw new ApiException(ApiErrorCode.RESOURCE_ALREADY_EXISTS, "Thứ tự cấp độ HSK đã tồn tại");
+				}
+			});
+			entity.setLevelNumber(req.levelNumber());
+		}
+		if (req.description() != null) {
+			entity.setDescription(req.description().isBlank() ? null : req.description().trim());
+		}
+		if (req.targetVocabCount() != null) {
+			entity.setTargetVocabCount(req.targetVocabCount());
+		}
+		if (req.hidden() != null) {
+			entity.setHidden(req.hidden());
+		}
+		return HskLevelResponse.fromEntity(levelRepository.save(entity));
+	}
+
+	@Transactional
+	public HskLevelResponse updateLevelVisibility(Long id, boolean hidden) {
+		HskLevelEntity entity = levelRepository.findById(id)
+			.orElseThrow(() -> new ApiException(ApiErrorCode.HSK_LEVEL_NOT_FOUND));
+		entity.setHidden(hidden);
+		return HskLevelResponse.fromEntity(levelRepository.save(entity));
+	}
+
 	// ==================== 2. LESSONS ====================
 
 	@Transactional(readOnly = true)
@@ -154,12 +225,27 @@ public class ContentService {
 		List<LessonEntity> lessons = includeHidden
 			? lessonRepository.findAllByHskLevelIdOrderBySortOrderAsc(levelId)
 			: lessonRepository.findAllByHskLevelIdAndHiddenFalseOrderBySortOrderAsc(levelId);
+		if (lessons.isEmpty()) {
+			return List.of();
+		}
 
-		return lessons.stream().map(l -> {
-			int vocabCount = lessonVocabularyRepository.findAllByLessonIdOrderBySortOrderAsc(l.getId()).size();
-			int grammarCount = grammarPointRepository.findAllByLessonIdOrderBySortOrderAsc(l.getId()).size();
-			return LessonResponse.fromEntity(l, vocabCount, grammarCount);
-		}).toList();
+		List<Long> lessonIds = lessons.stream().map(LessonEntity::getId).toList();
+		Map<Long, Integer> vocabCountMap = new LinkedHashMap<>();
+		for (Object[] row : lessonVocabularyRepository.countByLessonIds(lessonIds)) {
+			vocabCountMap.put(((Number) row[0]).longValue(), ((Number) row[1]).intValue());
+		}
+		Map<Long, Integer> grammarCountMap = new LinkedHashMap<>();
+		for (Object[] row : grammarPointRepository.countByLessonIds(lessonIds)) {
+			grammarCountMap.put(((Number) row[0]).longValue(), ((Number) row[1]).intValue());
+		}
+
+		return lessons.stream()
+			.map(l -> LessonResponse.fromEntity(
+				l,
+				vocabCountMap.getOrDefault(l.getId(), 0),
+				grammarCountMap.getOrDefault(l.getId(), 0)
+			))
+			.toList();
 	}
 
 	@Transactional(readOnly = true)
@@ -248,6 +334,32 @@ public class ContentService {
 		lessonRepository.save(lesson);
 	}
 
+	@Transactional
+	public List<LessonResponse> reorderLessons(Long levelId, List<Long> orderedLessonIds) {
+		if (!levelRepository.existsById(levelId)) {
+			throw new ApiException(ApiErrorCode.HSK_LEVEL_NOT_FOUND);
+		}
+		List<LessonEntity> existingLessons = lessonRepository.findAllByHskLevelIdOrderBySortOrderAsc(levelId);
+		Map<Long, LessonEntity> byId = existingLessons.stream()
+			.collect(Collectors.toMap(LessonEntity::getId, l -> l));
+
+		int order = 1;
+		Set<Long> assigned = new HashSet<>();
+		for (Long lessonId : orderedLessonIds) {
+			LessonEntity entity = byId.get(lessonId);
+			if (entity != null && assigned.add(lessonId)) {
+				entity.setSortOrder(order++);
+			}
+		}
+		for (LessonEntity remaining : existingLessons) {
+			if (!assigned.contains(remaining.getId())) {
+				remaining.setSortOrder(order++);
+			}
+		}
+		lessonRepository.saveAll(existingLessons);
+		return getLessonsByLevel(levelId, true);
+	}
+
 	// ==================== 3. VOCABULARIES ====================
 
 	@Transactional(readOnly = true)
@@ -284,8 +396,12 @@ public class ContentService {
 	}
 
 	@Transactional
-	public VocabularyResponse createVocabulary(CreateVocabularyRequest req, Long userId) {
-		Long ownerId = Boolean.TRUE.equals(req.isPrivate()) ? userId : null;
+	public VocabularyResponse createVocabulary(CreateVocabularyRequest req, Long userId, boolean isAdmin) {
+		boolean isPrivate = Boolean.TRUE.equals(req.isPrivate());
+		if (!isPrivate && !isAdmin) {
+			throw new ApiException(ApiErrorCode.FORBIDDEN, "Chỉ Quản trị viên mới được thêm từ vựng vào kho chung hệ thống");
+		}
+		Long ownerId = isPrivate ? userId : null;
 		String ownerKey = VocabularyEntity.buildOwnerKey(ownerId, req.hanzi(), req.pinyin());
 
 		// QTN-07: Uniqueness check for Hanzi and Pinyin pair
@@ -316,11 +432,20 @@ public class ContentService {
 	}
 
 	@Transactional
-	public VocabularyResponse updateVocabulary(Long id, UpdateVocabularyRequest req, Long userId) {
+	public VocabularyResponse createVocabulary(CreateVocabularyRequest req, Long userId) {
+		return createVocabulary(req, userId, true);
+	}
+
+	@Transactional
+	public VocabularyResponse updateVocabulary(Long id, UpdateVocabularyRequest req, Long userId, boolean isAdmin) {
 		VocabularyEntity entity = vocabularyRepository.findById(id)
 			.orElseThrow(() -> new ApiException(ApiErrorCode.VOCABULARY_NOT_FOUND));
 
-		if (entity.getOwnerId() != null && !Objects.equals(entity.getOwnerId(), userId)) {
+		if (entity.getOwnerId() == null) {
+			if (!isAdmin) {
+				throw new ApiException(ApiErrorCode.FORBIDDEN, "Chỉ Quản trị viên mới được chỉnh sửa từ vựng hệ thống");
+			}
+		} else if (!Objects.equals(entity.getOwnerId(), userId) && !isAdmin) {
 			throw new ApiException(ApiErrorCode.FORBIDDEN);
 		}
 
@@ -371,11 +496,15 @@ public class ContentService {
 	}
 
 	@Transactional
-	public void hideOrDeleteVocabulary(Long id, Long userId) {
+	public void hideOrDeleteVocabulary(Long id, Long userId, boolean isAdmin) {
 		VocabularyEntity entity = vocabularyRepository.findById(id)
 			.orElseThrow(() -> new ApiException(ApiErrorCode.VOCABULARY_NOT_FOUND));
 
-		if (entity.getOwnerId() != null && !Objects.equals(entity.getOwnerId(), userId)) {
+		if (entity.getOwnerId() == null) {
+			if (!isAdmin) {
+				throw new ApiException(ApiErrorCode.FORBIDDEN, "Chỉ Quản trị viên mới được xóa/ẩn từ vựng hệ thống");
+			}
+		} else if (!Objects.equals(entity.getOwnerId(), userId) && !isAdmin) {
 			throw new ApiException(ApiErrorCode.FORBIDDEN);
 		}
 
@@ -540,7 +669,10 @@ public class ContentService {
 	// ==================== 5. BULK IMPORT (HTT-03-CN-007 / QTN-07) ====================
 
 	@Transactional
-	public ImportVocabularyResult importVocabularies(MultipartFile file, Long levelId, Long userId, boolean isPrivate) {
+	public ImportVocabularyResult importVocabularies(MultipartFile file, Long levelId, Long userId, boolean isPrivate, boolean isAdmin) {
+		if (!isPrivate && !isAdmin) {
+			throw new ApiException(ApiErrorCode.FORBIDDEN, "Chỉ Quản trị viên mới được import từ vựng vào kho chung hệ thống");
+		}
 		if (file == null || file.isEmpty()) {
 			throw new ApiException(ApiErrorCode.VALIDATION_FAILED);
 		}
@@ -667,6 +799,35 @@ public class ContentService {
 					exReq.hanzi().trim(), exReq.pinyin().trim(), exReq.meaning().trim(), exReq.sortOrder()
 				);
 				point.addExample(example);
+			}
+		}
+
+		GrammarPointEntity saved = grammarPointRepository.save(point);
+		return GrammarPointResponse.fromEntity(saved);
+	}
+
+	@Transactional
+	public GrammarPointResponse updateGrammarPoint(Long id, UpdateGrammarPointRequest req) {
+		GrammarPointEntity point = grammarPointRepository.findById(id)
+			.orElseThrow(() -> new ApiException(ApiErrorCode.GRAMMAR_POINT_NOT_FOUND));
+
+		point.setTitle(req.title().trim());
+		point.setStructure(req.structure() != null && !req.structure().isBlank() ? req.structure().trim() : null);
+		point.setExplanation(req.explanation().trim());
+		if (req.sortOrder() != null) {
+			point.setSortOrder(req.sortOrder());
+		}
+
+		if (req.examples() != null) {
+			point.getExamples().clear();
+			int idx = 1;
+			for (var exReq : req.examples()) {
+				int order = exReq.sortOrder() != null ? exReq.sortOrder() : idx;
+				GrammarExampleEntity example = new GrammarExampleEntity(
+					exReq.hanzi().trim(), exReq.pinyin().trim(), exReq.meaning().trim(), order
+				);
+				point.addExample(example);
+				idx++;
 			}
 		}
 

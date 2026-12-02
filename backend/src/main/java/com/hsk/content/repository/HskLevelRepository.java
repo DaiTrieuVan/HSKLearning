@@ -11,6 +11,10 @@ public interface HskLevelRepository extends JpaRepository<HskLevelEntity, Long> 
 
 	Optional<HskLevelEntity> findByCode(String code);
 
+	Optional<HskLevelEntity> findByCodeIgnoreCase(String code);
+
+	Optional<HskLevelEntity> findByTitleIgnoreCase(String title);
+
 	Optional<HskLevelEntity> findByLevelNumber(Integer levelNumber);
 
 	List<HskLevelEntity> findAllByOrderByLevelNumberAsc();

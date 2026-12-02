@@ -10,6 +10,7 @@ import com.hsk.content.dto.BatchRemoveVocabSetItemsRequest;
 import com.hsk.content.dto.BatchRemoveVocabSetItemsResponse;
 import com.hsk.content.dto.BatchSaveWordsRequest;
 import com.hsk.content.dto.CreateGrammarPointRequest;
+import com.hsk.content.dto.CreateHskLevelRequest;
 import com.hsk.content.dto.CreateLessonRequest;
 import com.hsk.content.dto.CreateVocabSetRequest;
 import com.hsk.content.dto.CreateVocabularyRequest;
@@ -18,7 +19,10 @@ import com.hsk.content.dto.HskLevelResponse;
 import com.hsk.content.dto.ImportVocabularyResult;
 import com.hsk.content.dto.LessonResponse;
 import com.hsk.content.dto.LessonStudyResponse;
+import com.hsk.content.dto.ReorderLessonsRequest;
 import com.hsk.content.dto.StudentWordsPageResponse;
+import com.hsk.content.dto.UpdateGrammarPointRequest;
+import com.hsk.content.dto.UpdateHskLevelRequest;
 import com.hsk.content.dto.UpdateLessonRequest;
 import com.hsk.content.dto.UpdateVocabularyRequest;
 import com.hsk.content.dto.VocabSetResponse;
@@ -34,10 +38,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.security.core.Authentication;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -77,8 +83,10 @@ public class ContentController {
 	// ==================== LEVELS ====================
 
 	@GetMapping("/levels")
-	public List<HskLevelResponse> getLevels(@RequestParam(required = false, defaultValue = "false") boolean includeHidden) {
-		return contentService.getLevels(includeHidden);
+	public List<HskLevelResponse> getLevels(
+			@RequestParam(required = false, defaultValue = "false") boolean includeHidden,
+			Authentication authentication) {
+		return contentService.getLevels(includeHidden && isAdmin(authentication));
 	}
 
 	@GetMapping("/levels/{id}")
@@ -86,13 +94,37 @@ public class ContentController {
 		return contentService.getLevelById(id);
 	}
 
+	@PostMapping("/levels")
+	@PreAuthorize("hasRole('ADMIN')")
+	@ResponseStatus(HttpStatus.CREATED)
+	public HskLevelResponse createLevel(@Valid @RequestBody CreateHskLevelRequest req) {
+		return contentService.createLevel(req);
+	}
+
+	@PutMapping("/levels/{id}")
+	@PreAuthorize("hasRole('ADMIN')")
+	public HskLevelResponse updateLevel(
+			@PathVariable Long id,
+			@Valid @RequestBody UpdateHskLevelRequest req) {
+		return contentService.updateLevel(id, req);
+	}
+
+	@PatchMapping("/levels/{id}/visibility")
+	@PreAuthorize("hasRole('ADMIN')")
+	public HskLevelResponse updateLevelVisibility(
+			@PathVariable Long id,
+			@RequestParam boolean hidden) {
+		return contentService.updateLevelVisibility(id, hidden);
+	}
+
 	// ==================== LESSONS ====================
 
 	@GetMapping("/levels/{levelId}/lessons")
 	public List<LessonResponse> getLessons(
 			@PathVariable Long levelId,
-			@RequestParam(required = false, defaultValue = "false") boolean includeHidden) {
-		return contentService.getLessonsByLevel(levelId, includeHidden);
+			@RequestParam(required = false, defaultValue = "false") boolean includeHidden,
+			Authentication authentication) {
+		return contentService.getLessonsByLevel(levelId, includeHidden && isAdmin(authentication));
 	}
 
 	@GetMapping("/lessons/{lessonId}")
@@ -106,6 +138,7 @@ public class ContentController {
 	}
 
 	@PostMapping("/lessons")
+	@PreAuthorize("hasRole('ADMIN')")
 	@ResponseStatus(HttpStatus.CREATED)
 	public LessonResponse createLesson(@Valid @RequestBody CreateLessonRequest req, Principal principal) {
 		UserEntity user = requireUser(principal);
@@ -113,6 +146,7 @@ public class ContentController {
 	}
 
 	@PutMapping("/lessons/{lessonId}")
+	@PreAuthorize("hasRole('ADMIN')")
 	public LessonResponse updateLesson(
 			@PathVariable Long lessonId,
 			@Valid @RequestBody UpdateLessonRequest req,
@@ -122,10 +156,19 @@ public class ContentController {
 	}
 
 	@DeleteMapping("/lessons/{lessonId}")
+	@PreAuthorize("hasRole('ADMIN')")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void deleteLesson(@PathVariable Long lessonId, Principal principal) {
 		requireUser(principal);
 		contentService.hideLesson(lessonId);
+	}
+
+	@PutMapping("/levels/{levelId}/lessons/reorder")
+	@PreAuthorize("hasRole('ADMIN')")
+	public List<LessonResponse> reorderLessons(
+			@PathVariable Long levelId,
+			@Valid @RequestBody ReorderLessonsRequest req) {
+		return contentService.reorderLessons(levelId, req.orderedLessonIds());
 	}
 
 	// ==================== VOCABULARIES ====================
@@ -147,31 +190,37 @@ public class ContentController {
 	}
 
 	@PostMapping("/vocabularies")
+	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
 	@ResponseStatus(HttpStatus.CREATED)
 	public VocabularyResponse createVocabulary(
 			@Valid @RequestBody CreateVocabularyRequest req,
-			Principal principal) {
+			Principal principal,
+			Authentication authentication) {
 		UserEntity user = requireUser(principal);
-		return contentService.createVocabulary(req, user.getId());
+		return contentService.createVocabulary(req, user.getId(), isAdmin(authentication));
 	}
 
 	@PutMapping("/vocabularies/{id}")
+	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
 	public VocabularyResponse updateVocabulary(
 			@PathVariable Long id,
 			@Valid @RequestBody UpdateVocabularyRequest req,
-			Principal principal) {
+			Principal principal,
+			Authentication authentication) {
 		UserEntity user = requireUser(principal);
-		return contentService.updateVocabulary(id, req, user.getId());
+		return contentService.updateVocabulary(id, req, user.getId(), isAdmin(authentication));
 	}
 
 	@DeleteMapping("/vocabularies/{id}")
+	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	public void deleteVocabulary(@PathVariable Long id, Principal principal) {
+	public void deleteVocabulary(@PathVariable Long id, Principal principal, Authentication authentication) {
 		UserEntity user = requireUser(principal);
-		contentService.hideOrDeleteVocabulary(id, user.getId());
+		contentService.hideOrDeleteVocabulary(id, user.getId(), isAdmin(authentication));
 	}
 
 	@PostMapping("/lessons/{lessonId}/vocabularies/{vocabularyId}")
+	@PreAuthorize("hasRole('ADMIN')")
 	@ResponseStatus(HttpStatus.CREATED)
 	public void addVocabularyToLesson(
 			@PathVariable Long lessonId,
@@ -183,6 +232,7 @@ public class ContentController {
 	}
 
 	@PostMapping("/lessons/{lessonId}/vocabularies/create-or-add")
+	@PreAuthorize("hasRole('ADMIN')")
 	@ResponseStatus(HttpStatus.CREATED)
 	public VocabularyResponse createOrAddVocabularyToLesson(
 			@PathVariable Long lessonId,
@@ -193,6 +243,7 @@ public class ContentController {
 	}
 
 	@DeleteMapping("/lessons/{lessonId}/vocabularies/{vocabularyId}")
+	@PreAuthorize("hasRole('ADMIN')")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void removeVocabularyFromLesson(
 			@PathVariable Long lessonId,
@@ -205,6 +256,7 @@ public class ContentController {
 	// ==================== AUDIO UPLOAD ====================
 
 	@PostMapping("/audio")
+	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
 	public Map<String, String> uploadAudio(@RequestParam("file") MultipartFile file, Principal principal) {
 		requireUser(principal);
 		String audioUrl = contentService.uploadAudio(file);
@@ -219,13 +271,15 @@ public class ContentController {
 	// ==================== BULK IMPORT ====================
 
 	@PostMapping("/vocabularies/import")
+	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
 	public ImportVocabularyResult importVocabularies(
 			@RequestParam("file") MultipartFile file,
 			@RequestParam(required = false) Long levelId,
 			@RequestParam(required = false, defaultValue = "false") boolean isPrivate,
-			Principal principal) {
+			Principal principal,
+			Authentication authentication) {
 		UserEntity user = requireUser(principal);
-		return contentService.importVocabularies(file, levelId, user.getId(), isPrivate);
+		return contentService.importVocabularies(file, levelId, user.getId(), isPrivate, isAdmin(authentication));
 	}
 
 	// ==================== GRAMMAR ====================
@@ -236,6 +290,7 @@ public class ContentController {
 	}
 
 	@PostMapping("/lessons/{lessonId}/grammar")
+	@PreAuthorize("hasRole('ADMIN')")
 	@ResponseStatus(HttpStatus.CREATED)
 	public GrammarPointResponse createGrammarPoint(
 			@PathVariable Long lessonId,
@@ -245,7 +300,18 @@ public class ContentController {
 		return contentService.createGrammarPoint(lessonId, req);
 	}
 
+	@PutMapping("/grammar/{id}")
+	@PreAuthorize("hasRole('ADMIN')")
+	public GrammarPointResponse updateGrammarPoint(
+			@PathVariable Long id,
+			@Valid @RequestBody UpdateGrammarPointRequest req,
+			Principal principal) {
+		requireUser(principal);
+		return contentService.updateGrammarPoint(id, req);
+	}
+
 	@DeleteMapping("/grammar/{id}")
+	@PreAuthorize("hasRole('ADMIN')")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void deleteGrammarPoint(@PathVariable Long id, Principal principal) {
 		requireUser(principal);

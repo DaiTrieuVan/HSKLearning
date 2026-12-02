@@ -18,6 +18,7 @@ public interface CourseMaterialRepository extends JpaRepository<CourseMaterialEn
 	@Query("""
 		SELECT m FROM CourseMaterialEntity m
 		JOIN FETCH m.teacher
+		LEFT JOIN FETCH m.lesson
 		WHERE m.id = :id
 	""")
 	Optional<CourseMaterialEntity> findByIdWithTeacher(@Param("id") Long id);
@@ -25,9 +26,37 @@ public interface CourseMaterialRepository extends JpaRepository<CourseMaterialEn
 	@Query("""
 		SELECT m FROM CourseMaterialEntity m
 		JOIN FETCH m.teacher
+		LEFT JOIN FETCH m.lesson
 		WHERE m.teacher.id = :teacherId
 		ORDER BY m.createdAt DESC
 	""")
 	List<CourseMaterialEntity> findByTeacherIdWithTeacherOrderByCreatedAtDesc(@Param("teacherId") Long teacherId);
+
+	@Query("""
+		SELECT m FROM CourseMaterialEntity m
+		JOIN FETCH m.teacher
+		LEFT JOIN FETCH m.lesson
+		ORDER BY m.createdAt DESC
+	""")
+	List<CourseMaterialEntity> findAllWithTeacherAndLessonOrderByCreatedAtDesc();
+
+	@Query("""
+		SELECT m FROM CourseMaterialEntity m
+		JOIN FETCH m.teacher
+		LEFT JOIN FETCH m.lesson
+		WHERE m.publicMaterial = true
+		ORDER BY m.createdAt DESC
+	""")
+	List<CourseMaterialEntity> findAllPublicWithTeacherAndLessonOrderByCreatedAtDesc();
+
+	@Query("""
+		SELECT m FROM CourseMaterialEntity m
+		JOIN FETCH m.teacher
+		LEFT JOIN FETCH m.lesson
+		WHERE m.publicMaterial = true
+		  AND m.status = com.hsk.material.domain.MaterialStatus.READY
+		ORDER BY m.createdAt DESC
+	""")
+	List<CourseMaterialEntity> findPublicReadyWithTeacherAndLessonOrderByCreatedAtDesc();
 }
 

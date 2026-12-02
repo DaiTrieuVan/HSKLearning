@@ -30,6 +30,8 @@ import com.hsk.classroom.repository.ClassMemberRepository;
 import com.hsk.classroom.repository.ClassRepository;
 import com.hsk.common.api.ApiErrorCode;
 import com.hsk.common.api.ApiException;
+import com.hsk.content.domain.LessonEntity;
+import com.hsk.content.repository.LessonRepository;
 import com.hsk.material.domain.ClassCourseMaterialEntity;
 import com.hsk.material.domain.CourseMaterialEntity;
 import com.hsk.material.domain.CourseMaterialPageEntity;
@@ -63,6 +65,7 @@ public class MaterialService {
 	private final ClassCourseMaterialRepository classMaterialRepository;
 	private final ClassRepository classRepository;
 	private final ClassMemberRepository classMemberRepository;
+	private final LessonRepository lessonRepository;
 	private final UserRepository userRepository;
 	private final UserRoleRepository userRoleRepository;
 	private final MaterialStorageService storageService;
@@ -75,6 +78,7 @@ public class MaterialService {
 			ClassCourseMaterialRepository classMaterialRepository,
 			ClassRepository classRepository,
 			ClassMemberRepository classMemberRepository,
+			LessonRepository lessonRepository,
 			UserRepository userRepository,
 			UserRoleRepository userRoleRepository,
 			MaterialStorageService storageService,
@@ -85,6 +89,7 @@ public class MaterialService {
 		this.classMaterialRepository = classMaterialRepository;
 		this.classRepository = classRepository;
 		this.classMemberRepository = classMemberRepository;
+		this.lessonRepository = lessonRepository;
 		this.userRepository = userRepository;
 		this.userRoleRepository = userRoleRepository;
 		this.storageService = storageService;
@@ -99,9 +104,25 @@ public class MaterialService {
 			String title,
 			String description,
 			Integer hskLevel,
-			boolean defaultAllowDownload) {
+			boolean defaultAllowDownload,
+			boolean isPublic,
+			Long lessonId) {
 		UserEntity teacher = findUser(callerEmail);
 		assertTeacherOrAdmin(teacher.getId());
+		boolean callerIsAdmin = isAdmin(teacher.getId());
+
+		if ((isPublic || lessonId != null) && !callerIsAdmin) {
+			throw new ApiException(
+					ApiErrorCode.FORBIDDEN,
+					"Chỉ Quản trị viên mới được xuất bản giáo trình công khai hoặc gắn vào Lộ trình HSK"
+			);
+		}
+
+		LessonEntity linkedLesson = null;
+		if (lessonId != null) {
+			linkedLesson = lessonRepository.findById(lessonId)
+					.orElseThrow(() -> new ApiException(ApiErrorCode.LESSON_NOT_FOUND));
+		}
 
 		if (hskLevel != null && (hskLevel < 1 || hskLevel > 6)) {
 			throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Cấp HSK phải nằm trong khoảng từ 1 đến 6");
@@ -138,6 +159,9 @@ public class MaterialService {
 					file.getSize(),
 					defaultAllowDownload
 			);
+			if (isPublic || linkedLesson != null) {
+				entity.updatePublicSettings(isPublic, linkedLesson);
+			}
 			if (fileType == MaterialFileType.PDF) {
 				// PDF hiển thị trực tiếp qua trình đọc toàn màn hình, không cần chuyển thành slide ảnh trên server
 				int pageCount = slideRenderService.countPdfPages(storageService.resolveSafe(storagePath));
@@ -160,12 +184,26 @@ public class MaterialService {
 			String callerEmail,
 			String keyword,
 			Integer hskLevel,
-			MaterialFileType fileType) {
+			MaterialFileType fileType,
+			String scope,
+			Long lessonId) {
 		UserEntity caller = findUser(callerEmail);
 		assertTeacherOrAdmin(caller.getId());
+		boolean callerIsAdmin = isAdmin(caller.getId());
 
-		List<CourseMaterialEntity> materials = materialRepository
-				.findByTeacherIdWithTeacherOrderByCreatedAtDesc(caller.getId());
+		List<CourseMaterialEntity> materials;
+		if (callerIsAdmin) {
+			String normalizedScope = scope != null ? scope.trim().toUpperCase(Locale.ROOT) : "ALL";
+			if ("PUBLIC".equals(normalizedScope)) {
+				materials = materialRepository.findAllPublicWithTeacherAndLessonOrderByCreatedAtDesc();
+			} else if ("MINE".equals(normalizedScope)) {
+				materials = materialRepository.findByTeacherIdWithTeacherOrderByCreatedAtDesc(caller.getId());
+			} else {
+				materials = materialRepository.findAllWithTeacherAndLessonOrderByCreatedAtDesc();
+			}
+		} else {
+			materials = materialRepository.findByTeacherIdWithTeacherOrderByCreatedAtDesc(caller.getId());
+		}
 		if (materials.isEmpty()) {
 			return List.of();
 		}
@@ -177,6 +215,7 @@ public class MaterialService {
 						|| m.getOriginalFilename().toLowerCase(Locale.ROOT).contains(normalizedKeyword))
 				.filter(m -> hskLevel == null || hskLevel.equals(m.getHskLevel()))
 				.filter(m -> fileType == null || fileType == m.getFileType())
+				.filter(m -> lessonId == null || (m.getLesson() != null && lessonId.equals(m.getLesson().getId())))
 				.toList();
 
 		if (filtered.isEmpty()) {
@@ -195,13 +234,41 @@ public class MaterialService {
 	}
 
 	@Transactional(readOnly = true)
+	public List<MaterialSummaryResponse> listPublicMaterials(
+			String callerEmail,
+			String keyword,
+			Integer hskLevel,
+			MaterialFileType fileType,
+			Long lessonId) {
+		findUser(callerEmail);
+		List<CourseMaterialEntity> materials = materialRepository
+				.findPublicReadyWithTeacherAndLessonOrderByCreatedAtDesc();
+		if (materials.isEmpty()) {
+			return List.of();
+		}
+
+		String normalizedKeyword = keyword != null ? keyword.trim().toLowerCase(Locale.ROOT) : "";
+		return materials.stream()
+				.filter(m -> normalizedKeyword.isEmpty()
+						|| m.getTitle().toLowerCase(Locale.ROOT).contains(normalizedKeyword)
+						|| m.getOriginalFilename().toLowerCase(Locale.ROOT).contains(normalizedKeyword))
+				.filter(m -> hskLevel == null || hskLevel.equals(m.getHskLevel()))
+				.filter(m -> fileType == null || fileType == m.getFileType())
+				.filter(m -> lessonId == null || (m.getLesson() != null && lessonId.equals(m.getLesson().getId())))
+				.map(m -> toSummary(m, 0L))
+				.toList();
+	}
+
+	@Transactional(readOnly = true)
 	public MaterialDetailResponse getMaterialDetail(String callerEmail, Long materialId) {
 		UserEntity caller = findUser(callerEmail);
 		CourseMaterialEntity material = findMaterialWithTeacher(materialId);
 
 		assertCanView(caller, material);
 		boolean isOwner = isOwnerOrAdmin(caller, material);
-		boolean canDownload = isOwner || classMaterialRepository.existsActiveStudentDownloadAccess(materialId, caller.getId());
+		boolean canDownload = isOwner
+				|| (material.isPublicMaterial() && material.isDefaultAllowDownload())
+				|| classMaterialRepository.existsActiveStudentDownloadAccess(materialId, caller.getId());
 
 		List<MaterialPageDto> pages = pageRepository.findByMaterial_IdOrderByPageNumberAsc(materialId).stream()
 				.map(p -> new MaterialPageDto(p.getPageNumber(), p.getWidth(), p.getHeight()))
@@ -214,6 +281,8 @@ public class MaterialService {
 				material.getTitle(),
 				material.getDescription(),
 				material.getHskLevel(),
+				material.getLesson() != null ? material.getLesson().getId() : null,
+				material.getLesson() != null ? material.getLesson().getTitle() : null,
 				material.getFileType(),
 				material.getOriginalFilename(),
 				material.getFileSizeBytes(),
@@ -221,6 +290,7 @@ public class MaterialService {
 				material.getStatus(),
 				material.getErrorMessage(),
 				material.isDefaultAllowDownload(),
+				material.isPublicMaterial(),
 				canDownload,
 				isOwner,
 				pages,
@@ -235,6 +305,17 @@ public class MaterialService {
 		CourseMaterialEntity material = findMaterialWithTeacher(materialId);
 		assertOwnerOrAdmin(caller, material);
 
+		boolean callerIsAdmin = isAdmin(caller.getId());
+		boolean wantsPublicChange = request.isPublic() != null
+				|| request.lessonId() != null
+				|| Boolean.TRUE.equals(request.clearLesson());
+		if (wantsPublicChange && !callerIsAdmin) {
+			throw new ApiException(
+					ApiErrorCode.FORBIDDEN,
+					"Chỉ Quản trị viên mới được thay đổi trạng thái công khai hoặc bài học liên kết"
+			);
+		}
+
 		String description = (request.description() != null && !request.description().isBlank())
 				? request.description().trim()
 				: null;
@@ -243,6 +324,19 @@ public class MaterialService {
 				: material.isDefaultAllowDownload();
 
 		material.updateMetadata(request.title().trim(), description, request.hskLevel(), allowDownload);
+
+		if (callerIsAdmin && wantsPublicChange) {
+			boolean nextPublic = request.isPublic() != null ? request.isPublic() : material.isPublicMaterial();
+			LessonEntity nextLesson = material.getLesson();
+			if (Boolean.TRUE.equals(request.clearLesson())) {
+				nextLesson = null;
+			} else if (request.lessonId() != null) {
+				nextLesson = lessonRepository.findById(request.lessonId())
+						.orElseThrow(() -> new ApiException(ApiErrorCode.LESSON_NOT_FOUND));
+			}
+			material.updatePublicSettings(nextPublic, nextLesson);
+		}
+
 		CourseMaterialEntity saved = materialRepository.save(material);
 
 		long shareCount = countSingleShare(saved.getId());
@@ -484,9 +578,14 @@ public class MaterialService {
 		CourseMaterialEntity material = findMaterialWithTeacher(materialId);
 
 		if (!isOwnerOrAdmin(caller, material)) {
-			boolean canDownload = classMaterialRepository.existsActiveStudentDownloadAccess(materialId, caller.getId());
+			boolean canDownloadViaPublic = material.isPublicMaterial()
+					&& material.getStatus() == MaterialStatus.READY
+					&& material.isDefaultAllowDownload();
+			boolean canDownload = canDownloadViaPublic
+					|| classMaterialRepository.existsActiveStudentDownloadAccess(materialId, caller.getId());
 			if (!canDownload) {
-				boolean canView = classMaterialRepository.existsActiveStudentAccess(materialId, caller.getId());
+				boolean canView = (material.isPublicMaterial() && material.getStatus() == MaterialStatus.READY)
+						|| classMaterialRepository.existsActiveStudentAccess(materialId, caller.getId());
 				if (canView) {
 					throw new ApiException(ApiErrorCode.MATERIAL_DOWNLOAD_NOT_ALLOWED);
 				}
@@ -531,6 +630,8 @@ public class MaterialService {
 				m.getTitle(),
 				m.getDescription(),
 				m.getHskLevel(),
+				m.getLesson() != null ? m.getLesson().getId() : null,
+				m.getLesson() != null ? m.getLesson().getTitle() : null,
 				m.getFileType(),
 				m.getOriginalFilename(),
 				m.getFileSizeBytes(),
@@ -538,6 +639,7 @@ public class MaterialService {
 				m.getStatus(),
 				m.getErrorMessage(),
 				m.isDefaultAllowDownload(),
+				m.isPublicMaterial(),
 				sharedClassCount,
 				m.getCreatedAt(),
 				m.getUpdatedAt()
@@ -577,6 +679,9 @@ public class MaterialService {
 
 	private void assertCanView(UserEntity caller, CourseMaterialEntity material) {
 		if (isOwnerOrAdmin(caller, material)) {
+			return;
+		}
+		if (material.isPublicMaterial() && material.getStatus() == MaterialStatus.READY) {
 			return;
 		}
 		if (!classMaterialRepository.existsActiveStudentAccess(material.getId(), caller.getId())) {

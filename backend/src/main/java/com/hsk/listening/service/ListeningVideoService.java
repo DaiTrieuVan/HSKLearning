@@ -20,6 +20,7 @@ import com.hsk.listening.dto.ListeningVideoDetailResponse;
 import com.hsk.listening.dto.ListeningVideoItemDto;
 import com.hsk.listening.dto.UpdateListeningProgressRequest;
 import com.hsk.listening.dto.UpdateListeningProgressResponse;
+import com.hsk.listening.dto.UpdateListeningVideoRequest;
 import com.hsk.listening.repository.ListeningVideoCueRepository;
 import com.hsk.listening.repository.ListeningVideoProgressRepository;
 import com.hsk.listening.repository.ListeningVideoRepository;
@@ -80,6 +81,7 @@ public class ListeningVideoService {
 			UserEntity currentUser,
 			Integer hskLevel,
 			String categoryParam,
+			String visibilityParam,
 			String searchQuery
 	) {
 		if (hskLevel != null && (hskLevel < 1 || hskLevel > 6)) {
@@ -87,14 +89,19 @@ public class ListeningVideoService {
 		}
 
 		ListeningVideoCategory category = parseCategoryOrNull(categoryParam);
+		ListeningVideoVisibility visibility = parseVisibilityOrNull(visibilityParam);
 		String normalizedQuery = (searchQuery != null && !searchQuery.isBlank()) ? searchQuery.trim() : null;
+		boolean isAdmin = hasRole(currentUser.getId(), RoleCode.ADMIN);
 
-		List<ListeningVideoEntity> videos = videoRepository.findAccessibleVideos(
-				currentUser.getId(),
-				hskLevel,
-				category,
-				normalizedQuery
-		);
+		List<ListeningVideoEntity> videos = isAdmin
+				? videoRepository.findAllForAdmin(hskLevel, category, visibility, normalizedQuery)
+				: videoRepository.findAccessibleVideos(
+						currentUser.getId(),
+						hskLevel,
+						category,
+						visibility,
+						normalizedQuery
+				);
 		if (videos.isEmpty()) {
 			return Collections.emptyList();
 		}
@@ -137,7 +144,7 @@ public class ListeningVideoService {
 					cueCount,
 					completedCount,
 					progressPercent,
-					v.getOwnerId().equals(currentUser.getId()),
+					v.getOwnerId().equals(currentUser.getId()) || isAdmin,
 					v.getCreatedAt()
 			));
 		}
@@ -202,23 +209,8 @@ public class ListeningVideoService {
 	@Transactional
 	public ListeningVideoDetailResponse createVideo(UserEntity currentUser, CreateListeningVideoRequest request) {
 		String videoId = youtubeMetadataService.extractVideoId(request.youtubeUrl());
-
-		// Kiểm tra từng câu lời thoại hợp lệ (0 <= startMs < endMs)
 		List<CreateListeningVideoRequest.CueInput> inputCues = request.cues();
-		int maxEndMs = 0;
-		for (int i = 0; i < inputCues.size(); i++) {
-			CreateListeningVideoRequest.CueInput c = inputCues.get(i);
-			if (c.endMs() <= c.startMs()) {
-				throw new ApiException(
-						ApiErrorCode.VALIDATION_FAILED,
-						"cues",
-						String.format("Câu số %d có thời gian kết thúc phải lớn hơn thời gian bắt đầu", i + 1)
-				);
-			}
-			if (c.endMs() > maxEndMs) {
-				maxEndMs = c.endMs();
-			}
-		}
+		int maxEndMs = validateCuesAndGetMaxEndMs(inputCues);
 
 		boolean canPublishPublic = hasRole(currentUser.getId(), RoleCode.ADMIN);
 		ListeningVideoVisibility requestedVis = parseVisibilityOrDefault(request.visibility(), canPublishPublic);
@@ -246,35 +238,10 @@ public class ListeningVideoService {
 				finalVisibility
 		));
 
-		List<ListeningVideoCueEntity> cueEntities = new ArrayList<>(inputCues.size());
-		for (int i = 0; i < inputCues.size(); i++) {
-			CreateListeningVideoRequest.CueInput c = inputCues.get(i);
-			cueEntities.add(new ListeningVideoCueEntity(
-					savedVideo.getId(),
-					i + 1,
-					c.startMs(),
-					c.endMs(),
-					c.hanzi().trim(),
-					c.pinyin() != null ? c.pinyin().trim() : "",
-					c.translationVi() != null ? c.translationVi().trim() : ""
-			));
-		}
-		List<ListeningVideoCueEntity> savedCues = cueRepository.saveAll(cueEntities);
+		List<ListeningVideoCueEntity> savedCues = saveCueEntities(savedVideo.getId(), inputCues);
 
 		log.info("Tạo bài nghe YouTube thành công: id={}, youtubeVideoId={}, cues={}, visibility={}, ownerId={}",
 				savedVideo.getId(), videoId, savedCues.size(), finalVisibility, currentUser.getId());
-
-		List<ListeningVideoCueDto> cueDtos = savedCues.stream()
-				.map(c -> new ListeningVideoCueDto(
-						c.getId(),
-						c.getSortOrder(),
-						c.getStartMs(),
-						c.getEndMs(),
-						c.getHanzi(),
-						c.getPinyin(),
-						c.getTranslationVi()
-				))
-				.toList();
 
 		return new ListeningVideoDetailResponse(
 				savedVideo.getId(),
@@ -292,7 +259,134 @@ public class ListeningVideoService {
 				List.of(),
 				0,
 				false,
+				toCueDtos(savedCues)
+		);
+	}
+
+	@Transactional
+	public ListeningVideoDetailResponse updateVideo(
+			UserEntity currentUser,
+			Long videoId,
+			UpdateListeningVideoRequest request
+	) {
+		ListeningVideoEntity video = videoRepository.findById(videoId)
+				.orElseThrow(() -> new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy bài luyện nghe"));
+
+		boolean isOwner = video.getOwnerId().equals(currentUser.getId());
+		boolean isAdmin = hasRole(currentUser.getId(), RoleCode.ADMIN);
+		if (!isOwner && !isAdmin) {
+			throw new ApiException(ApiErrorCode.FORBIDDEN, "Chỉ người tạo hoặc quản trị viên mới có quyền chỉnh sửa bài nghe này");
+		}
+
+		String youtubeVideoId = youtubeMetadataService.extractVideoId(request.youtubeUrl());
+		List<CreateListeningVideoRequest.CueInput> inputCues = request.cues();
+		int maxEndMs = validateCuesAndGetMaxEndMs(inputCues);
+
+		ListeningVideoVisibility requestedVis = parseVisibilityOrNull(request.visibility());
+		ListeningVideoVisibility finalVisibility = isAdmin
+				? (requestedVis != null ? requestedVis : video.getVisibility())
+				: ListeningVideoVisibility.PRIVATE;
+
+		ListeningVideoCategory parsedCategory = parseCategoryOrNull(request.category());
+		ListeningVideoCategory finalCategory = parsedCategory != null ? parsedCategory : video.getCategory();
+
+		int durationSeconds = (request.durationSeconds() != null && request.durationSeconds() > 0)
+				? request.durationSeconds()
+				: Math.max(1, (int) Math.ceil(maxEndMs / 1000.0));
+
+		video.updateDetails(
+				youtubeVideoId,
+				request.title().trim(),
+				request.description() != null ? request.description().trim() : null,
+				youtubeMetadataService.buildDefaultThumbnailUrl(youtubeVideoId),
+				request.hskLevel() != null ? request.hskLevel() : video.getHskLevel(),
+				finalCategory,
+				durationSeconds,
+				finalVisibility
+		);
+		ListeningVideoEntity savedVideo = videoRepository.save(video);
+
+		// Xóa cues cũ và flush trước khi insert mới để tránh xung đột unique constraint (video_id, sort_order)
+		cueRepository.deleteByVideoId(savedVideo.getId());
+		cueRepository.flush();
+		List<ListeningVideoCueEntity> savedCues = saveCueEntities(savedVideo.getId(), inputCues);
+
+		log.info("Cập nhật bài nghe YouTube thành công: id={}, youtubeVideoId={}, cues={}, visibility={}, actorId={}",
+				savedVideo.getId(), youtubeVideoId, savedCues.size(), finalVisibility, currentUser.getId());
+
+		List<ListeningVideoCueDto> cueDtos = toCueDtos(savedCues);
+		ListeningVideoProgressEntity progress = progressRepository.findByUserIdAndVideoId(currentUser.getId(), savedVideo.getId())
+				.orElse(null);
+		int lastCueIndex = progress != null ? Math.min(progress.getLastCueIndex(), Math.max(0, cueDtos.size() - 1)) : 0;
+		boolean isCompleted = progress != null && Boolean.TRUE.equals(progress.getCompleted());
+
+		return new ListeningVideoDetailResponse(
+				savedVideo.getId(),
+				savedVideo.getYoutubeVideoId(),
+				savedVideo.getTitle(),
+				savedVideo.getDescription(),
+				resolveThumbnail(savedVideo),
+				savedVideo.getHskLevel(),
+				savedVideo.getCategory().name(),
+				savedVideo.getCategory().getDisplayName(),
+				savedVideo.getDurationSeconds(),
+				savedVideo.getVisibility().name(),
+				savedVideo.getPlayCount() != null ? savedVideo.getPlayCount() : 0L,
+				true,
+				List.of(),
+				lastCueIndex,
+				isCompleted,
 				cueDtos
+		);
+	}
+
+	@Transactional
+	public ListeningVideoItemDto updateVisibility(
+			UserEntity currentUser,
+			Long videoId,
+			String visibilityParam
+	) {
+		if (!hasRole(currentUser.getId(), RoleCode.ADMIN)) {
+			throw new ApiException(ApiErrorCode.FORBIDDEN, "Chỉ quản trị viên mới có quyền thay đổi trạng thái công khai của bài nghe");
+		}
+
+		ListeningVideoVisibility targetVisibility = parseVisibilityOrNull(visibilityParam);
+		if (targetVisibility == null) {
+			throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "visibility", "Trạng thái hiển thị phải là PUBLIC hoặc PRIVATE");
+		}
+
+		ListeningVideoEntity video = videoRepository.findById(videoId)
+				.orElseThrow(() -> new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy bài luyện nghe"));
+
+		video.updateVisibility(targetVisibility);
+		ListeningVideoEntity saved = videoRepository.save(video);
+
+		log.info("Cập nhật trạng thái hiển thị bài nghe: id={}, visibility={}, adminId={}",
+				saved.getId(), targetVisibility, currentUser.getId());
+
+		int cueCount = (int) cueRepository.countByVideoId(saved.getId());
+		ListeningVideoProgressEntity prog = progressRepository.findByUserIdAndVideoId(currentUser.getId(), saved.getId())
+				.orElse(null);
+		int completedCount = prog != null ? Math.min(prog.getCompletedCount(), cueCount) : 0;
+		int progressPercent = cueCount > 0 ? Math.min(100, (int) Math.round((completedCount * 100.0) / cueCount)) : 0;
+
+		return new ListeningVideoItemDto(
+				saved.getId(),
+				saved.getYoutubeVideoId(),
+				saved.getTitle(),
+				saved.getDescription(),
+				resolveThumbnail(saved),
+				saved.getHskLevel(),
+				saved.getCategory().name(),
+				saved.getCategory().getDisplayName(),
+				saved.getDurationSeconds(),
+				saved.getVisibility().name(),
+				saved.getPlayCount(),
+				cueCount,
+				completedCount,
+				progressPercent,
+				true,
+				saved.getCreatedAt()
 		);
 	}
 
@@ -399,6 +493,66 @@ public class ListeningVideoService {
 			return ListeningVideoCategory.valueOf(value.trim().toUpperCase(Locale.ROOT));
 		} catch (IllegalArgumentException ex) {
 			throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "category", "Danh mục bài nghe không hợp lệ: " + value);
+		}
+	}
+
+	private int validateCuesAndGetMaxEndMs(List<CreateListeningVideoRequest.CueInput> inputCues) {
+		int maxEndMs = 0;
+		for (int i = 0; i < inputCues.size(); i++) {
+			CreateListeningVideoRequest.CueInput c = inputCues.get(i);
+			if (c.endMs() <= c.startMs()) {
+				throw new ApiException(
+						ApiErrorCode.VALIDATION_FAILED,
+						"cues",
+						String.format("Câu số %d có thời gian kết thúc phải lớn hơn thời gian bắt đầu", i + 1)
+				);
+			}
+			if (c.endMs() > maxEndMs) {
+				maxEndMs = c.endMs();
+			}
+		}
+		return maxEndMs;
+	}
+
+	private List<ListeningVideoCueEntity> saveCueEntities(Long videoId, List<CreateListeningVideoRequest.CueInput> inputCues) {
+		List<ListeningVideoCueEntity> cueEntities = new ArrayList<>(inputCues.size());
+		for (int i = 0; i < inputCues.size(); i++) {
+			CreateListeningVideoRequest.CueInput c = inputCues.get(i);
+			cueEntities.add(new ListeningVideoCueEntity(
+					videoId,
+					i + 1,
+					c.startMs(),
+					c.endMs(),
+					c.hanzi().trim(),
+					c.pinyin() != null ? c.pinyin().trim() : "",
+					c.translationVi() != null ? c.translationVi().trim() : ""
+			));
+		}
+		return cueRepository.saveAll(cueEntities);
+	}
+
+	private List<ListeningVideoCueDto> toCueDtos(List<ListeningVideoCueEntity> cues) {
+		return cues.stream()
+				.map(c -> new ListeningVideoCueDto(
+						c.getId(),
+						c.getSortOrder(),
+						c.getStartMs(),
+						c.getEndMs(),
+						c.getHanzi(),
+						c.getPinyin(),
+						c.getTranslationVi()
+				))
+				.toList();
+	}
+
+	private ListeningVideoVisibility parseVisibilityOrNull(String value) {
+		if (value == null || value.isBlank() || "ALL".equalsIgnoreCase(value.trim())) {
+			return null;
+		}
+		try {
+			return ListeningVideoVisibility.valueOf(value.trim().toUpperCase(Locale.ROOT));
+		} catch (IllegalArgumentException ex) {
+			throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "visibility", "Trạng thái hiển thị không hợp lệ: " + value);
 		}
 	}
 

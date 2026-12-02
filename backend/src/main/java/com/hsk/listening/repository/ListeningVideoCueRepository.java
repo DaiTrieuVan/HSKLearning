@@ -15,5 +15,7 @@ public interface ListeningVideoCueRepository extends JpaRepository<ListeningVide
 
 	@Query("SELECT c.videoId, COUNT(c) FROM ListeningVideoCueEntity c WHERE c.videoId IN :videoIds GROUP BY c.videoId")
 	List<Object[]> countByVideoIdIn(@Param("videoIds") Collection<Long> videoIds);
+
+	void deleteByVideoId(Long videoId);
 }
 

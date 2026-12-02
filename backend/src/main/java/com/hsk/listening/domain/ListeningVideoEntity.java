@@ -144,5 +144,41 @@ public class ListeningVideoEntity {
 		this.playCount = (this.playCount != null ? this.playCount : 0L) + 1L;
 		this.updatedAt = Instant.now();
 	}
+
+	public void updateDetails(
+			String youtubeVideoId,
+			String title,
+			String description,
+			String thumbnailUrl,
+			Integer hskLevel,
+			ListeningVideoCategory category,
+			Integer durationSeconds,
+			ListeningVideoVisibility visibility
+	) {
+		this.youtubeVideoId = youtubeVideoId;
+		this.title = title;
+		this.description = description;
+		this.thumbnailUrl = thumbnailUrl;
+		if (hskLevel != null) {
+			this.hskLevel = hskLevel;
+		}
+		if (category != null) {
+			this.category = category;
+		}
+		if (durationSeconds != null) {
+			this.durationSeconds = Math.max(0, durationSeconds);
+		}
+		if (visibility != null) {
+			this.visibility = visibility;
+		}
+		this.updatedAt = Instant.now();
+	}
+
+	public void updateVisibility(ListeningVideoVisibility visibility) {
+		if (visibility != null) {
+			this.visibility = visibility;
+			this.updatedAt = Instant.now();
+		}
+	}
 }
 

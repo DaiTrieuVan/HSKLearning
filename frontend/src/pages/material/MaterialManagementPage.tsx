@@ -29,6 +29,7 @@ import {
 import { ProtectedSlideCanvas } from '../../components/material/ProtectedSlideCanvas'
 import { MaterialUploadDrawer } from '../../components/material/MaterialUploadDrawer'
 import { ShareMaterialDrawer } from '../../components/material/ShareMaterialDrawer'
+import { evictMaterialCache } from '../../utils/materialCache'
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -129,6 +130,7 @@ export const MaterialManagementPage: React.FC = () => {
     setDeletingId(materialId)
     try {
       await deleteMaterial(token, materialId)
+      evictMaterialCache(user?.id, materialId)
       setMaterials((prev) => prev.filter((m) => m.id !== materialId))
       setConfirmDeleteId(null)
     } catch (err) {
@@ -141,6 +143,7 @@ export const MaterialManagementPage: React.FC = () => {
   const handleRetry = async (materialId: number) => {
     setRetryingId(materialId)
     try {
+      evictMaterialCache(user?.id, materialId)
       const updated = await retryRenderMaterial(token, materialId)
       handleSavedMaterial(updated)
     } catch (err) {
@@ -303,9 +306,12 @@ export const MaterialManagementPage: React.FC = () => {
                     >
                       <ProtectedSlideCanvas
                         token={token}
+                        userId={user?.id}
                         materialId={m.id}
+                        cacheVersion={m.updatedAt}
                         pageNumber={1}
                         protectFromDownload={false}
+                        lazy
                         className="h-full w-full"
                       />
                     </div>
@@ -486,6 +492,19 @@ export const MaterialManagementPage: React.FC = () => {
                             <Download size={14} />
                           )}
                         </button>
+
+                        {isReady && !isPdf && (
+                          <button
+                            type="button"
+                            onClick={() => handleRetry(m.id)}
+                            disabled={retryingId === m.id}
+                            title="Chuyển đổi lại slide (cập nhật font/chất lượng)"
+                            aria-label="Chuyển đổi lại slide"
+                            className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                          >
+                            <RefreshCw size={14} className={retryingId === m.id ? 'animate-spin' : ''} />
+                          </button>
+                        )}
 
                         <button
                           type="button"

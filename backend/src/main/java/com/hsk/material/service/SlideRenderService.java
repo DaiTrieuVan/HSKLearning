@@ -2,6 +2,7 @@ package com.hsk.material.service;
 
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Rectangle2D;
@@ -25,6 +26,10 @@ import java.util.zip.Inflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import org.apache.poi.common.usermodel.fonts.FontInfo;
+import org.apache.poi.sl.draw.DrawFontManager;
+import org.apache.poi.sl.draw.DrawFontManagerDefault;
+import org.apache.poi.sl.draw.Drawable;
 import org.apache.poi.xslf.usermodel.XMLSlideShow;
 import org.apache.poi.xslf.usermodel.XSLFShape;
 import org.apache.poi.xslf.usermodel.XSLFSlide;
@@ -45,7 +50,9 @@ import com.hsk.material.domain.MaterialFileType;
 public class SlideRenderService {
 
 	private static final Logger log = LoggerFactory.getLogger(SlideRenderService.class);
-	private static final int PPTX_TARGET_WIDTH_PX = 1920;
+	private static final int PPTX_TARGET_WIDTH_PX = 1600;
+	private static final float PPTX_JPEG_QUALITY = 0.88f;
+	private static final DrawFontManager COMPOSITE_CJK_FONT_MANAGER = new CompositeCjkFontManager();
 	private static final Pattern PDF_PAGES_TYPE_PATTERN = Pattern.compile("/Type\\s*/Pages\\b");
 	private static final Pattern PDF_SINGLE_PAGE_TYPE_PATTERN = Pattern.compile("/Type\\s*/Page(?![sA-Za-z0-9_])");
 	private static final Pattern PDF_COUNT_PATTERN = Pattern.compile("/Count\\s+(\\d+)");
@@ -246,7 +253,7 @@ public class SlideRenderService {
 				}
 
 				int pageNumber = index + 1;
-				String relativePath = storageService.saveSlidePng(teacherId, bundleUuid, pageNumber, img);
+				String relativePath = storageService.saveSlideJpeg(teacherId, bundleUuid, pageNumber, img, PPTX_JPEG_QUALITY);
 				results.add(new RenderedPageResult(pageNumber, relativePath, imgWidth, imgHeight));
 				img.flush();
 			}
@@ -262,11 +269,58 @@ public class SlideRenderService {
 	private void configureSlideGraphics(Graphics2D graphics, int imgWidth, int imgHeight, double scale) {
 		graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 		graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
 		graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 		graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+		graphics.setRenderingHint(Drawable.FONT_HANDLER, COMPOSITE_CJK_FONT_MANAGER);
 		graphics.setPaint(Color.WHITE);
 		graphics.fill(new Rectangle2D.Double(0, 0, imgWidth, imgHeight));
 		graphics.scale(scale, scale);
+	}
+
+	/**
+	 * Bộ chọn font cho Apache POI trên Linux/Alpine:
+	 * Nếu font được chỉ định trong PPTX không cài trên máy chủ hoặc không chứa đủ cả glyph Hán tự ('中')
+	 * lẫn tiếng Việt ('ệ'), chuyển về Java Logical CompositeFont (SansSerif/Serif) để Fontconfig tự động
+	 * fallback từng ký tự giữa Latin/Việt/Pinyin và Noto CJK, tránh tuyệt đối lỗi ô vuông tofu.
+	 */
+	private static final class CompositeCjkFontManager extends DrawFontManagerDefault {
+
+		@Override
+		public Font createAWTFont(Graphics2D graphics, FontInfo fontInfo, double size, boolean bold, boolean italic) {
+			Font candidate = super.createAWTFont(graphics, fontInfo, size, bold, italic);
+			if (candidate != null && candidate.canDisplay('中') && candidate.canDisplay('ệ')) {
+				return candidate;
+			}
+			String typeface = fontInfo != null ? fontInfo.getTypeface() : null;
+			String logicalFamily = isSerifTypeface(typeface) ? Font.SERIF : Font.SANS_SERIF;
+			int style = (bold ? Font.BOLD : Font.PLAIN) | (italic ? Font.ITALIC : Font.PLAIN);
+			return new Font(logicalFamily, style, 12).deriveFont((float) Math.max(1.0, size));
+		}
+
+		private static boolean isSerifTypeface(String typeface) {
+			if (typeface == null || typeface.isBlank()) {
+				return false;
+			}
+			String lower = typeface.toLowerCase(Locale.ROOT);
+			if (lower.contains("sans")) {
+				return false;
+			}
+			return lower.contains("simsun")
+					|| lower.contains("nsimsun")
+					|| lower.contains("song")
+					|| lower.contains("kaiti")
+					|| lower.contains("fangsong")
+					|| lower.contains("mingliu")
+					|| lower.contains("dfkai")
+					|| lower.contains("times")
+					|| lower.contains("georgia")
+					|| lower.contains("cambria")
+					|| lower.contains("serif")
+					|| typeface.contains("宋")
+					|| typeface.contains("楷")
+					|| typeface.contains("仿宋");
+		}
 	}
 
 	private void drawSlideShapesSafely(XSLFSlide slide, Graphics2D graphics, int pageNumber) {

@@ -47,7 +47,7 @@ final class PdfBoxSupport {
 			for (int index = 0; index < total; index++) {
 				BufferedImage image = renderer.renderImageWithDPI(index, renderDpi, ImageType.RGB);
 				int pageNumber = index + 1;
-				String relativePath = storageService.saveSlidePng(teacherId, bundleUuid, pageNumber, image);
+				String relativePath = storageService.saveSlideJpeg(teacherId, bundleUuid, pageNumber, image, 0.88f);
 				results.add(new RenderedPageResult(pageNumber, relativePath, image.getWidth(), image.getHeight()));
 				image.flush();
 			}

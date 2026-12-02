@@ -1,5 +1,7 @@
 package com.hsk.material.service;
 
+import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
@@ -8,12 +10,21 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.Comparator;
+import java.util.Iterator;
+import java.util.Locale;
 import java.util.stream.Stream;
 
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 
 import com.hsk.common.api.ApiErrorCode;
@@ -98,6 +109,78 @@ public class MaterialStorageService {
 			log.error("Failed to store rendered slide PNG at {}: {}", target, ex.getMessage(), ex);
 			throw new ApiException(ApiErrorCode.INTERNAL_ERROR, "Không thể lưu trang slide đã render");
 		}
+	}
+
+	/**
+	 * Lưu slide đã rasterize dưới dạng JPEG chất lượng cao (mặc định 0.88) giúp giảm 6–10x dung lượng so với PNG
+	 * trong khi vẫn giữ độ nét chữ Hán/Pinyin trên màn hình trình chiếu.
+	 */
+	public String saveSlideJpeg(Long teacherId, String uuid, int pageNumber, BufferedImage image, float quality) {
+		String filename = String.format("page_%03d.jpg", pageNumber);
+		String relativePath = teacherId + "/" + uuid + "/slides/" + filename;
+		Path target = resolveSafe(relativePath);
+		BufferedImage rgbImage = image;
+		boolean createdCopy = false;
+		if (image.getType() != BufferedImage.TYPE_INT_RGB) {
+			rgbImage = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
+			Graphics2D g = rgbImage.createGraphics();
+			try {
+				g.setColor(Color.WHITE);
+				g.fillRect(0, 0, image.getWidth(), image.getHeight());
+				g.drawImage(image, 0, 0, null);
+			} finally {
+				g.dispose();
+			}
+			createdCopy = true;
+		}
+		try {
+			if (target.getParent() != null && !Files.exists(target.getParent())) {
+				Files.createDirectories(target.getParent());
+			}
+			Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+			if (!writers.hasNext()) {
+				ImageIO.write(rgbImage, "jpg", target.toFile());
+				return relativePath;
+			}
+			ImageWriter writer = writers.next();
+			try (ImageOutputStream ios = ImageIO.createImageOutputStream(target.toFile())) {
+				writer.setOutput(ios);
+				ImageWriteParam param = writer.getDefaultWriteParam();
+				if (param.canWriteCompressed()) {
+					param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+					param.setCompressionQuality(Math.max(0.5f, Math.min(0.95f, quality)));
+				}
+				writer.write(null, new IIOImage(rgbImage, null, null), param);
+			} finally {
+				writer.dispose();
+			}
+			return relativePath;
+		} catch (IOException ex) {
+			log.error("Failed to store rendered slide JPEG at {}: {}", target, ex.getMessage(), ex);
+			throw new ApiException(ApiErrorCode.INTERNAL_ERROR, "Không thể lưu trang slide đã render");
+		} finally {
+			if (createdCopy) {
+				rgbImage.flush();
+			}
+		}
+	}
+
+	public Resource loadAsResource(String relativePath) {
+		Path path = resolveSafe(relativePath);
+		if (!Files.exists(path) || !Files.isRegularFile(path)) {
+			throw new ApiException(ApiErrorCode.MATERIAL_NOT_FOUND);
+		}
+		return new FileSystemResource(path);
+	}
+
+	public MediaType resolveSlideMediaType(String relativePath) {
+		if (relativePath != null) {
+			String lower = relativePath.toLowerCase(Locale.ROOT);
+			if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+				return MediaType.IMAGE_JPEG;
+			}
+		}
+		return MediaType.IMAGE_PNG;
 	}
 
 	public byte[] readAllBytes(String relativePath) {

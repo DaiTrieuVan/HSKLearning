@@ -148,6 +148,22 @@ public class MaterialAsyncProcessor {
 				renderSlidesAsync(item.getId());
 			}
 		}
+
+		// Tự động nâng cấp 1 lần các giáo trình PPTX cũ đang lưu PNG (có thể bị thiếu font CJK & dung lượng lớn)
+		// sang JPEG chuẩn font Noto CJK ngay sau khi deploy bản vá mới.
+		List<Long> legacyPptxIds = pageRepository.findReadyPptxMaterialIdsWithLegacyPngSlides();
+		if (!legacyPptxIds.isEmpty()) {
+			for (CourseMaterialEntity entity : materialRepository.findAllById(legacyPptxIds)) {
+				try {
+					if (Files.exists(storageService.resolveSafe(entity.getOriginalStoragePath()))) {
+						log.info("Scheduling one-time CJK/JPEG re-render for legacy PNG PPTX materialId={}", entity.getId());
+						renderSlidesAsync(entity.getId());
+					}
+				} catch (Throwable ex) {
+					log.warn("Could not schedule legacy PNG PPTX re-render for materialId={}", entity.getId(), ex);
+				}
+			}
+		}
 	}
 }
 

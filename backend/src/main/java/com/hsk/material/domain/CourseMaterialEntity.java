@@ -130,6 +130,7 @@ public class CourseMaterialEntity {
 		this.status = MaterialStatus.READY;
 		this.totalPages = totalPages;
 		this.errorMessage = null;
+		this.updatedAt = Instant.now();
 	}
 
 	public void markFailed(String errorMessage) {

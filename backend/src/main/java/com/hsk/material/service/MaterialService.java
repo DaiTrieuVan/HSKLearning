@@ -10,6 +10,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -51,6 +53,9 @@ import com.hsk.material.repository.CourseMaterialRepository;
 public class MaterialService {
 
 	public record DownloadedMaterial(String originalFilename, MaterialFileType fileType, byte[] bytes) {
+	}
+
+	public record StoredMaterialResource(Resource resource, MediaType mediaType) {
 	}
 
 	private final CourseMaterialRepository materialRepository;
@@ -441,7 +446,7 @@ public class MaterialService {
 	}
 
 	@Transactional(readOnly = true)
-	public byte[] readSlideImage(String callerEmail, Long materialId, int pageNumber) {
+	public StoredMaterialResource loadSlideImageResource(String callerEmail, Long materialId, int pageNumber) {
 		UserEntity caller = findUser(callerEmail);
 		CourseMaterialEntity material = findMaterialWithTeacher(materialId);
 		assertCanView(caller, material);
@@ -453,11 +458,13 @@ public class MaterialService {
 		CourseMaterialPageEntity page = pageRepository
 				.findByMaterial_IdAndPageNumber(materialId, pageNumber)
 				.orElseThrow(() -> new ApiException(ApiErrorCode.MATERIAL_NOT_FOUND));
-		return storageService.readAllBytes(page.getImageStoragePath());
+		Resource resource = storageService.loadAsResource(page.getImageStoragePath());
+		MediaType mediaType = storageService.resolveSlideMediaType(page.getImageStoragePath());
+		return new StoredMaterialResource(resource, mediaType);
 	}
 
 	@Transactional(readOnly = true)
-	public byte[] readPdfDocument(String callerEmail, Long materialId) {
+	public Resource loadPdfDocumentResource(String callerEmail, Long materialId) {
 		UserEntity caller = findUser(callerEmail);
 		CourseMaterialEntity material = findMaterialWithTeacher(materialId);
 		assertCanView(caller, material);
@@ -468,7 +475,7 @@ public class MaterialService {
 		if (material.getStatus() != MaterialStatus.READY) {
 			throw new ApiException(ApiErrorCode.MATERIAL_NOT_READY);
 		}
-		return storageService.readAllBytes(material.getOriginalStoragePath());
+		return storageService.loadAsResource(material.getOriginalStoragePath());
 	}
 
 	@Transactional(readOnly = true)

@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -37,6 +38,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -473,5 +475,34 @@ class ListeningVideoH2Test {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.youtubeVideoId", is("abc123XYZ_9")))
 				.andExpect(jsonPath("$.visibility", is("PRIVATE")));
+	}
+
+	@Test
+	@DisplayName("Endpoint tự động bóc tách YouTube & Audio validate chặt URL và định dạng tệp")
+	void validatesAutoExtractEndpoints() throws Exception {
+		// Thiếu xác thực -> 401
+		mockMvc.perform(post(BASE_URL + "/extract-youtube-captions")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("youtubeUrl", "https://youtu.be/dQw4w9WgXcQ"))))
+				.andExpect(status().isUnauthorized());
+
+		// URL YouTube không hợp lệ -> 400 VALIDATION_FAILED
+		mockMvc.perform(post(BASE_URL + "/extract-youtube-captions")
+						.header("Authorization", "Bearer " + teacherToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("youtubeUrl", "https://example.com/invalid"))))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code", is("VALIDATION_FAILED")));
+
+		// Tệp upload sai định dạng (.txt) -> 400 VALIDATION_FAILED
+		MockMultipartFile invalidFile = new MockMultipartFile(
+				"file", "notes.txt", "text/plain", "not audio".getBytes()
+		);
+		mockMvc.perform(multipart(BASE_URL + "/transcribe-audio")
+						.file(invalidFile)
+						.param("enrichWithAi", "true")
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code", is("VALIDATION_FAILED")));
 	}
 }

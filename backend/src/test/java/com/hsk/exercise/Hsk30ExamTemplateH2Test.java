@@ -11,6 +11,7 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -52,12 +53,15 @@ import com.hsk.exercise.repository.ExerciseQuestionRepository;
 import com.hsk.exercise.repository.ExerciseRepository;
 import com.hsk.exercise.repository.ExerciseSectionRepository;
 import com.hsk.exercise.repository.QuestionGroupRepository;
+import com.hsk.exercise.service.HskSpeakingAiGrader;
+import com.hsk.exercise.service.HskSpeakingAiGrader.SpeakingAiVerdict;
 import com.hsk.exercise.service.HskWritingAiGrader;
 import com.hsk.exercise.service.HskWritingAiGrader.WritingAiVerdict;
 import com.hsk.exercise.service.HskWritingAiGrader.WritingGradingCandidate;
 import com.hsk.question.repository.QuestionOptionRepository;
 import com.hsk.question.repository.QuestionRepository;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -72,6 +76,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -125,6 +130,8 @@ class Hsk30ExamTemplateH2Test {
 	private AssignmentStudentOverrideRepository assignmentStudentOverrideRepository;
 	@MockitoBean
 	private HskWritingAiGrader writingAiGrader;
+	@MockitoBean
+	private HskSpeakingAiGrader speakingAiGrader;
 
 	private String teacher1Token;
 	private String teacher2Token;
@@ -133,8 +140,9 @@ class Hsk30ExamTemplateH2Test {
 
 	@BeforeEach
 	void setUp() throws Exception {
-		reset(writingAiGrader);
+		reset(writingAiGrader, speakingAiGrader);
 		when(writingAiGrader.gradeBatch(anyList())).thenReturn(Map.of());
+		when(speakingAiGrader.gradeBatch(anyList())).thenReturn(Map.of());
 		tearDown();
 		teacher1Token = registerAndLogin("Giáo viên 1", "tpl_teacher1@test.com", true);
 		teacher2Token = registerAndLogin("Giáo viên 2", "tpl_teacher2@test.com", true);
@@ -1034,22 +1042,22 @@ class Hsk30ExamTemplateH2Test {
 	}
 
 	@Test
-	@DisplayName("Toàn trình HSK 3 (3.0 Phase 1): khởi tạo 70 câu / 300.00đ (11 phần), xuất bản, chấm điểm thành phần AI cho Viết P2 Đặt câu")
+	@DisplayName("Toàn trình HSK 3 (3.0 Phase 1 - Chỉ Thi viết 70 câu): khởi tạo 70 câu / 300.00đ (11 phần), xuất bản, chấm điểm thành phần AI cho Viết P2 Đặt câu")
 	void hsk3TemplateLifecycle_creates70QuestionsAndSupportsPartialCreditSentenceGrading() throws Exception {
-		// 1. Kiểm tra GET /templates có đủ HSK 1, HSK 2 và HSK 3
+		// 1. Kiểm tra GET /templates có đủ HSK 1, HSK 2 và HSK 3 (mặc định 4 kỹ năng 85 câu / 98 phút / 400đ)
 		mockMvc.perform(get(HSK30_URL + "/templates")
 						.header("Authorization", "Bearer " + teacher1Token))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$", hasSize(3)))
 				.andExpect(jsonPath("$[2].hskLevel", is(3)))
-				.andExpect(jsonPath("$[2].totalQuestions", is(70)))
-				.andExpect(jsonPath("$[2].timeLimitMinutes", is(73)))
-				.andExpect(jsonPath("$[2].totalPoints", is(300.0)))
+				.andExpect(jsonPath("$[2].totalQuestions", is(85)))
+				.andExpect(jsonPath("$[2].timeLimitMinutes", is(98)))
+				.andExpect(jsonPath("$[2].totalPoints", is(400.0)))
 				.andExpect(jsonPath("$[2].passingScore", is(180.0)));
 
-		// 2. Khởi tạo khung đề trống HSK 3 (mức Chuẩn thi thật)
+		// 2. Khởi tạo khung đề trống HSK 3 Chỉ Thi viết (includeSpeaking = false -> 70 câu / 73 phút / 300đ)
 		CreateHsk30ExamFromTemplateRequest createReq = new CreateHsk30ExamFromTemplateRequest(
-				3, "Đề thi thử HSK 3 - Chuẩn 3.0", null, 73, BigDecimal.valueOf(180), false, ExamDifficultyLevel.STANDARD
+				3, "Đề thi thử HSK 3 - Chuẩn 3.0", null, 73, BigDecimal.valueOf(180), false, ExamDifficultyLevel.STANDARD, false
 		);
 		MvcResult createdRes = mockMvc.perform(post(HSK30_URL + "/from-template")
 						.header("Authorization", "Bearer " + teacher1Token)
@@ -1177,5 +1185,246 @@ class Hsk30ExamTemplateH2Test {
 				// Câu 68: 0đ
 				.andExpect(jsonPath("$.sections[2].parts[1].questions[2].correct", is(false)))
 				.andExpect(jsonPath("$.sections[2].parts[1].questions[2].earnedPoints", is(0)));
+	}
+
+	@Test
+	@DisplayName("Toàn trình HSK 3 Đầy đủ 4 kỹ năng (85 câu · Bài Nói 15 câu): /speaking-transcribe không lưu file, chặn giả mạo HMAC và xét Đạt tách bạch 180/300 + 60/100")
+	void hsk3Full4SkillExam_speakingTranscribeHmacVerificationAndSplitScoring() throws Exception {
+		// 1. Khởi tạo đề HSK 3 mặc định 4 kỹ năng (includeSpeaking = true -> 4 phần, 14 nhóm, 85 câu, 98 phút, 400đ)
+		CreateHsk30ExamFromTemplateRequest createReq = new CreateHsk30ExamFromTemplateRequest(
+				3, "Đề thi thử HSK 3 Đầy đủ 4 kỹ năng", "Nghe Đọc Viết Nói chuẩn 3.0", 98, BigDecimal.valueOf(180), false, ExamDifficultyLevel.STANDARD, true
+		);
+		MvcResult createdRes = mockMvc.perform(post(HSK30_URL + "/from-template")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(createReq)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.hskLevel", is(3)))
+				.andExpect(jsonPath("$.totalQuestions", is(85)))
+				.andExpect(jsonPath("$.timeLimitMinutes", is(98)))
+				.andExpect(jsonPath("$.totalPoints", is(400.0)))
+				.andExpect(jsonPath("$.sections", hasSize(4)))
+				.andExpect(jsonPath("$.sections[3].name", is("口语 - Bài Nói cấp 3")))
+				.andExpect(jsonPath("$.sections[3].parts", hasSize(3)))
+				.andExpect(jsonPath("$.sections[3].parts[0].formatCode", is("SPEAK_REPEAT")))
+				.andExpect(jsonPath("$.sections[3].parts[1].formatCode", is("SPEAK_PICTURE_DESC")))
+				.andExpect(jsonPath("$.sections[3].parts[2].formatCode", is("SPEAK_OPEN_RESPONSE")))
+				.andReturn();
+
+		JsonNode examJson = objectMapper.readTree(createdRes.getResponse().getContentAsString());
+		long examId = examJson.get("id").asLong();
+
+		// 2. Điền đầy đủ 85 câu (gồm 15 câu Bài Nói Q71-85) và xuất bản READY
+		List<UpdateHsk30PartRequest> partUpdates = new ArrayList<>();
+		List<Hsk30StudentAnswerDto> baseAnswers = new ArrayList<>();
+		Map<Integer, Long> qIdByNum = new LinkedHashMap<>();
+
+		for (JsonNode section : examJson.get("sections")) {
+			for (JsonNode part : section.get("parts")) {
+				long groupId = part.get("groupId").asLong();
+				String formatCode = part.get("formatCode").asText();
+				boolean isWriting = formatCode.startsWith("WRITE_");
+				boolean isSpeaking = formatCode.startsWith("SPEAK_");
+				List<UpdateHsk30QuestionRequest> qUpdates = new ArrayList<>();
+				int idxInPart = 0;
+
+				for (JsonNode qNode : part.get("questions")) {
+					long qId = qNode.get("questionId").asLong();
+					int qNum = qNode.get("questionNumber").asInt();
+					BigDecimal pts = BigDecimal.valueOf(qNode.get("points").asDouble());
+					qIdByNum.put(qNum, qId);
+
+					if (isSpeaking) {
+						if ("SPEAK_REPEAT".equals(formatCode)) {
+							String sentence = "今天天气非常好。";
+							qUpdates.add(new UpdateHsk30QuestionRequest(
+									qId, sentence, "Jīntiān tiānqì fēicháng hǎo.", "/uploads/speak_" + qNum + ".mp3",
+									null, "Nhắc lại rõ thanh điệu", pts, List.of(), sentence, null, true,
+									null, 0, 10
+							));
+						} else if ("SPEAK_PICTURE_DESC".equals(formatCode)) {
+							qUpdates.add(new UpdateHsk30QuestionRequest(
+									qId, "请用中文描述图片中的场景。", null, null,
+									null, "Nêu nhân vật và hành động", pts, List.of(),
+									"两个朋友在咖啡馆聊天。", List.of("两个朋友在咖啡馆聊天。", "他们在喝咖啡。"), true,
+									"/uploads/pic_" + qNum + ".jpg", 10, 15
+							));
+						} else {
+							qUpdates.add(new UpdateHsk30QuestionRequest(
+									qId, "你周末一般喜欢做什么？为什么？", null, null,
+									null, "Nêu ít nhất 2 hoạt động và lý do", pts, List.of(),
+									"我周末喜欢和朋友去公园跑步，因为运动对身体很好。", null, true,
+									null, 30, 90
+							));
+						}
+					} else if (isWriting) {
+						boolean isSentence = "WRITE_SENTENCE_MAKE".equals(formatCode);
+						String content = isSentence ? "决定" : "咱们一会儿（dǎ）车回家吧。";
+						String sampleAns = isSentence ? "我决定明天去北京旅游。" : "打";
+						qUpdates.add(new UpdateHsk30QuestionRequest(
+								qId, content, null, null, null, null, pts,
+								List.of(), sampleAns, null, true
+						));
+						baseAnswers.add(new Hsk30StudentAnswerDto(qId, null, null, sampleAns));
+					} else {
+						String correctKey = formatCode.contains("MATCH") || "READ_WORD_BANK".equals(formatCode)
+								? String.valueOf((char) ('A' + (idxInPart % 6)))
+								: "A";
+						List<UpdateHsk30OptionRequest> optUpdates = null;
+						if (qNode.has("options") && qNode.get("options").isArray() && !qNode.get("options").isEmpty()) {
+							optUpdates = new ArrayList<>();
+							for (JsonNode optNode : qNode.get("options")) {
+								String lbl = optNode.get("label").asText();
+								optUpdates.add(new UpdateHsk30OptionRequest(
+										optNode.get("id").asLong(), lbl, "Đáp án " + lbl, null
+								));
+							}
+						}
+						qUpdates.add(new UpdateHsk30QuestionRequest(
+								qId, "Nội dung câu " + qNum, null,
+								formatCode.startsWith("LISTEN") ? "/uploads/hsk3_" + qNum + ".mp3" : null,
+								correctKey, null, pts, optUpdates
+						));
+						baseAnswers.add(new Hsk30StudentAnswerDto(qId, null, correctKey));
+					}
+					idxInPart++;
+				}
+				partUpdates.add(new UpdateHsk30PartRequest(
+						groupId, part.get("title").asText(), part.get("instruction").asText(), null, null, qUpdates
+				));
+			}
+		}
+
+		UpdateHsk30ExamRequest publishReq = new UpdateHsk30ExamRequest(
+				"Đề thi thử HSK 3 Đầy đủ 4 kỹ năng", "Nghe Đọc Viết Nói chuẩn 3.0", 98, BigDecimal.valueOf(180),
+				ExerciseStatus.READY, partUpdates, ExamDifficultyLevel.STANDARD
+		);
+		mockMvc.perform(put(HSK30_URL + "/" + examId)
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(publishReq)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status", is("READY")))
+				.andExpect(jsonPath("$.totalPoints", is(400.0)));
+
+		// 3. Kiểm tra GET /take: ẩn đáp án mẫu & ẩn text mẫu câu SPEAK_REPEAT khi đã có audio, nhưng vẫn giữ imageUrl & timer
+		mockMvc.perform(get(HSK30_URL + "/" + examId + "/take")
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[0].correctText", nullValue()))
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[0].content", is("")))
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[0].speakSeconds", is(10)))
+				.andExpect(jsonPath("$.sections[3].parts[1].questions[0].imageUrl", is("/uploads/pic_79.jpg")))
+				.andExpect(jsonPath("$.sections[3].parts[1].questions[0].prepSeconds", is(10)))
+				.andExpect(jsonPath("$.sections[3].parts[1].questions[0].speakSeconds", is(15)))
+				.andExpect(jsonPath("$.sections[3].parts[2].questions[0].content", is("你周末一般喜欢做什么？为什么？")))
+				.andExpect(jsonPath("$.sections[3].parts[2].questions[0].prepSeconds", is(30)))
+				.andExpect(jsonPath("$.sections[3].parts[2].questions[0].speakSeconds", is(90)));
+
+		// 4. Gọi POST /speaking-transcribe cho các câu Bài Nói để lấy transcript + điểm âm học + verificationToken hợp lệ
+		List<Hsk30StudentAnswerDto> allAnswers = new ArrayList<>(baseAnswers);
+		byte[] fakeWebmBytes = "RIFF-FAKE-WEBM-AUDIO-BYTES-FOR-SPEAKING-TEST-1234567890".getBytes(StandardCharsets.UTF_8);
+
+		// Câu 71, 73..78 (7 câu SPEAK_REPEAT hợp lệ — chừa Câu 72 để kiểm thử giả mạo HMAC!)
+		for (int qNum : List.of(71, 73, 74, 75, 76, 77, 78)) {
+			long qId = qIdByNum.get(qNum);
+			JsonNode tr = callSpeakingTranscribe(examId, qId, fakeWebmBytes, "今天天气非常好。");
+			allAnswers.add(toVerifiedSpeakingAnswer(qId, tr));
+		}
+
+		// Câu 72: cố tình gửi điểm giả 100.0 kèm verificationToken sai để kiểm tra chống gian lận HMAC
+		long q72Id = qIdByNum.get(72);
+		allAnswers.add(new Hsk30StudentAnswerDto(
+				q72Id, null, null, "今天天气非常好。",
+				"今天天气非常好。", 100.0, 100.0, 100.0, 100.0, "Fake", "tampered-signature"
+		));
+
+		// Câu 79..83 (5 câu SPEAK_PICTURE_DESC) & Câu 84..85 (2 câu SPEAK_OPEN_RESPONSE)
+		Map<Long, SpeakingAiVerdict> mockedSpeakingVerdicts = new LinkedHashMap<>();
+		for (int qNum = 79; qNum <= 83; qNum++) {
+			long qId = qIdByNum.get(qNum);
+			JsonNode tr = callSpeakingTranscribe(examId, qId, fakeWebmBytes, "两个朋友在咖啡馆一边喝咖啡一边聊天。");
+			allAnswers.add(toVerifiedSpeakingAnswer(qId, tr));
+			mockedSpeakingVerdicts.put(qId, new SpeakingAiVerdict(85.0, "Mô tả tranh tự nhiên, đúng hành động."));
+		}
+		for (int qNum = 84; qNum <= 85; qNum++) {
+			long qId = qIdByNum.get(qNum);
+			JsonNode tr = callSpeakingTranscribe(examId, qId, fakeWebmBytes, "我周末经常和朋友去公园跑步，因为运动让身体更健康，心情也很好。");
+			allAnswers.add(toVerifiedSpeakingAnswer(qId, tr));
+			mockedSpeakingVerdicts.put(qId, new SpeakingAiVerdict(90.0, "Trả lời mạch lạc, triển khai đủ ý và lý do."));
+		}
+
+		when(speakingAiGrader.gradeBatch(anyList())).thenReturn(mockedSpeakingVerdicts);
+
+		// 5. Nộp bài 85 câu -> xác minh Thi viết 300/300 (PASS), Bài Nói >= 60/100 (PASS), và Câu 72 bị chặn UNVERIFIED_SPEAKING (0đ)
+		MvcResult submitRes = mockMvc.perform(post(HSK30_URL + "/" + examId + "/submit")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(new Hsk30SubmitExamRequest(allAnswers, 4200))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.hskLevel", is(3)))
+				.andExpect(jsonPath("$.listeningScore", is(100.0)))
+				.andExpect(jsonPath("$.readingScore", is(100.0)))
+				.andExpect(jsonPath("$.writingScore", is(100.0)))
+				.andExpect(jsonPath("$.writtenTotalScore", is(300.0)))
+				.andExpect(jsonPath("$.writtenPassed", is(true)))
+				.andExpect(jsonPath("$.speakingMaxScore", is(100.0)))
+				.andExpect(jsonPath("$.speakingPassingScore", is(60.0)))
+				.andExpect(jsonPath("$.speakingPassed", is(true)))
+				.andExpect(jsonPath("$.passed", is(true)))
+				// Câu 71 hợp lệ -> AI_SPEAKING & có đủ điểm âm học
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[0].gradedBy", is("AI_SPEAKING")))
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[0].pronunciationScore", notNullValue()))
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[0].accuracyScore", notNullValue()))
+				// Câu 72 giả mạo token -> UNVERIFIED_SPEAKING & 0đ
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[1].gradedBy", is("UNVERIFIED_SPEAKING")))
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[1].correct", is(false)))
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[1].earnedPoints", is(0)))
+				// Câu 79 Nhìn tranh mô tả -> AI_SPEAKING + feedback từ AI Rubric
+				.andExpect(jsonPath("$.sections[3].parts[1].questions[0].gradedBy", is("AI_SPEAKING")))
+				.andExpect(jsonPath("$.sections[3].parts[1].questions[0].aiFeedback", is("Mô tả tranh tự nhiên, đúng hành động.")))
+				// Câu 84 Trả lời mở -> AI_SPEAKING + feedback từ AI Rubric
+				.andExpect(jsonPath("$.sections[3].parts[2].questions[0].gradedBy", is("AI_SPEAKING")))
+				.andExpect(jsonPath("$.sections[3].parts[2].questions[0].aiFeedback", is("Trả lời mạch lạc, triển khai đủ ý và lý do.")))
+				.andReturn();
+
+		JsonNode submitJson = objectMapper.readTree(submitRes.getResponse().getContentAsString());
+		double speakingScore = submitJson.get("speakingScore").asDouble();
+		assertTrue(speakingScore >= 60.0 && speakingScore <= 95.0,
+				"Expected speakingScore between 60.0 and 95.0 (Q72 tampered=0đ), got " + speakingScore);
+	}
+
+	private JsonNode callSpeakingTranscribe(long examId, long questionId, byte[] audioBytes, String clientText) throws Exception {
+		MockMultipartFile audioFile = new MockMultipartFile(
+				"audio", "speaking_" + questionId + ".webm", "audio/webm", audioBytes
+		);
+		MvcResult res = mockMvc.perform(multipart(HSK30_URL + "/" + examId + "/speaking-transcribe")
+						.file(audioFile)
+						.param("questionId", String.valueOf(questionId))
+						.param("durationSeconds", "6.5")
+						.param("clientRecognizedText", clientText)
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.questionId", is((int) questionId)))
+				.andExpect(jsonPath("$.transcript", notNullValue()))
+				.andExpect(jsonPath("$.verificationToken", notNullValue()))
+				.andReturn();
+		return objectMapper.readTree(res.getResponse().getContentAsString());
+	}
+
+	private Hsk30StudentAnswerDto toVerifiedSpeakingAnswer(long questionId, JsonNode tr) {
+		return new Hsk30StudentAnswerDto(
+				questionId,
+				null,
+				null,
+				tr.get("transcript").asText(),
+				tr.get("transcript").asText(),
+				tr.get("overallScore").asDouble(),
+				tr.get("accuracyScore").asDouble(),
+				tr.get("fluencyScore").asDouble(),
+				tr.get("completenessScore").asDouble(),
+				tr.hasNonNull("feedback") ? tr.get("feedback").asText() : null,
+				tr.get("verificationToken").asText()
+		);
 	}
 }

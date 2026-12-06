@@ -262,9 +262,10 @@ class Hsk30ExcelImportH2Test {
 	}
 
 	@Test
-	@DisplayName("Tải file mẫu Excel HSK 3 (70 câu + 6 kho A-F đa nhóm) và parse chuẩn Đặt câu + đa kho formatCode#partNumber")
+	@DisplayName("Tải file mẫu Excel HSK 3 chỉ Thi viết (70 câu + 6 kho A-F) và parse chuẩn Đặt câu + đa kho formatCode#partNumber")
 	void downloadHsk3TemplateAndParseMultiPoolExcelRoundTrip() throws Exception {
 		MvcResult dlRes = mockMvc.perform(get(HSK30_URL + "/templates/3/excel")
+						.param("includeSpeaking", "false")
 						.header("Authorization", "Bearer " + teacherToken))
 				.andExpect(status().isOk())
 				.andReturn();
@@ -333,6 +334,73 @@ class Hsk30ExcelImportH2Test {
 				.andExpect(jsonPath("$.questions[1].correctText", is("我决定明天去北京旅游。")))
 				.andExpect(jsonPath("$.sharedPools['LISTEN_IMAGE_MATCH#1'][0].imageFileName", is("nghe1a_A.jpg")))
 				.andExpect(jsonPath("$.sharedPools['LISTEN_IMAGE_MATCH#2'][0].imageFileName", is("nghe1b_A.jpg")))
+				.andExpect(jsonPath("$.warnings", hasSize(0)));
+	}
+
+	@Test
+	@DisplayName("Tải file mẫu Excel HSK 3 đầy đủ 4 kỹ năng (mặc định 85 câu gồm Bài Nói Q71-85) và parse 3 dạng Bài Nói")
+	void downloadHsk3FullTemplateWithSpeakingExcelRoundTrip() throws Exception {
+		MvcResult dlRes = mockMvc.perform(get(HSK30_URL + "/templates/3/excel")
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andReturn();
+
+		byte[] templateBytes = dlRes.getResponse().getContentAsByteArray();
+		assertTrue(templateBytes.length > 1000);
+
+		byte[] populatedBytes;
+		try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(templateBytes));
+			 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+			assertEquals(3, wb.getNumberOfSheets());
+			Sheet qSheet = wb.getSheet("CauHoi_1_85");
+			assertEquals(85, qSheet.getLastRowNum());
+
+			// Kiểm tra điểm chuẩn Bài Nói: Q71-78 (5.0), Q79-83 (6.0), Q84-85 (15.0)
+			assertEquals(5.0, qSheet.getRow(71).getCell(9).getNumericCellValue());
+			assertEquals(6.0, qSheet.getRow(79).getCell(9).getNumericCellValue());
+			assertEquals(15.0, qSheet.getRow(84).getCell(9).getNumericCellValue());
+
+			// Câu 71: Nghe và nhắc lại (cột 10 là Tên file Audio)
+			Row r71 = qSheet.getRow(71);
+			r71.getCell(2).setCellValue("今天天气非常好。");
+			r71.getCell(7).setCellValue("今天天气非常好。");
+			r71.getCell(10).setCellValue("71.mp3");
+
+			// Câu 79: Nhìn tranh mô tả (tên ảnh tranh đặt ở cột ảnh A)
+			Row r79 = qSheet.getRow(79);
+			r79.getCell(2).setCellValue("请描述图片内容。");
+			r79.getCell(7).setCellValue("两个朋友在咖啡馆聊天。|他们在喝咖啡。");
+			r79.getCell(11).setCellValue("79.jpg");
+
+			// Câu 84: Trả lời câu hỏi mở
+			Row r84 = qSheet.getRow(84);
+			r84.getCell(2).setCellValue("你周末一般喜欢做什么？为什么？");
+			r84.getCell(7).setCellValue("我周末喜欢和朋友去公园运动，因为锻炼对身体很好。");
+
+			wb.write(out);
+			populatedBytes = out.toByteArray();
+		}
+
+		MockMultipartFile multipartFile = new MockMultipartFile(
+				"file",
+				"HSK3_Full85_test.xlsx",
+				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+				populatedBytes
+		);
+
+		mockMvc.perform(multipart(HSK30_URL + "/parse-excel")
+						.file(multipartFile)
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.questions", hasSize(3)))
+				.andExpect(jsonPath("$.questions[0].questionNumber", is(71)))
+				.andExpect(jsonPath("$.questions[0].correctText", is("今天天气非常好。")))
+				.andExpect(jsonPath("$.questions[0].audioFileName", is("71.mp3")))
+				.andExpect(jsonPath("$.questions[1].questionNumber", is(79)))
+				.andExpect(jsonPath("$.questions[1].correctText", is("两个朋友在咖啡馆聊天。|他们在喝咖啡。")))
+				.andExpect(jsonPath("$.questions[1].imageAFileName", is("79.jpg")))
+				.andExpect(jsonPath("$.questions[2].questionNumber", is(84)))
+				.andExpect(jsonPath("$.questions[2].content", is("你周末一般喜欢做什么？为什么？")))
 				.andExpect(jsonPath("$.warnings", hasSize(0)));
 	}
 }

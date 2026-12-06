@@ -15,6 +15,7 @@ public record Hsk30ExamResultResponse(
 		boolean passed,
 		BigDecimal listeningScore,
 		BigDecimal readingScore,
+		BigDecimal writingScore,
 		int totalCorrect,
 		int totalQuestions,
 		Integer timeSpentSeconds,

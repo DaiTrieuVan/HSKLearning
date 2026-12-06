@@ -1,6 +1,7 @@
 package com.hsk.exercise.dto.hsk30;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 public record Hsk30GradedQuestionDto(
 		Long questionId,
@@ -12,6 +13,9 @@ public record Hsk30GradedQuestionDto(
 		String correctKey,
 		Long selectedOptionId,
 		Long correctOptionId,
+		String textAnswer,
+		String correctText,
+		List<String> acceptedAnswers,
 		boolean correct,
 		BigDecimal earnedPoints,
 		BigDecimal maxPoints,

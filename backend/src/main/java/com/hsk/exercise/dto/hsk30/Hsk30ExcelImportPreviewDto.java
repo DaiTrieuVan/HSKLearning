@@ -21,13 +21,33 @@ public record Hsk30ExcelImportPreviewDto(
 			String optionB,
 			String optionC,
 			String correctKey,
+			String correctText,
 			String explanation,
 			BigDecimal points,
 			String audioFileName,
 			String imageAFileName,
 			String imageBFileName,
 			String imageCFileName
-	) {}
+	) {
+		public ParsedQuestionRow(
+				int questionNumber,
+				String partLabel,
+				String content,
+				String pinyin,
+				String optionA,
+				String optionB,
+				String optionC,
+				String correctKey,
+				String explanation,
+				BigDecimal points,
+				String audioFileName,
+				String imageAFileName,
+				String imageBFileName,
+				String imageCFileName
+		) {
+			this(questionNumber, partLabel, content, pinyin, optionA, optionB, optionC, correctKey, null, explanation, points, audioFileName, imageAFileName, imageBFileName, imageCFileName);
+		}
+	}
 
 	public record ParsedSharedOptionRow(
 			String formatCode,

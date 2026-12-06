@@ -39,6 +39,7 @@ import com.hsk.exercise.dto.hsk30.Hsk30QuestionItemDto;
 import com.hsk.exercise.dto.hsk30.Hsk30QuestionOptionDto;
 import com.hsk.exercise.dto.hsk30.Hsk30SectionItemDto;
 import com.hsk.exercise.dto.hsk30.Hsk30SharedOptionItem;
+import com.hsk.exercise.dto.hsk30.Hsk30SpeakingTranscribeResponse;
 import com.hsk.exercise.dto.hsk30.Hsk30StudentAnswerDto;
 import com.hsk.exercise.dto.hsk30.Hsk30SubmitExamRequest;
 import com.hsk.exercise.dto.hsk30.Hsk30TemplateSummaryDto;
@@ -52,22 +53,33 @@ import com.hsk.exercise.repository.ExerciseSectionRepository;
 import com.hsk.exercise.repository.QuestionGroupRepository;
 import com.hsk.learning.service.StreakService;
 import com.hsk.learning.service.XpLevelService;
+import com.hsk.pronunciation.port.PronunciationAssessmentProvider;
+import com.hsk.pronunciation.port.PronunciationAssessmentResult;
 import com.hsk.question.domain.QuestionEntity;
 import com.hsk.question.domain.QuestionOptionEntity;
 import com.hsk.question.domain.QuestionType;
 import com.hsk.question.repository.QuestionRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.multipart.MultipartFile;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -80,11 +92,24 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 public class Hsk30ExamService {
 
 	private static final Logger log = LoggerFactory.getLogger(Hsk30ExamService.class);
+	private static final long MAX_SPEAKING_AUDIO_BYTES = 10L * 1024 * 1024;
+	private static final double MIN_SPEAKING_SECONDS = 0.5;
+	private static final double MAX_SPEAKING_SECONDS = 105.0;
+	private static final BigDecimal DEFAULT_SPEAKING_PASSING_SCORE = BigDecimal.valueOf(60.00).setScale(2, RoundingMode.HALF_UP);
+	private static final Set<String> ALLOWED_SPEAKING_MIMES = Set.of(
+			"audio/webm", "audio/ogg", "audio/wav", "audio/x-wav", "audio/wave",
+			"audio/mpeg", "audio/mp3", "audio/mp4", "audio/m4a", "audio/aac",
+			"audio/flac", "audio/x-m4a", "application/octet-stream"
+	);
+	private static final Set<String> ALLOWED_SPEAKING_EXTS = Set.of(
+			".webm", ".ogg", ".wav", ".mp3", ".m4a", ".aac", ".flac"
+	);
 
 	private final ExerciseRepository exerciseRepository;
 	private final ExerciseSectionRepository exerciseSectionRepository;
@@ -100,6 +125,9 @@ public class Hsk30ExamService {
 	private final XpLevelService xpLevelService;
 	private final StreakService streakService;
 	private final HskWritingAiGrader writingAiGrader;
+	private final HskSpeakingAiGrader speakingAiGrader;
+	private final PronunciationAssessmentProvider pronunciationProvider;
+	private final String speakingTokenSecret;
 	private final TransactionTemplate readTx;
 	private final TransactionTemplate writeTx;
 	private final ObjectMapper objectMapper;
@@ -119,7 +147,10 @@ public class Hsk30ExamService {
 			XpLevelService xpLevelService,
 			StreakService streakService,
 			HskWritingAiGrader writingAiGrader,
-			PlatformTransactionManager transactionManager
+			HskSpeakingAiGrader speakingAiGrader,
+			PronunciationAssessmentProvider pronunciationProvider,
+			PlatformTransactionManager transactionManager,
+			@Value("${app.jwt.secret:${JWT_SECRET:hsk-dev-speaking-hmac-secret-2026}}") String speakingTokenSecret
 	) {
 		this.exerciseRepository = exerciseRepository;
 		this.exerciseSectionRepository = exerciseSectionRepository;
@@ -135,6 +166,11 @@ public class Hsk30ExamService {
 		this.xpLevelService = xpLevelService;
 		this.streakService = streakService;
 		this.writingAiGrader = writingAiGrader;
+		this.speakingAiGrader = speakingAiGrader;
+		this.pronunciationProvider = pronunciationProvider;
+		this.speakingTokenSecret = (speakingTokenSecret != null && !speakingTokenSecret.isBlank())
+				? speakingTokenSecret
+				: "hsk-dev-speaking-hmac-secret-2026";
 		this.readTx = new TransactionTemplate(transactionManager);
 		this.readTx.setReadOnly(true);
 		this.writeTx = new TransactionTemplate(transactionManager);
@@ -229,7 +265,8 @@ public class Hsk30ExamService {
 	 */
 	@Transactional
 	public Hsk30ExamDetailResponse createExamFromTemplate(Long teacherId, CreateHsk30ExamFromTemplateRequest request) {
-		HskExamTemplateBlueprint.ExamBlueprint blueprint = HskExamTemplateBlueprint.findByLevel(request.hskLevel())
+		boolean includeSpeaking = request.includeSpeaking() == null || request.includeSpeaking();
+		HskExamTemplateBlueprint.ExamBlueprint blueprint = HskExamTemplateBlueprint.findByLevel(request.hskLevel(), includeSpeaking)
 				.orElseThrow(() -> new ApiException(
 						ApiErrorCode.VALIDATION_FAILED,
 						"Hiện hệ thống mới hỗ trợ khung mẫu chuẩn HSK 1, HSK 2 và HSK 3 (bản 3.0). Các cấp độ khác sẽ sớm được bổ sung."
@@ -268,6 +305,7 @@ public class Hsk30ExamService {
 			for (HskExamTemplateBlueprint.PartBlueprint partBp : secBp.parts()) {
 				String initialSharedData = buildEmptySharedDataJson(partBp);
 				boolean isWritingPart = HskExamTemplateBlueprint.isWritingFormat(partBp.formatCode());
+				boolean isSpeakingPart = HskExamTemplateBlueprint.isSpeakingFormat(partBp.formatCode());
 				QuestionGroupEntity group = new QuestionGroupEntity(
 						section,
 						partBp.partNumber(),
@@ -282,15 +320,17 @@ public class Hsk30ExamService {
 					int questionNumber = partBp.startQuestionNumber() + i;
 					QuestionEntity q = new QuestionEntity();
 					q.setOwnerId(teacherId);
-					q.setType(isWritingPart ? QuestionType.FILL : QuestionType.MCQ);
+					q.setType((isWritingPart || isSpeakingPart) ? QuestionType.FILL : QuestionType.MCQ);
 					q.setHskLevel(blueprint.hskLevel());
 					q.setContent("");
 					q.setExplanation("");
-					q.setPayload(isWritingPart
-							? buildWritingQuestionPayload(null, null, List.of(), true)
-							: buildQuestionPayload(null, null, null));
+					q.setPayload(isSpeakingPart
+							? buildSpeakingQuestionPayload(null, null, null, null, List.of(), partBp.prepSeconds(), partBp.speakSeconds())
+							: isWritingPart
+								? buildWritingQuestionPayload(null, null, List.of(), true)
+								: buildQuestionPayload(null, null, null));
 
-					if (!isWritingPart && partBp.optionCount() > 0) {
+					if (!isWritingPart && !isSpeakingPart && partBp.optionCount() > 0) {
 						for (int optIdx = 0; optIdx < partBp.optionCount(); optIdx++) {
 							String label = String.valueOf((char) ('A' + optIdx));
 							String initialOptContent = partBp.optionHasImage() ? label : "";
@@ -384,7 +424,8 @@ public class Hsk30ExamService {
 
 				if (partReq.questions() != null) {
 					boolean isWritingPart = HskExamTemplateBlueprint.isWritingFormat(grp.getFormatCode());
-					BigDecimal fallbackPoints = defaultPointsForPart(exam.getHskLevel(), isWritingPart);
+					boolean isSpeakingPart = HskExamTemplateBlueprint.isSpeakingFormat(grp.getFormatCode());
+					BigDecimal fallbackPoints = defaultPointsForPart(exam.getHskLevel(), grp.getFormatCode(), isWritingPart);
 					Set<Long> keptEqIds = new HashSet<>();
 					List<ExerciseQuestionEntity> newOrderedForGroup = new ArrayList<>();
 
@@ -393,10 +434,10 @@ public class Hsk30ExamService {
 						if (normalizedCorrectKey != null) {
 							normalizedCorrectKey = normalizedCorrectKey.toUpperCase(Locale.ROOT);
 						}
-						List<String> writingAccepted = isWritingPart
+						List<String> textAccepted = (isWritingPart || isSpeakingPart)
 								? extractAcceptedAnswers(qReq.correctText(), qReq.acceptedAnswers())
 								: List.of();
-						String primaryCorrectText = writingAccepted.isEmpty() ? null : writingAccepted.get(0);
+						String primaryCorrectText = textAccepted.isEmpty() ? null : textAccepted.get(0);
 						BigDecimal qPoints = (qReq.points() != null && qReq.points().compareTo(BigDecimal.ZERO) > 0)
 								? qReq.points().setScale(2, RoundingMode.HALF_UP)
 								: fallbackPoints;
@@ -405,20 +446,30 @@ public class Hsk30ExamService {
 							// Tạo mới câu hỏi tùy chỉnh trong phần này
 							QuestionEntity createdQ = new QuestionEntity();
 							createdQ.setOwnerId(exam.getOwnerId());
-							createdQ.setType(isWritingPart ? QuestionType.FILL : QuestionType.MCQ);
+							createdQ.setType((isWritingPart || isSpeakingPart) ? QuestionType.FILL : QuestionType.MCQ);
 							createdQ.setHskLevel(exam.getHskLevel() != null ? exam.getHskLevel() : 1);
 							createdQ.setContent(qReq.content() != null ? qReq.content().trim() : "");
 							createdQ.setExplanation(qReq.explanation() != null ? qReq.explanation().trim() : null);
 							boolean aiFlexible = qReq.aiFlexibleGrading() != null ? qReq.aiFlexibleGrading() : true;
-							createdQ.setPayload(isWritingPart
-									? buildWritingQuestionPayload(trimToNull(qReq.pinyin()), primaryCorrectText, writingAccepted, aiFlexible)
-									: buildQuestionPayload(
+							createdQ.setPayload(isSpeakingPart
+									? buildSpeakingQuestionPayload(
 											trimToNull(qReq.audioUrl()),
+											trimToNull(qReq.imageUrl()),
 											trimToNull(qReq.pinyin()),
-											normalizedCorrectKey
-									));
+											primaryCorrectText,
+											textAccepted,
+											resolvePrepSeconds(grp.getFormatCode(), qReq.prepSeconds(), null),
+											resolveSpeakSeconds(grp.getFormatCode(), qReq.speakSeconds(), null)
+									)
+									: isWritingPart
+										? buildWritingQuestionPayload(trimToNull(qReq.pinyin()), primaryCorrectText, textAccepted, aiFlexible)
+										: buildQuestionPayload(
+												trimToNull(qReq.audioUrl()),
+												trimToNull(qReq.pinyin()),
+												normalizedCorrectKey
+										));
 
-							if (!isWritingPart && qReq.options() != null && !qReq.options().isEmpty()) {
+							if (!isWritingPart && !isSpeakingPart && qReq.options() != null && !qReq.options().isEmpty()) {
 								for (int i = 0; i < qReq.options().size(); i++) {
 									UpdateHsk30OptionRequest optReq = qReq.options().get(i);
 									String label = (optReq.label() != null && !optReq.label().isBlank())
@@ -454,23 +505,33 @@ public class Hsk30ExamService {
 						}
 
 						QuestionEntity q = eq.getQuestion();
-						QuestionParsedMetadata existingMeta = isWritingPart ? parseQuestionMetadata(q) : null;
+						QuestionParsedMetadata existingMeta = (isWritingPart || isSpeakingPart) ? parseQuestionMetadata(q) : null;
 						boolean aiFlexible = qReq.aiFlexibleGrading() != null
 								? qReq.aiFlexibleGrading()
 								: (existingMeta != null ? existingMeta.aiFlexibleGrading() : true);
-						q.setType(isWritingPart ? QuestionType.FILL : QuestionType.MCQ);
+						q.setType((isWritingPart || isSpeakingPart) ? QuestionType.FILL : QuestionType.MCQ);
 						q.setContent(qReq.content() != null ? qReq.content().trim() : "");
 						q.setExplanation(qReq.explanation() != null ? qReq.explanation().trim() : null);
-						q.setPayload(isWritingPart
-								? buildWritingQuestionPayload(trimToNull(qReq.pinyin()), primaryCorrectText, writingAccepted, aiFlexible)
-								: buildQuestionPayload(
+						q.setPayload(isSpeakingPart
+								? buildSpeakingQuestionPayload(
 										trimToNull(qReq.audioUrl()),
+										trimToNull(qReq.imageUrl()),
 										trimToNull(qReq.pinyin()),
-										normalizedCorrectKey
-								));
+										primaryCorrectText,
+										textAccepted,
+										resolvePrepSeconds(grp.getFormatCode(), qReq.prepSeconds(), existingMeta != null ? existingMeta.prepSeconds() : null),
+										resolveSpeakSeconds(grp.getFormatCode(), qReq.speakSeconds(), existingMeta != null ? existingMeta.speakSeconds() : null)
+								)
+								: isWritingPart
+									? buildWritingQuestionPayload(trimToNull(qReq.pinyin()), primaryCorrectText, textAccepted, aiFlexible)
+									: buildQuestionPayload(
+											trimToNull(qReq.audioUrl()),
+											trimToNull(qReq.pinyin()),
+											normalizedCorrectKey
+									));
 						eq.setPoints(qPoints);
 
-						if (!isWritingPart && qReq.options() != null && !qReq.options().isEmpty()) {
+						if (!isWritingPart && !isSpeakingPart && qReq.options() != null && !qReq.options().isEmpty()) {
 							List<QuestionOptionEntity> existingOptions = q.getOptions();
 							for (int i = 0; i < qReq.options().size(); i++) {
 								UpdateHsk30OptionRequest optReq = qReq.options().get(i);
@@ -613,6 +674,39 @@ public class Hsk30ExamService {
 			}
 
 			QuestionParsedMetadata meta = parseQuestionMetadata(q);
+
+			// Câu hỏi Bài Nói (SPEAK_*): kiểm duyệt theo 3 dạng (Nhắc lại, Nhìn tranh, Trả lời mở)
+			if (HskExamTemplateBlueprint.isSpeakingFormat(formatCode)) {
+				boolean hasRef = (meta.correctText() != null && !meta.correctText().isBlank())
+						|| (meta.acceptedAnswers() != null && !meta.acceptedAnswers().isEmpty());
+				boolean hasAudio = meta.audioUrl() != null && !meta.audioUrl().isBlank();
+				boolean hasImage = meta.imageUrl() != null && !meta.imageUrl().isBlank();
+				boolean hasContent = q.getContent() != null && !q.getContent().isBlank();
+
+				if (HskExamTemplateBlueprint.FORMAT_SPEAK_REPEAT.equalsIgnoreCase(formatCode)) {
+					if (!hasAudio && !hasContent) {
+						incompleteIssues.add("Câu " + qNum + " (Nói nhắc lại) chưa có audio hoặc câu mẫu");
+					}
+					if (!hasRef && !hasContent) {
+						incompleteIssues.add("Câu " + qNum + " (Nói nhắc lại) chưa nhập câu chữ Hán chuẩn để chấm phát âm");
+					}
+				} else if (HskExamTemplateBlueprint.FORMAT_SPEAK_PICTURE_DESC.equalsIgnoreCase(formatCode)) {
+					if (!hasImage) {
+						incompleteIssues.add("Câu " + qNum + " (Nói nhìn tranh) chưa tải ảnh đề bài");
+					}
+					if (!hasRef) {
+						incompleteIssues.add("Câu " + qNum + " (Nói nhìn tranh) chưa nhập mô tả tranh / câu mẫu cho AI chấm");
+					}
+				} else {
+					if (!hasContent && !hasAudio) {
+						incompleteIssues.add("Câu " + qNum + " (Nói trả lời mở) chưa nhập câu hỏi");
+					}
+					if (!hasRef) {
+						incompleteIssues.add("Câu " + qNum + " (Nói trả lời mở) chưa nhập gợi ý đáp án cho AI chấm");
+					}
+				}
+				continue;
+			}
 
 			// Câu hỏi Phần Viết (WRITE_*): chỉ yêu cầu nội dung đề bài & ít nhất 1 đáp án/câu mẫu chữ Hán; Pinyin hoàn toàn tùy chọn
 			if (HskExamTemplateBlueprint.isWritingFormat(formatCode)) {
@@ -796,6 +890,8 @@ public class Hsk30ExamService {
 
 			for (QuestionGroupEntity grp : groups) {
 				boolean isWritingPart = HskExamTemplateBlueprint.isWritingFormat(grp.getFormatCode());
+				boolean isSpeakingPart = HskExamTemplateBlueprint.isSpeakingFormat(grp.getFormatCode());
+				boolean isSpeakRepeat = HskExamTemplateBlueprint.FORMAT_SPEAK_REPEAT.equalsIgnoreCase(grp.getFormatCode());
 				List<ExerciseQuestionEntity> grpQuestions = groupQuestionsMap.getOrDefault(grp.getId(), Collections.emptyList());
 				List<Hsk30QuestionItemDto> questionDtos = new ArrayList<>();
 
@@ -807,12 +903,19 @@ public class Hsk30ExamService {
 					List<Hsk30QuestionOptionDto> optionDtos = mapQuestionOptions(q);
 
 					if (hideAnswers) {
+						// Với Nói nhắc lại (SPEAK_REPEAT) đã có băng nghe audioUrl, ẩn kịch bản chữ Hán trong lúc thí sinh làm bài
+						String visibleContent = (isSpeakRepeat && meta.audioUrl() != null && !meta.audioUrl().isBlank())
+								? ""
+								: q.getContent();
 						questionDtos.add(Hsk30QuestionItemDto.forTake(
 								q.getId(),
 								eq.getSortOrder(),
-								q.getContent(),
+								visibleContent,
 								meta.audioUrl(),
-								meta.pinyin(),
+								meta.imageUrl(),
+								isSpeakRepeat && meta.audioUrl() != null && !meta.audioUrl().isBlank() ? null : meta.pinyin(),
+								isSpeakingPart ? resolvePrepSeconds(grp.getFormatCode(), meta.prepSeconds(), null) : null,
+								isSpeakingPart ? resolveSpeakSeconds(grp.getFormatCode(), meta.speakSeconds(), null) : null,
 								eq.getPoints(),
 								optionDtos
 						));
@@ -822,7 +925,10 @@ public class Hsk30ExamService {
 								eq.getSortOrder(),
 								q.getContent(),
 								meta.audioUrl(),
+								meta.imageUrl(),
 								meta.pinyin(),
+								isSpeakingPart ? resolvePrepSeconds(grp.getFormatCode(), meta.prepSeconds(), null) : null,
+								isSpeakingPart ? resolveSpeakSeconds(grp.getFormatCode(), meta.speakSeconds(), null) : null,
 								eq.getPoints(),
 								optionDtos,
 								meta.correctKey(),
@@ -876,10 +982,164 @@ public class Hsk30ExamService {
 	}
 
 	/**
-	 * Chấm điểm bài thi HSK 3.0 theo kiến trúc Hybrid 2 tầng (chạy AI ngữ cảnh hoàn toàn ngoài DB transaction):
-	 * - Phase 1 (readTx): Tải snapshot đề, kiểm tra quyền & đợt giao bài, chạy so khớp Tầng 1 và gom ứng viên Viết cần AI chấm.
-	 * - Phase 2 (no tx): Gọi 1 batch AI duy nhất cho các câu Viết chưa khớp Tầng 1 (fallback an toàn nếu lỗi mạng).
-	 * - Phase 3 (writeTx): Tổng hợp điểm 3 kỹ năng, lưu bài nộp lớp học, cộng XP & streak.
+	 * Phiên âm & chấm âm học tức thì cho 1 câu Bài Nói HSK 3.0 (không lưu file audio lên server, chạy hoàn toàn ngoài DB transaction).
+	 */
+	public Hsk30SpeakingTranscribeResponse transcribeSpeakingAnswer(
+			Long studentId,
+			Long examId,
+			Long questionId,
+			MultipartFile audio,
+			Double durationSeconds,
+			String clientRecognizedText
+	) {
+		if (questionId == null) {
+			throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Thiếu mã câu hỏi Nói");
+		}
+		byte[] audioBytes = validateAndReadSpeakingAudio(audio, durationSeconds);
+
+		// Phase 1: short read-only DB check for authorization & question metadata
+		SpeakingQuestionContext ctx = readTx.execute(status -> {
+			ExerciseEntity exercise = exerciseRepository.findById(examId)
+					.orElseThrow(() -> new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đề thi HSK 3.0"));
+			assertCanAccessForTakeOrSubmit(studentId, exercise);
+			List<ExerciseQuestionEntity> eqList = exerciseQuestionRepository.findByExerciseIdWithDetails(examId);
+			ExerciseQuestionEntity targetEq = eqList.stream()
+					.filter(eq -> eq.getQuestion() != null && Objects.equals(eq.getQuestion().getId(), questionId))
+					.findFirst()
+					.orElseThrow(() -> new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND, "Câu hỏi không thuộc đề thi hiện tại"));
+			String formatCode = targetEq.getGroup() != null ? targetEq.getGroup().getFormatCode() : "";
+			if (!HskExamTemplateBlueprint.isSpeakingFormat(formatCode)) {
+				throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Câu hỏi này không thuộc Phần Nói");
+			}
+			QuestionParsedMetadata meta = parseQuestionMetadata(targetEq.getQuestion());
+			String referenceText = trimToNull(meta.correctText()) != null
+					? trimToNull(meta.correctText())
+					: trimToNull(targetEq.getQuestion().getContent());
+			return new SpeakingQuestionContext(formatCode, referenceText);
+		});
+
+		if (ctx == null) {
+			Arrays.fill(audioBytes, (byte) 0);
+			throw new ApiException(ApiErrorCode.INTERNAL_ERROR, "Không thể tải ngữ cảnh câu hỏi Nói");
+		}
+
+		// Phase 2: External speech recognition / acoustics OUTSIDE DB transaction (0 lưu file lên server)
+		try {
+			String contentType = audio.getContentType() != null ? audio.getContentType() : "audio/webm";
+			PronunciationAssessmentResult result;
+			if (HskExamTemplateBlueprint.FORMAT_SPEAK_REPEAT.equalsIgnoreCase(ctx.formatCode())) {
+				String ref = ctx.referenceText() != null ? ctx.referenceText() : "你好";
+				result = pronunciationProvider.assess(ref, audioBytes, contentType, clientRecognizedText);
+			} else {
+				result = pronunciationProvider.transcribeOpenSpeech(audioBytes, contentType, clientRecognizedText);
+			}
+
+			String transcript = result.recognizedText() != null ? result.recognizedText().trim() : "";
+			double overall = round1(result.overallScore());
+			double accuracy = round1(result.accuracyScore());
+			double fluency = round1(result.fluencyScore());
+			double completeness = round1(result.completenessScore());
+			String token = signSpeakingToken(studentId, examId, questionId, transcript, overall, accuracy, fluency, completeness);
+
+			return new Hsk30SpeakingTranscribeResponse(
+					questionId,
+					transcript,
+					overall,
+					accuracy,
+					fluency,
+					completeness,
+					result.feedbackCode(),
+					result.feedbackMessage(),
+					token
+			);
+		} finally {
+			Arrays.fill(audioBytes, (byte) 0);
+		}
+	}
+
+	private byte[] validateAndReadSpeakingAudio(MultipartFile audio, Double durationSeconds) {
+		if (audio == null || audio.isEmpty()) {
+			throw new ApiException(ApiErrorCode.INVALID_AUDIO, "Tệp ghi âm không được để trống");
+		}
+		if (audio.getSize() > MAX_SPEAKING_AUDIO_BYTES) {
+			throw new ApiException(ApiErrorCode.INVALID_AUDIO, "Kích thước tệp ghi âm vượt quá 10 MB");
+		}
+		String contentType = audio.getContentType() != null ? audio.getContentType().toLowerCase(Locale.ROOT) : "";
+		String filename = audio.getOriginalFilename() != null ? audio.getOriginalFilename().toLowerCase(Locale.ROOT) : "";
+		boolean allowedMime = ALLOWED_SPEAKING_MIMES.stream().anyMatch(contentType::startsWith);
+		boolean allowedExt = ALLOWED_SPEAKING_EXTS.stream().anyMatch(filename::endsWith);
+		if (!allowedMime && !allowedExt) {
+			throw new ApiException(ApiErrorCode.INVALID_AUDIO, "Định dạng tệp ghi âm không được hỗ trợ");
+		}
+		if (durationSeconds != null && (durationSeconds < MIN_SPEAKING_SECONDS || durationSeconds > MAX_SPEAKING_SECONDS)) {
+			throw new ApiException(ApiErrorCode.INVALID_AUDIO, "Thời lượng bản ghi âm phải từ 0.5 đến 105 giây");
+		}
+		try {
+			byte[] bytes = audio.getBytes();
+			if (bytes.length == 0) {
+				throw new ApiException(ApiErrorCode.INVALID_AUDIO, "Dữ liệu âm thanh trống");
+			}
+			return bytes;
+		} catch (IOException ex) {
+			throw new ApiException(ApiErrorCode.INVALID_AUDIO, "Không thể đọc dữ liệu ghi âm");
+		}
+	}
+
+	private double round1(double val) {
+		if (Double.isNaN(val) || Double.isInfinite(val)) return 0.0;
+		return Math.round(Math.min(100.0, Math.max(0.0, val)) * 10.0) / 10.0;
+	}
+
+	private String signSpeakingToken(
+			Long studentId,
+			Long examId,
+			Long questionId,
+			String transcript,
+			double overall,
+			double accuracy,
+			double fluency,
+			double completeness
+	) {
+		try {
+			String canonical = String.format(
+					Locale.ROOT,
+					"%d|%d|%d|%s|%.1f|%.1f|%.1f|%.1f",
+					studentId, examId, questionId, transcript != null ? transcript : "",
+					overall, accuracy, fluency, completeness
+			);
+			Mac mac = Mac.getInstance("HmacSHA256");
+			mac.init(new SecretKeySpec(speakingTokenSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+			byte[] digest = mac.doFinal(canonical.getBytes(StandardCharsets.UTF_8));
+			return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+		} catch (Exception ex) {
+			throw new ApiException(ApiErrorCode.INTERNAL_ERROR, "Không thể ký xác thực kết quả bài nói");
+		}
+	}
+
+	private boolean verifySpeakingToken(Long studentId, Long examId, Long questionId, Hsk30StudentAnswerDto ans) {
+		if (ans == null || ans.speakingVerificationToken() == null || ans.speakingVerificationToken().isBlank()) {
+			return false;
+		}
+		if (ans.speakingPronunciationScore() == null) {
+			return false;
+		}
+		String transcript = ans.speakingTranscript() != null ? ans.speakingTranscript().trim() : "";
+		double overall = round1(ans.speakingPronunciationScore());
+		double accuracy = round1(ans.speakingAccuracyScore() != null ? ans.speakingAccuracyScore() : overall);
+		double fluency = round1(ans.speakingFluencyScore() != null ? ans.speakingFluencyScore() : overall);
+		double completeness = round1(ans.speakingCompletenessScore() != null ? ans.speakingCompletenessScore() : overall);
+		String expected = signSpeakingToken(studentId, examId, questionId, transcript, overall, accuracy, fluency, completeness);
+		return MessageDigest.isEqual(
+				expected.getBytes(StandardCharsets.UTF_8),
+				ans.speakingVerificationToken().trim().getBytes(StandardCharsets.UTF_8)
+		);
+	}
+
+	/**
+	 * Chấm điểm bài thi HSK 3.0 theo kiến trúc Hybrid 2 tầng (chạy AI Viết & AI Nói song song hoàn toàn ngoài DB transaction):
+	 * - Phase 1 (readTx): Tải snapshot đề, kiểm tra quyền & đợt giao bài, xác thực chữ ký HMAC bài Nói, gom ứng viên AI.
+	 * - Phase 2 (no tx): Chạy song song batch AI Viết & batch AI Nói Rubric (fallback an toàn nếu lỗi mạng).
+	 * - Phase 3 (writeTx): Tổng hợp điểm 4 kỹ năng (tách Thi viết /300 & Bài Nói /100), lưu bài nộp lớp học, cộng XP & streak.
 	 */
 	public Hsk30ExamResultResponse submitExam(Long studentId, Long examId, Hsk30SubmitExamRequest request) {
 		Map<Long, Hsk30StudentAnswerDto> studentAnswers = new HashMap<>();
@@ -891,19 +1151,27 @@ public class Hsk30ExamService {
 			}
 		}
 
-		// Phase 1: Short read-only transaction — tải đề, kiểm tra quyền, gom câu Viết cần AI đánh giá ngữ cảnh
+		// Phase 1: Short read-only transaction — tải đề, kiểm tra quyền, xác thực HMAC bài Nói, gom ứng viên AI
 		ExamSubmitSnapshot snapshot = readTx.execute(status -> loadSubmitSnapshot(studentId, examId, request.assignmentId(), studentAnswers));
 		if (snapshot == null) {
 			throw new ApiException(ApiErrorCode.INTERNAL_ERROR, "Không thể tải dữ liệu chấm bài thi");
 		}
 
-		// Phase 2: External AI batch call OUTSIDE DB transaction — không giữ DB connection trong lúc chờ LLM
-		Map<Long, HskWritingAiGrader.WritingAiVerdict> aiVerdicts = snapshot.aiCandidates().isEmpty()
-				? Collections.emptyMap()
-				: writingAiGrader.gradeBatch(snapshot.aiCandidates());
+		// Phase 2: External AI batch calls OUTSIDE DB transaction (chạy song song Viết & Nói để giữ độ trễ thấp)
+		CompletableFuture<Map<Long, HskWritingAiGrader.WritingAiVerdict>> writingFuture = snapshot.aiCandidates().isEmpty()
+				? CompletableFuture.completedFuture(Collections.emptyMap())
+				: CompletableFuture.supplyAsync(() -> writingAiGrader.gradeBatch(snapshot.aiCandidates()));
+		CompletableFuture<Map<Long, HskSpeakingAiGrader.SpeakingAiVerdict>> speakingFuture = snapshot.speakingAiCandidates().isEmpty()
+				? CompletableFuture.completedFuture(Collections.emptyMap())
+				: CompletableFuture.supplyAsync(() -> speakingAiGrader.gradeBatch(snapshot.speakingAiCandidates()));
+
+		Map<Long, HskWritingAiGrader.WritingAiVerdict> writingVerdicts = writingFuture.join();
+		Map<Long, HskSpeakingAiGrader.SpeakingAiVerdict> speakingVerdicts = speakingFuture.join();
 
 		// Phase 3: Short write transaction — tổng hợp kết quả, lưu bài nộp lớp học, thưởng XP & streak
-		return writeTx.execute(status -> finalizeAndPersistSubmit(studentId, examId, request, snapshot, studentAnswers, aiVerdicts));
+		return writeTx.execute(status -> finalizeAndPersistSubmit(
+				studentId, examId, request, snapshot, studentAnswers, writingVerdicts, speakingVerdicts
+		));
 	}
 
 	private ExamSubmitSnapshot loadSubmitSnapshot(
@@ -935,6 +1203,8 @@ public class Hsk30ExamService {
 		List<ExerciseSectionEntity> sections = exerciseSectionRepository.findByExercise_IdOrderBySortOrderAsc(examId);
 		List<SubmitSectionSnapshot> sectionSnapshots = new ArrayList<>();
 		List<HskWritingAiGrader.WritingGradingCandidate> aiCandidates = new ArrayList<>();
+		List<HskSpeakingAiGrader.SpeakingGradingCandidate> speakingAiCandidates = new ArrayList<>();
+		Map<Long, VerifiedSpeakingSubmission> verifiedSpeakingMap = new LinkedHashMap<>();
 
 		for (ExerciseSectionEntity sec : sections) {
 			List<ExerciseQuestionEntity> secQuestions = secMap.getOrDefault(sec.getId(), Collections.emptyList());
@@ -950,6 +1220,7 @@ public class Hsk30ExamService {
 
 			for (QuestionGroupEntity grp : groups) {
 				boolean isWritingPart = HskExamTemplateBlueprint.isWritingFormat(grp.getFormatCode());
+				boolean isSpeakingPart = HskExamTemplateBlueprint.isSpeakingFormat(grp.getFormatCode());
 				List<ExerciseQuestionEntity> grpQuestions = grpMap.getOrDefault(grp.getId(), Collections.emptyList());
 				List<SubmitQuestionSnapshot> qSnapshots = new ArrayList<>();
 
@@ -983,6 +1254,32 @@ public class Hsk30ExamService {
 									studentText
 							));
 						}
+					} else if (isSpeakingPart) {
+						Hsk30StudentAnswerDto ans = studentAnswers.get(q.getId());
+						if (ans != null && verifySpeakingToken(studentId, examId, q.getId(), ans)) {
+							String transcript = ans.speakingTranscript() != null ? ans.speakingTranscript().trim() : "";
+							double overall = round1(ans.speakingPronunciationScore());
+							double accuracy = round1(ans.speakingAccuracyScore() != null ? ans.speakingAccuracyScore() : overall);
+							double fluency = round1(ans.speakingFluencyScore() != null ? ans.speakingFluencyScore() : overall);
+							double completeness = round1(ans.speakingCompletenessScore() != null ? ans.speakingCompletenessScore() : overall);
+							verifiedSpeakingMap.put(q.getId(), new VerifiedSpeakingSubmission(
+									transcript, overall, accuracy, fluency, completeness, trimToNull(ans.speakingFeedback())
+							));
+							if (HskExamTemplateBlueprint.isOpenSpeakingFormat(grp.getFormatCode())
+									&& !transcript.isEmpty()
+									&& overall > 0.0) {
+								speakingAiCandidates.add(new HskSpeakingAiGrader.SpeakingGradingCandidate(
+										q.getId(),
+										eq.getSortOrder(),
+										examLevel,
+										grp.getFormatCode(),
+										q.getContent(),
+										meta.acceptedAnswers(),
+										transcript,
+										overall
+								));
+							}
+						}
 					}
 				}
 
@@ -997,6 +1294,7 @@ public class Hsk30ExamService {
 						parsedGroup.options(),
 						parsedGroup.passage(),
 						isWritingPart,
+						isSpeakingPart,
 						qSnapshots
 				));
 			}
@@ -1020,7 +1318,9 @@ public class Hsk30ExamService {
 				exercise.getPassingScore(),
 				eqList.size(),
 				sectionSnapshots,
-				aiCandidates
+				aiCandidates,
+				speakingAiCandidates,
+				verifiedSpeakingMap
 		);
 	}
 
@@ -1073,7 +1373,8 @@ public class Hsk30ExamService {
 			Hsk30SubmitExamRequest request,
 			ExamSubmitSnapshot snapshot,
 			Map<Long, Hsk30StudentAnswerDto> studentAnswers,
-			Map<Long, HskWritingAiGrader.WritingAiVerdict> aiVerdicts
+			Map<Long, HskWritingAiGrader.WritingAiVerdict> aiVerdicts,
+			Map<Long, HskSpeakingAiGrader.SpeakingAiVerdict> speakingVerdicts
 	) {
 		UserEntity student = userRepository.findById(studentId)
 				.orElseThrow(() -> new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND));
@@ -1094,7 +1395,11 @@ public class Hsk30ExamService {
 		BigDecimal listeningScore = BigDecimal.ZERO;
 		BigDecimal readingScore = BigDecimal.ZERO;
 		BigDecimal writingScore = BigDecimal.ZERO;
+		BigDecimal speakingScore = BigDecimal.ZERO;
+		BigDecimal speakingMaxScore = BigDecimal.ZERO;
+		BigDecimal writtenMaxScore = BigDecimal.ZERO;
 		boolean hasWritingSection = false;
+		boolean hasSpeakingSection = false;
 		List<StudentAnswerItemDto> scoredSubmissionAnswers = new ArrayList<>();
 
 		for (SubmitSectionSnapshot sec : snapshot.sections()) {
@@ -1106,6 +1411,7 @@ public class Hsk30ExamService {
 
 			for (SubmitPartSnapshot part : sec.parts()) {
 				boolean isWritingPart = part.isWritingPart();
+				boolean isSpeakingPart = part.isSpeakingPart();
 				List<Hsk30GradedQuestionDto> gradedQuestions = new ArrayList<>();
 				int grpCorrectCount = 0;
 				int grpTotalCount = part.questions().size();
@@ -1125,8 +1431,50 @@ public class Hsk30ExamService {
 					BigDecimal earned = BigDecimal.ZERO;
 					String gradedBy = null;
 					String aiFeedback = null;
+					Double pronScore = null;
+					Double accScore = null;
+					Double fluScore = null;
+					Double compScore = null;
 
-					if (isWritingPart) {
+					if (isSpeakingPart) {
+						VerifiedSpeakingSubmission verified = snapshot.verifiedSpeakingByQId().get(q.questionId());
+						if (verified != null) {
+							studentTextAnswer = verified.transcript();
+							pronScore = verified.overallScore();
+							accScore = verified.accuracyScore();
+							fluScore = verified.fluencyScore();
+							compScore = verified.completenessScore();
+							gradedBy = "AI_SPEAKING";
+
+							double combinedPct;
+							if (HskExamTemplateBlueprint.FORMAT_SPEAK_REPEAT.equalsIgnoreCase(part.formatCode())) {
+								combinedPct = verified.overallScore();
+								aiFeedback = verified.feedback();
+							} else {
+								HskSpeakingAiGrader.SpeakingAiVerdict spVerdict = speakingVerdicts.get(q.questionId());
+								double contentPct = spVerdict != null ? spVerdict.contentScore() : 0.0;
+								boolean isOpenResp = HskExamTemplateBlueprint.FORMAT_SPEAK_OPEN_RESPONSE.equalsIgnoreCase(part.formatCode());
+								combinedPct = isOpenResp
+										? (0.35 * verified.overallScore() + 0.65 * contentPct)
+										: (0.40 * verified.overallScore() + 0.60 * contentPct);
+								if (spVerdict != null && spVerdict.feedback() != null && !spVerdict.feedback().isBlank()) {
+									aiFeedback = spVerdict.feedback();
+								} else {
+									aiFeedback = verified.feedback();
+								}
+							}
+
+							combinedPct = Math.max(0.0, Math.min(100.0, combinedPct));
+							isCorrect = combinedPct >= 60.0;
+							earned = combinedPct <= 0.0
+									? BigDecimal.ZERO
+									: q.points().multiply(BigDecimal.valueOf(combinedPct / 100.0)).setScale(2, RoundingMode.HALF_UP);
+						} else if (ans != null && (ans.speakingTranscript() != null || ans.speakingPronunciationScore() != null)) {
+							// Chữ ký HMAC không hợp lệ (nghi vấn sửa điểm client) -> không tính điểm
+							gradedBy = "UNVERIFIED_SPEAKING";
+							aiFeedback = "Bản ghi âm chưa qua xác thực máy chủ, vui lòng thu âm lại trực tiếp trong phòng thi.";
+						}
+					} else if (isWritingPart) {
 						if (matchesWritingAnswer(studentTextAnswer, meta.correctText(), meta.acceptedAnswers())) {
 							isCorrect = true;
 							earned = q.points();
@@ -1165,21 +1513,27 @@ public class Hsk30ExamService {
 					secScore = secScore.add(earned);
 					totalEarnedScore = totalEarnedScore.add(earned);
 
+					boolean isOpenTextDisplay = isWritingPart || isSpeakingPart;
 					gradedQuestions.add(new Hsk30GradedQuestionDto(
 							q.questionId(),
 							q.questionNumber(),
 							q.content(),
 							meta.audioUrl(),
+							meta.imageUrl(),
 							meta.pinyin(),
-							isWritingPart ? null : selectedKey,
-							isWritingPart ? null : meta.correctKey(),
-							isWritingPart ? null : selectedOptionId,
-							isWritingPart ? null : meta.correctOptionId(),
-							isWritingPart ? studentTextAnswer : null,
-							isWritingPart ? meta.correctText() : null,
-							isWritingPart ? meta.acceptedAnswers() : null,
+							isOpenTextDisplay ? null : selectedKey,
+							isOpenTextDisplay ? null : meta.correctKey(),
+							isOpenTextDisplay ? null : selectedOptionId,
+							isOpenTextDisplay ? null : meta.correctOptionId(),
+							isOpenTextDisplay ? studentTextAnswer : null,
+							isOpenTextDisplay ? meta.correctText() : null,
+							isOpenTextDisplay ? meta.acceptedAnswers() : null,
 							gradedBy,
 							aiFeedback,
+							pronScore,
+							accScore,
+							fluScore,
+							compScore,
 							isCorrect,
 							earned,
 							q.points(),
@@ -1188,8 +1542,8 @@ public class Hsk30ExamService {
 
 					scoredSubmissionAnswers.add(new StudentAnswerItemDto(
 							q.questionId(),
-							isWritingPart ? null : selectedOptionId,
-							isWritingPart ? studentTextAnswer : selectedKey,
+							isOpenTextDisplay ? null : selectedOptionId,
+							isOpenTextDisplay ? studentTextAnswer : selectedKey,
 							isCorrect,
 							earned.setScale(2, RoundingMode.HALF_UP)
 					));
@@ -1212,13 +1566,20 @@ public class Hsk30ExamService {
 			}
 
 			String skillType = sec.skillType();
-			if ("LISTENING".equalsIgnoreCase(skillType)) {
+			if ("SPEAKING".equalsIgnoreCase(skillType)) {
+				hasSpeakingSection = true;
+				speakingScore = speakingScore.add(secScore);
+				speakingMaxScore = speakingMaxScore.add(secMaxScore);
+			} else if ("LISTENING".equalsIgnoreCase(skillType)) {
 				listeningScore = listeningScore.add(secScore);
+				writtenMaxScore = writtenMaxScore.add(secMaxScore);
 			} else if ("WRITING".equalsIgnoreCase(skillType)) {
 				hasWritingSection = true;
 				writingScore = writingScore.add(secScore);
+				writtenMaxScore = writtenMaxScore.add(secMaxScore);
 			} else {
 				readingScore = readingScore.add(secScore);
+				writtenMaxScore = writtenMaxScore.add(secMaxScore);
 			}
 
 			gradedSections.add(new Hsk30GradedSectionDto(
@@ -1238,7 +1599,14 @@ public class Hsk30ExamService {
 				? BigDecimal.valueOf(180.0)
 				: BigDecimal.valueOf(120.0);
 		BigDecimal passingScore = snapshot.passingScore() != null ? snapshot.passingScore() : defaultPassing;
-		boolean passed = totalEarnedScore.compareTo(passingScore) >= 0;
+		BigDecimal writtenTotalScore = listeningScore.add(readingScore).add(writingScore);
+		boolean writtenPassed = writtenTotalScore.compareTo(passingScore) >= 0;
+		Boolean speakingPassed = hasSpeakingSection
+				? speakingScore.compareTo(DEFAULT_SPEAKING_PASSING_SCORE) >= 0
+				: null;
+		boolean passed = hasSpeakingSection
+				? (writtenPassed && Boolean.TRUE.equals(speakingPassed))
+				: writtenPassed;
 
 		// Cộng điểm XP và chuỗi streak học tập
 		int xpAwarded = totalCorrectCount * 5;
@@ -1300,6 +1668,13 @@ public class Hsk30ExamService {
 				listeningScore,
 				readingScore,
 				hasWritingSection ? writingScore : null,
+				hasSpeakingSection ? speakingScore : null,
+				hasSpeakingSection ? speakingMaxScore : null,
+				hasSpeakingSection ? DEFAULT_SPEAKING_PASSING_SCORE : null,
+				speakingPassed,
+				writtenTotalScore,
+				writtenMaxScore,
+				writtenPassed,
 				totalCorrectCount,
 				totalQuestionCount,
 				request.timeSpentSeconds(),
@@ -1737,7 +2112,16 @@ public class Hsk30ExamService {
 
 	// ==================== HELPER METHODS ====================
 
-	private BigDecimal defaultPointsForPart(Integer hskLevel, boolean isWritingPart) {
+	private BigDecimal defaultPointsForPart(Integer hskLevel, String formatCode, boolean isWritingPart) {
+		if (HskExamTemplateBlueprint.FORMAT_SPEAK_REPEAT.equalsIgnoreCase(formatCode)) {
+			return BigDecimal.valueOf(5.00).setScale(2, RoundingMode.HALF_UP);
+		}
+		if (HskExamTemplateBlueprint.FORMAT_SPEAK_PICTURE_DESC.equalsIgnoreCase(formatCode)) {
+			return BigDecimal.valueOf(6.00).setScale(2, RoundingMode.HALF_UP);
+		}
+		if (HskExamTemplateBlueprint.FORMAT_SPEAK_OPEN_RESPONSE.equalsIgnoreCase(formatCode)) {
+			return BigDecimal.valueOf(15.00).setScale(2, RoundingMode.HALF_UP);
+		}
 		if (isWritingPart) {
 			return BigDecimal.valueOf(10.00).setScale(2, RoundingMode.HALF_UP);
 		}
@@ -1750,10 +2134,29 @@ public class Hsk30ExamService {
 		return BigDecimal.valueOf(5.00).setScale(2, RoundingMode.HALF_UP);
 	}
 
+	private int resolvePrepSeconds(String formatCode, Integer requested, Integer existing) {
+		if (requested != null && requested >= 0) return requested;
+		if (existing != null && existing >= 0) return existing;
+		if (HskExamTemplateBlueprint.FORMAT_SPEAK_PICTURE_DESC.equalsIgnoreCase(formatCode)) return 10;
+		if (HskExamTemplateBlueprint.FORMAT_SPEAK_OPEN_RESPONSE.equalsIgnoreCase(formatCode)) return 30;
+		return 0;
+	}
+
+	private int resolveSpeakSeconds(String formatCode, Integer requested, Integer existing) {
+		if (requested != null && requested > 0) return requested;
+		if (existing != null && existing > 0) return existing;
+		if (HskExamTemplateBlueprint.FORMAT_SPEAK_PICTURE_DESC.equalsIgnoreCase(formatCode)) return 15;
+		if (HskExamTemplateBlueprint.FORMAT_SPEAK_OPEN_RESPONSE.equalsIgnoreCase(formatCode)) return 90;
+		return 10;
+	}
+
 	private String resolveSkillType(ExerciseSectionEntity sec, List<QuestionGroupEntity> groups) {
 		if (groups != null) {
 			for (QuestionGroupEntity g : groups) {
 				String code = g.getFormatCode();
+				if (HskExamTemplateBlueprint.isSpeakingFormat(code)) {
+					return "SPEAKING";
+				}
 				if (HskExamTemplateBlueprint.isWritingFormat(code)) {
 					return "WRITING";
 				}
@@ -1763,6 +2166,9 @@ public class Hsk30ExamService {
 			}
 		}
 		String name = sec.getName() != null ? sec.getName() : "";
+		if (name.contains("Nói") || name.contains("口语")) {
+			return "SPEAKING";
+		}
 		if (name.contains("Viết") || name.contains("书写")) {
 			return "WRITING";
 		}
@@ -1791,6 +2197,32 @@ public class Hsk30ExamService {
 			if (cleaned != null) {
 				target.add(cleaned);
 			}
+		}
+	}
+
+	private String buildSpeakingQuestionPayload(
+			String audioUrl,
+			String imageUrl,
+			String pinyin,
+			String primaryReferenceText,
+			List<String> referenceAnswers,
+			int prepSeconds,
+			int speakSeconds
+	) {
+		try {
+			Map<String, Object> map = new LinkedHashMap<>();
+			if (audioUrl != null) map.put("audioUrl", audioUrl);
+			if (imageUrl != null) map.put("imageUrl", imageUrl);
+			if (pinyin != null) map.put("pinyin", pinyin);
+			if (primaryReferenceText != null) map.put("correctText", primaryReferenceText);
+			if (referenceAnswers != null && !referenceAnswers.isEmpty()) {
+				map.put("acceptedAnswers", referenceAnswers);
+			}
+			map.put("prepSeconds", Math.max(0, prepSeconds));
+			map.put("speakSeconds", Math.max(5, speakSeconds));
+			return objectMapper.writeValueAsString(map);
+		} catch (Exception e) {
+			return null;
 		}
 	}
 
@@ -1868,23 +2300,29 @@ public class Hsk30ExamService {
 
 	private QuestionParsedMetadata parseQuestionMetadata(QuestionEntity q) {
 		String audioUrl = null;
+		String imageUrl = null;
 		String pinyin = null;
 		String correctKey = null;
 		Long correctOptionId = null;
 		String correctText = null;
 		List<String> acceptedAnswers = new ArrayList<>();
 		boolean aiFlexibleGrading = true;
+		Integer prepSeconds = null;
+		Integer speakSeconds = null;
 
 		if (q.getPayload() != null && !q.getPayload().isBlank()) {
 			try {
 				JsonNode node = objectMapper.readTree(q.getPayload());
-				if (node.hasNonNull("audioUrl")) audioUrl = node.get("audioUrl").asText();
+				if (node.hasNonNull("audioUrl")) audioUrl = trimToNull(node.get("audioUrl").asText());
+				if (node.hasNonNull("imageUrl")) imageUrl = trimToNull(node.get("imageUrl").asText());
 				if (node.hasNonNull("pinyin")) pinyin = node.get("pinyin").asText();
 				if (node.hasNonNull("correctKey")) correctKey = node.get("correctKey").asText();
 				if (node.hasNonNull("correctText")) correctText = trimToNull(node.get("correctText").asText());
 				if (node.hasNonNull("aiFlexibleGrading")) {
 					aiFlexibleGrading = node.get("aiFlexibleGrading").asBoolean(true);
 				}
+				if (node.hasNonNull("prepSeconds")) prepSeconds = node.get("prepSeconds").asInt();
+				if (node.hasNonNull("speakSeconds")) speakSeconds = node.get("speakSeconds").asInt();
 				if (node.has("acceptedAnswers") && node.get("acceptedAnswers").isArray()) {
 					Set<String> seen = new LinkedHashSet<>();
 					for (JsonNode ansNode : node.get("acceptedAnswers")) {
@@ -1933,7 +2371,10 @@ public class Hsk30ExamService {
 			}
 		}
 
-		return new QuestionParsedMetadata(audioUrl, pinyin, correctKey, correctOptionId, correctText, acceptedAnswers, aiFlexibleGrading);
+		return new QuestionParsedMetadata(
+				audioUrl, imageUrl, pinyin, correctKey, correctOptionId,
+				correctText, acceptedAnswers, aiFlexibleGrading, prepSeconds, speakSeconds
+		);
 	}
 
 	private List<Hsk30QuestionOptionDto> mapQuestionOptions(QuestionEntity q) {
@@ -1974,14 +2415,26 @@ public class Hsk30ExamService {
 		}
 	}
 
+	private record SpeakingQuestionContext(String formatCode, String referenceText) {}
+	private record VerifiedSpeakingSubmission(
+			String transcript,
+			double overallScore,
+			double accuracyScore,
+			double fluencyScore,
+			double completenessScore,
+			String feedback
+	) {}
 	private record QuestionParsedMetadata(
 			String audioUrl,
+			String imageUrl,
 			String pinyin,
 			String correctKey,
 			Long correctOptionId,
 			String correctText,
 			List<String> acceptedAnswers,
-			boolean aiFlexibleGrading
+			boolean aiFlexibleGrading,
+			Integer prepSeconds,
+			Integer speakSeconds
 	) {}
 	private record GroupParsedData(List<Hsk30SharedOptionItem> options, String passage) {}
 	private record SubmitQuestionSnapshot(
@@ -2002,6 +2455,7 @@ public class Hsk30ExamService {
 			List<Hsk30SharedOptionItem> sharedOptions,
 			String passage,
 			boolean isWritingPart,
+			boolean isSpeakingPart,
 			List<SubmitQuestionSnapshot> questions
 	) {}
 	private record SubmitSectionSnapshot(
@@ -2021,6 +2475,8 @@ public class Hsk30ExamService {
 			BigDecimal passingScore,
 			int totalQuestionCount,
 			List<SubmitSectionSnapshot> sections,
-			List<HskWritingAiGrader.WritingGradingCandidate> aiCandidates
+			List<HskWritingAiGrader.WritingGradingCandidate> aiCandidates,
+			List<HskSpeakingAiGrader.SpeakingGradingCandidate> speakingAiCandidates,
+			Map<Long, VerifiedSpeakingSubmission> verifiedSpeakingByQId
 	) {}
 }

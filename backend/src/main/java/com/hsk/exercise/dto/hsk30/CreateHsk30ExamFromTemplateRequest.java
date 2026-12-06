@@ -32,7 +32,9 @@ public record CreateHsk30ExamFromTemplateRequest(
 
 		boolean prefillSampleContent,
 
-		ExamDifficultyLevel difficultyLevel
+		ExamDifficultyLevel difficultyLevel,
+
+		Boolean includeSpeaking
 ) {
 	public CreateHsk30ExamFromTemplateRequest(
 			Integer hskLevel,
@@ -42,6 +44,18 @@ public record CreateHsk30ExamFromTemplateRequest(
 			BigDecimal passingScore,
 			boolean prefillSampleContent
 	) {
-		this(hskLevel, title, description, timeLimitMinutes, passingScore, prefillSampleContent, ExamDifficultyLevel.STANDARD);
+		this(hskLevel, title, description, timeLimitMinutes, passingScore, prefillSampleContent, ExamDifficultyLevel.STANDARD, null);
+	}
+
+	public CreateHsk30ExamFromTemplateRequest(
+			Integer hskLevel,
+			String title,
+			String description,
+			Integer timeLimitMinutes,
+			BigDecimal passingScore,
+			boolean prefillSampleContent,
+			ExamDifficultyLevel difficultyLevel
+	) {
+		this(hskLevel, title, description, timeLimitMinutes, passingScore, prefillSampleContent, difficultyLevel, null);
 	}
 }

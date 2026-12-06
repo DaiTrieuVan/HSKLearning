@@ -1,5 +1,6 @@
 package com.hsk.exercise.dto.hsk30;
 
+import com.hsk.exercise.domain.ExamDifficultyLevel;
 import com.hsk.exercise.domain.ExerciseStatus;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -27,6 +28,18 @@ public record UpdateHsk30ExamRequest(
 
 		ExerciseStatus status,
 
-		List<UpdateHsk30PartRequest> parts
+		List<UpdateHsk30PartRequest> parts,
+
+		ExamDifficultyLevel difficultyLevel
 ) {
+	public UpdateHsk30ExamRequest(
+			String title,
+			String description,
+			Integer timeLimitMinutes,
+			BigDecimal passingScore,
+			ExerciseStatus status,
+			List<UpdateHsk30PartRequest> parts
+	) {
+		this(title, description, timeLimitMinutes, passingScore, status, parts, null);
+	}
 }

@@ -6,6 +6,7 @@ import com.hsk.account.repository.UserRepository;
 import com.hsk.account.repository.UserRoleRepository;
 import com.hsk.common.api.ApiErrorCode;
 import com.hsk.common.api.ApiException;
+import com.hsk.exercise.domain.ExamDifficultyLevel;
 import com.hsk.exercise.dto.hsk30.CreateHsk30ExamFromTemplateRequest;
 import com.hsk.exercise.dto.hsk30.Hsk30ExamDetailResponse;
 import com.hsk.exercise.dto.hsk30.Hsk30ExamListItemDto;
@@ -106,6 +107,7 @@ public class Hsk30ExamController {
 	public ResponseEntity<List<Hsk30ExamListItemDto>> getExams(
 			@RequestParam(required = false, defaultValue = "1") Integer hskLevel,
 			@RequestParam(required = false, defaultValue = "false") boolean includeDrafts,
+			@RequestParam(required = false) ExamDifficultyLevel difficultyLevel,
 			Principal principal
 	) {
 		Long viewerId = null;
@@ -119,7 +121,7 @@ public class Hsk30ExamController {
 				allowDrafts = includeDrafts && isTeacherOrAdmin(viewerId);
 			}
 		}
-		List<Hsk30ExamListItemDto> exams = hsk30ExamService.getHskExams(hskLevel, allowDrafts, viewerId, admin);
+		List<Hsk30ExamListItemDto> exams = hsk30ExamService.getHskExams(hskLevel, allowDrafts, viewerId, admin, difficultyLevel);
 		return ResponseEntity.ok(exams);
 	}
 

@@ -20,6 +20,7 @@ import com.hsk.classroom.domain.ClassMemberStatus;
 import com.hsk.classroom.repository.ClassMemberRepository;
 import com.hsk.common.api.ApiErrorCode;
 import com.hsk.common.api.ApiException;
+import com.hsk.exercise.domain.ExamDifficultyLevel;
 import com.hsk.exercise.domain.ExerciseEntity;
 import com.hsk.exercise.domain.ExerciseQuestionEntity;
 import com.hsk.exercise.domain.ExerciseSectionEntity;
@@ -181,13 +182,24 @@ public class Hsk30ExamService {
 	 */
 	@Transactional(readOnly = true)
 	public List<Hsk30ExamListItemDto> getHskExams(Integer hskLevel, boolean includeDrafts, Long viewerId, boolean isAdmin) {
+		return getHskExams(hskLevel, includeDrafts, viewerId, isAdmin, null);
+	}
+
+	@Transactional(readOnly = true)
+	public List<Hsk30ExamListItemDto> getHskExams(
+			Integer hskLevel,
+			boolean includeDrafts,
+			Long viewerId,
+			boolean isAdmin,
+			ExamDifficultyLevel difficultyLevel
+	) {
 		List<ExerciseEntity> exercises;
 		if (includeDrafts && viewerId != null) {
 			exercises = isAdmin
-					? exerciseRepository.findAdminHskExams("HSK_3_0", hskLevel)
-					: exerciseRepository.findTeacherOwnHskExams("HSK_3_0", hskLevel, viewerId);
+					? exerciseRepository.findAdminHskExams("HSK_3_0", hskLevel, difficultyLevel)
+					: exerciseRepository.findTeacherOwnHskExams("HSK_3_0", hskLevel, viewerId, difficultyLevel);
 		} else {
-			exercises = exerciseRepository.findSystemPublicHskExams("HSK_3_0", hskLevel);
+			exercises = exerciseRepository.findSystemPublicHskExams("HSK_3_0", hskLevel, difficultyLevel);
 		}
 
 		List<Hsk30ExamListItemDto> result = new ArrayList<>();
@@ -199,6 +211,7 @@ public class Hsk30ExamService {
 					ex.getDescription(),
 					ex.getHskLevel(),
 					ex.getHskStandard(),
+					ex.getDifficultyLevel(),
 					ex.getStatus(),
 					ex.getOwnerId(),
 					ex.getTimeLimitMinutes(),
@@ -236,6 +249,7 @@ public class Hsk30ExamService {
 		exam.setStatus(ExerciseStatus.DRAFT);
 		exam.setHskLevel(blueprint.hskLevel());
 		exam.setHskStandard(blueprint.hskStandard());
+		exam.setDifficultyLevel(request.difficultyLevel() != null ? request.difficultyLevel() : ExamDifficultyLevel.STANDARD);
 		exam.setTimeLimitMinutes(timeLimit);
 		exam.setTotalPoints(blueprint.totalPoints());
 		exam.setPassingScore(passingScore);
@@ -317,6 +331,9 @@ public class Hsk30ExamService {
 		}
 		if (request.passingScore() != null) {
 			exam.setPassingScore(request.passingScore());
+		}
+		if (request.difficultyLevel() != null) {
+			exam.setDifficultyLevel(request.difficultyLevel());
 		}
 
 		List<ExerciseSectionEntity> sections = exerciseSectionRepository.findByExercise_IdOrderBySortOrderAsc(examId);
@@ -845,6 +862,7 @@ public class Hsk30ExamService {
 				exercise.getDescription(),
 				exercise.getHskLevel(),
 				exercise.getHskStandard(),
+				exercise.getDifficultyLevel(),
 				exercise.getStatus(),
 				exercise.getOwnerId(),
 				exercise.getTimeLimitMinutes(),
@@ -996,6 +1014,7 @@ public class Hsk30ExamService {
 				exercise.getTitle(),
 				exercise.getHskLevel(),
 				exercise.getHskStandard(),
+				exercise.getDifficultyLevel(),
 				exercise.getTotalPoints(),
 				exercise.getPassingScore(),
 				eqList.size(),
@@ -1259,6 +1278,7 @@ public class Hsk30ExamService {
 				snapshot.title(),
 				snapshot.hskLevel(),
 				snapshot.hskStandard(),
+				snapshot.difficultyLevel(),
 				totalEarnedScore,
 				snapshot.totalPoints() != null
 						? snapshot.totalPoints()
@@ -1981,6 +2001,7 @@ public class Hsk30ExamService {
 			String title,
 			Integer hskLevel,
 			String hskStandard,
+			ExamDifficultyLevel difficultyLevel,
 			BigDecimal totalPoints,
 			BigDecimal passingScore,
 			int totalQuestionCount,

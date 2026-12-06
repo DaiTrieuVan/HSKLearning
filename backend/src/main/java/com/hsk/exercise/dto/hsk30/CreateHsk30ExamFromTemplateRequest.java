@@ -1,5 +1,6 @@
 package com.hsk.exercise.dto.hsk30;
 
+import com.hsk.exercise.domain.ExamDifficultyLevel;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -8,7 +9,7 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 /**
- * Yêu cầu khởi tạo một đề thi mới theo mẫu chuẩn HSK (ví dụ HSK 1 bản 3.0 - 8 phần, 40 câu).
+ * Yêu cầu khởi tạo một đề thi mới theo mẫu chuẩn HSK (ví dụ HSK 1/2 bản 3.0).
  */
 public record CreateHsk30ExamFromTemplateRequest(
 		@NotNull(message = "Vui lòng chọn cấp độ HSK")
@@ -29,6 +30,18 @@ public record CreateHsk30ExamFromTemplateRequest(
 
 		BigDecimal passingScore,
 
-		boolean prefillSampleContent
+		boolean prefillSampleContent,
+
+		ExamDifficultyLevel difficultyLevel
 ) {
+	public CreateHsk30ExamFromTemplateRequest(
+			Integer hskLevel,
+			String title,
+			String description,
+			Integer timeLimitMinutes,
+			BigDecimal passingScore,
+			boolean prefillSampleContent
+	) {
+		this(hskLevel, title, description, timeLimitMinutes, passingScore, prefillSampleContent, ExamDifficultyLevel.STANDARD);
+	}
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   BookOpen,
   CheckCircle2,
@@ -19,6 +19,8 @@ import {
   Headphones,
   PenLine,
   Mic,
+  ArrowLeft,
+  FolderOpen,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
@@ -31,21 +33,38 @@ import {
   type ExamDifficultyLevel,
   type Hsk30ExamListItem,
 } from '../../api/hsk30'
+import {
+  HskLevelFolderGrid,
+  HSK_LEVEL_FOLDERS,
+  type HskLevelFolderCount,
+} from '../../components/hsk/HskLevelFolderGrid'
 
 const PAGE_SIZE = 12
 
 const LEVEL_BANNER_STYLES: Record<number, { gradient: string; accent: string }> = {
-  1: { gradient: 'from-amber-400 via-amber-400 to-amber-500', accent: 'text-amber-600' },
-  2: { gradient: 'from-emerald-400 via-emerald-500 to-teal-600', accent: 'text-emerald-600' },
-  3: { gradient: 'from-sky-400 via-sky-500 to-indigo-600', accent: 'text-sky-600' },
+  1: { gradient: 'from-lime-500 via-emerald-500 to-emerald-600', accent: 'text-emerald-600' },
+  2: { gradient: 'from-sky-400 via-sky-500 to-blue-600', accent: 'text-sky-600' },
+  3: { gradient: 'from-violet-400 via-purple-500 to-indigo-600', accent: 'text-violet-600' },
+}
+
+const parseLevelParam = (raw: string | null): 1 | 2 | 3 | null => {
+  if (raw === '1') return 1
+  if (raw === '2') return 2
+  if (raw === '3') return 3
+  return null
 }
 
 export const Hsk30ExamManagementPage: React.FC = () => {
   const { user } = useAuth()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const selectedLevel = parseLevelParam(searchParams.get('level'))
 
-  const [exams, setExams] = useState<Hsk30ExamListItem[]>([])
-  const [selectedLevel, setSelectedLevel] = useState<number>(1)
+  const [examsByLevel, setExamsByLevel] = useState<Record<number, Hsk30ExamListItem[]>>({
+    1: [],
+    2: [],
+    3: [],
+  })
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'READY' | 'DRAFT'>('ALL')
   const [difficultyFilter, setDifficultyFilter] = useState<'ALL' | ExamDifficultyLevel>('ALL')
@@ -73,16 +92,32 @@ export const Hsk30ExamManagementPage: React.FC = () => {
   const isAdmin = Boolean(user?.roles?.includes('ADMIN'))
   const isTeacherOrAdmin = isAdmin
 
-  const fetchExams = async (
-    level = selectedLevel,
-    difficulty: 'ALL' | ExamDifficultyLevel = difficultyFilter
-  ) => {
+  const handleSelectLevelFolder = (lvl: 1 | 2 | 3 | null) => {
+    setSearchQuery('')
+    setStatusFilter('ALL')
+    setDifficultyFilter('ALL')
+    setCurrentPage(1)
+    setConfirmDeleteId(null)
+    const next = new URLSearchParams(searchParams)
+    if (lvl) {
+      next.set('level', String(lvl))
+    } else {
+      next.delete('level')
+    }
+    setSearchParams(next, { replace: false })
+  }
+
+  const fetchAllLevels = async () => {
     if (!user) return
     setIsLoading(true)
     setError(null)
     try {
-      const data = await getHsk30Exams(user.token, level, isTeacherOrAdmin, difficulty)
-      setExams(data)
+      const [lvl1, lvl2, lvl3] = await Promise.all([
+        getHsk30Exams(user.token, 1, isTeacherOrAdmin, 'ALL'),
+        getHsk30Exams(user.token, 2, isTeacherOrAdmin, 'ALL'),
+        getHsk30Exams(user.token, 3, isTeacherOrAdmin, 'ALL'),
+      ])
+      setExamsByLevel({ 1: lvl1, 2: lvl2, 3: lvl3 })
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Không thể tải danh sách đề thi HSK 3.0'
       setError(msg)
@@ -92,22 +127,50 @@ export const Hsk30ExamManagementPage: React.FC = () => {
   }
 
   useEffect(() => {
-    setCurrentPage(1)
-    void fetchExams(selectedLevel, difficultyFilter)
-  }, [selectedLevel, difficultyFilter, user, isTeacherOrAdmin])
+    void fetchAllLevels()
+  }, [user, isTeacherOrAdmin])
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [searchQuery, statusFilter, difficultyFilter])
+  }, [selectedLevel, searchQuery, statusFilter, difficultyFilter])
+
+  const countsByLevel = useMemo<Record<number, HskLevelFolderCount>>(() => {
+    const out: Record<number, HskLevelFolderCount> = {}
+    for (const lvl of [1, 2, 3]) {
+      const list = examsByLevel[lvl] || []
+      const draftCount = isTeacherOrAdmin ? list.filter((e) => e.status === 'DRAFT').length : 0
+      out[lvl] = {
+        total: list.length,
+        draftCount,
+        readyCount: list.length - draftCount,
+      }
+    }
+    return out
+  }, [examsByLevel, isTeacherOrAdmin])
+
+  const totalAllExams = useMemo(
+    () => (examsByLevel[1]?.length || 0) + (examsByLevel[2]?.length || 0) + (examsByLevel[3]?.length || 0),
+    [examsByLevel]
+  )
+
+  const isGlobalSearching = selectedLevel === null && searchQuery.trim().length > 0
 
   const filteredExams = useMemo(() => {
+    const source =
+      selectedLevel !== null
+        ? examsByLevel[selectedLevel] || []
+        : [...(examsByLevel[1] || []), ...(examsByLevel[2] || []), ...(examsByLevel[3] || [])]
+
     const q = searchQuery.trim().toLowerCase()
-    return exams.filter((exam) => {
+    return source.filter((exam) => {
       if (statusFilter !== 'ALL' && exam.status !== statusFilter) return false
+      if (difficultyFilter !== 'ALL' && (exam.difficultyLevel || 'STANDARD') !== difficultyFilter) {
+        return false
+      }
       if (q && !exam.title.toLowerCase().includes(q)) return false
       return true
     })
-  }, [exams, searchQuery, statusFilter])
+  }, [examsByLevel, selectedLevel, searchQuery, statusFilter, difficultyFilter])
 
   const totalPages = Math.max(1, Math.ceil(filteredExams.length / PAGE_SIZE))
   const safePage = Math.min(currentPage, totalPages)
@@ -125,7 +188,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
     try {
       const created = await seedSampleHsk30Exam(user.token)
       setSuccessMessage(`Đã tạo thành công: "${created.title}" với 40 câu hỏi chuẩn hóa!`)
-      await fetchExams(1)
+      await fetchAllLevels()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Có lỗi xảy ra khi tạo đề thi mẫu.'
       setError(msg)
@@ -149,8 +212,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
   }
 
   const handleOpenTemplateCreator = (targetLevel?: number) => {
-    const lvl =
-      targetLevel ?? (selectedLevel === 1 || selectedLevel === 2 || selectedLevel === 3 ? selectedLevel : 1)
+    const lvl = targetLevel ?? selectedLevel ?? 1
     handleSelectCreateLevel(lvl)
     setShowTemplateCreator(true)
     setError(null)
@@ -200,7 +262,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
       await deleteHsk30Exam(examId, user.token)
       setConfirmDeleteId(null)
       setSuccessMessage('Đã xóa đề thi thành công.')
-      await fetchExams(selectedLevel)
+      await fetchAllLevels()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Không thể xóa đề thi'
       setError(msg)
@@ -209,33 +271,48 @@ export const Hsk30ExamManagementPage: React.FC = () => {
     }
   }
 
-  const bannerTheme = LEVEL_BANNER_STYLES[selectedLevel] || LEVEL_BANNER_STYLES[1]
-
   return (
     <div className="w-full max-w-6xl mx-auto space-y-4 sm:space-y-5 text-slate-800 pb-10">
-      {/* Compact Header Row: Title + Level Selector + Teacher Actions */}
+      {/* Compact Header Row: Breadcrumb / Title + Admin Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight m-0">
-            Luyện đề HSK {selectedLevel}
-          </h1>
-          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
-            HSK 3.0
-          </span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          {selectedLevel !== null ? (
+            <>
+              <button
+                type="button"
+                onClick={() => handleSelectLevelFolder(null)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer whitespace-nowrap"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>Tất cả cấp độ</span>
+              </button>
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight m-0 truncate">
+                Thư mục HSK {selectedLevel}
+              </h1>
+              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+                HSK 3.0
+              </span>
+            </>
+          ) : (
+            <div className="flex items-center gap-3">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight m-0">
+                    Kho đề thi chuẩn HSK 3.0
+                  </h1>
+                  <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+                    HSK 1 · 2 · 3
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Chọn cấp độ HSK bên dưới để mở thư mục đề thi tương ứng
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={selectedLevel}
-            onChange={(e) => setSelectedLevel(Number(e.target.value))}
-            aria-label="Chọn cấp độ HSK"
-            className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-xs"
-          >
-            <option value={1}>HSK 1</option>
-            <option value={2}>HSK 2</option>
-            <option value={3}>HSK 3</option>
-          </select>
-
           {isTeacherOrAdmin && (
             <>
               <button
@@ -250,10 +327,12 @@ export const Hsk30ExamManagementPage: React.FC = () => {
                 className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm transition shadow-xs cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4 shrink-0" />
-                <span>Tạo đề từ mẫu chuẩn</span>
+                <span>
+                  {selectedLevel ? `Tạo đề HSK ${selectedLevel}` : 'Tạo đề từ mẫu chuẩn'}
+                </span>
               </button>
 
-              {selectedLevel === 1 && (
+              {(selectedLevel === null || selectedLevel === 1) && (
                 <button
                   type="button"
                   onClick={handleSeedSampleExam}
@@ -273,7 +352,39 @@ export const Hsk30ExamManagementPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Compact Filter Bar: Search + Status Filter */}
+      {/* Quick Level Switcher Tabs (when inside a level folder) */}
+      {selectedLevel !== null && (
+        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/70">
+          {HSK_LEVEL_FOLDERS.map((f) => {
+            const isActive = selectedLevel === f.level
+            const cnt = countsByLevel[f.level]?.total ?? 0
+            return (
+              <button
+                key={f.level}
+                type="button"
+                onClick={() => handleSelectLevelFolder(f.level)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                  isActive
+                    ? 'bg-white text-emerald-700 shadow-xs border border-emerald-200/70'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>{f.title}</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
+                    isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200/80 text-slate-600'
+                  }`}
+                >
+                  {cnt}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Compact Filter Bar */}
       <div className="flex flex-wrap items-center gap-2.5 pb-1 border-b border-slate-200/80">
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -281,40 +392,60 @@ export const Hsk30ExamManagementPage: React.FC = () => {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm đề thi..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            placeholder={
+              selectedLevel
+                ? `Tìm đề trong HSK ${selectedLevel}...`
+                : 'Tìm nhanh đề thi trong tất cả cấp độ...'
+            }
+            className="w-full pl-9 pr-8 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              aria-label="Xóa từ khóa"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
-        <select
-          value={difficultyFilter}
-          onChange={(e) => setDifficultyFilter(e.target.value as 'ALL' | ExamDifficultyLevel)}
-          aria-label="Lọc theo mức độ khó"
-          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-        >
-          <option value="ALL">Tất cả mức độ</option>
-          {EXAM_DIFFICULTY_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+        {(selectedLevel !== null || isGlobalSearching) && (
+          <>
+            <select
+              value={difficultyFilter}
+              onChange={(e) => setDifficultyFilter(e.target.value as 'ALL' | ExamDifficultyLevel)}
+              aria-label="Lọc theo mức độ khó"
+              className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+            >
+              <option value="ALL">Tất cả mức độ</option>
+              {EXAM_DIFFICULTY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
 
-        {isTeacherOrAdmin && (
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'READY' | 'DRAFT')}
-            aria-label="Lọc theo trạng thái đề thi"
-            className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-          >
-            <option value="ALL">Tất cả trạng thái</option>
-            <option value="READY">Đã xuất bản</option>
-            <option value="DRAFT">Bản nháp</option>
-          </select>
+            {isTeacherOrAdmin && (
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'READY' | 'DRAFT')}
+                aria-label="Lọc theo trạng thái đề thi"
+                className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+              >
+                <option value="ALL">Tất cả trạng thái</option>
+                <option value="READY">Đã xuất bản</option>
+                <option value="DRAFT">Bản nháp</option>
+              </select>
+            )}
+          </>
         )}
 
-        <span className="ml-auto text-xs text-slate-400 font-medium whitespace-nowrap">
-          {filteredExams.length} đề thi
+        <span className="ml-auto text-xs text-slate-500 font-semibold whitespace-nowrap">
+          {selectedLevel !== null || isGlobalSearching
+            ? `${filteredExams.length} đề thi`
+            : `Tổng ${totalAllExams} đề thi`}
         </span>
       </div>
 
@@ -654,8 +785,15 @@ export const Hsk30ExamManagementPage: React.FC = () => {
         </div>
       )}
 
-      {/* Compact 4-Column Exam Cards Grid */}
-      {isLoading ? (
+      {/* Folder Overview OR Compact 4-Column Exam Cards Grid */}
+      {selectedLevel === null && !isGlobalSearching ? (
+        <HskLevelFolderGrid
+          countsByLevel={countsByLevel}
+          loading={isLoading}
+          onSelectLevel={(lvl) => handleSelectLevelFolder(lvl)}
+          onQuickCreateLevel={isTeacherOrAdmin ? (lvl) => handleOpenTemplateCreator(lvl) : undefined}
+        />
+      ) : isLoading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {Array.from({ length: 4 }).map((_, idx) => (
             <div key={idx} className="bg-white border border-slate-200 rounded-2xl overflow-hidden animate-pulse">
@@ -680,15 +818,15 @@ export const Hsk30ExamManagementPage: React.FC = () => {
           <p className="text-slate-500 text-xs sm:text-sm max-w-md mx-auto leading-relaxed">
             {searchQuery.trim() || difficultyFilter !== 'ALL' || statusFilter !== 'ALL'
               ? 'Thử đổi từ khóa hoặc đặt lại bộ lọc mức độ khó / trạng thái.'
-              : isTeacherOrAdmin && (selectedLevel === 1 || selectedLevel === 2 || selectedLevel === 3)
+              : isTeacherOrAdmin && selectedLevel
                 ? selectedLevel === 3
-                  ? 'Khởi tạo ngay khung đề thi chuẩn HSK 3 (11 nhóm phần, 70 câu gồm Nghe, Đọc và Viết đặt câu AI) để hoàn thiện đề cho học sinh.'
+                  ? 'Khởi tạo ngay khung đề thi chuẩn HSK 3 (85 câu đầy đủ 4 kỹ năng gồm Bài Nói hoặc 70 câu chỉ Thi viết) để hoàn thiện đề cho học sinh.'
                   : selectedLevel === 2
                     ? 'Khởi tạo ngay khung đề thi chuẩn HSK 2 (10 phần, 60 câu gồm Nghe, Đọc, Viết) để hoàn thiện đề cho học sinh.'
                     : 'Khởi tạo ngay khung đề thi chuẩn HSK 1 (8 phần, 40 câu) để tải ảnh, audio và hoàn thiện đề cho học sinh.'
                 : 'Chưa có đề thi nào được xuất bản cho cấp độ này.'}
           </p>
-          {!searchQuery.trim() && difficultyFilter === 'ALL' && statusFilter === 'ALL' && isTeacherOrAdmin && (selectedLevel === 1 || selectedLevel === 2 || selectedLevel === 3) && (
+          {!searchQuery.trim() && difficultyFilter === 'ALL' && statusFilter === 'ALL' && isTeacherOrAdmin && selectedLevel && (
             <button
               type="button"
               onClick={() => handleOpenTemplateCreator(selectedLevel)}
@@ -706,6 +844,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
               const canEdit = isAdmin || (isTeacherOrAdmin && user?.id === exam.ownerId)
               const isDraft = exam.status === 'DRAFT'
               const diffMeta = getExamDifficultyMeta(exam.difficultyLevel)
+              const cardBannerTheme = LEVEL_BANNER_STYLES[exam.hskLevel] || LEVEL_BANNER_STYLES[1]
 
               return (
                 <div
@@ -715,7 +854,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
                 >
                   {/* Compact Visual Banner */}
                   <div
-                    className={`relative h-24 bg-gradient-to-br ${bannerTheme.gradient} flex items-center justify-center select-none`}
+                    className={`relative h-24 bg-gradient-to-br ${cardBannerTheme.gradient} flex items-center justify-center select-none`}
                   >
                     <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/25 text-white text-[10px] font-bold tracking-wide">
                       HSK {exam.hskLevel}
@@ -724,7 +863,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
                     <div className="flex items-center gap-2 text-white drop-shadow-xs">
                       <span className="text-xl font-black tracking-tight">HSK</span>
                       <span
-                        className={`w-7 h-7 rounded-full bg-white ${bannerTheme.accent} flex items-center justify-center text-base font-black shadow-xs`}
+                        className={`w-7 h-7 rounded-full bg-white ${cardBannerTheme.accent} flex items-center justify-center text-base font-black shadow-xs`}
                       >
                         {exam.hskLevel}
                       </span>

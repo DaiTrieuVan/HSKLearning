@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import React, { useState, useEffect, useMemo } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Plus,
   CheckCircle2,
@@ -23,6 +23,8 @@ import {
   BookOpen,
   PenLine,
   Mic,
+  ArrowLeft,
+  FolderOpen,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
@@ -50,10 +52,33 @@ import {
   ExerciseBuilderPanel,
   type SelectedQuestionConfig,
 } from '../../components/teacher/ExerciseBuilderPanel'
+import {
+  HskLevelFolderGrid,
+  HSK_LEVEL_FOLDERS,
+  type HskLevelFolderCount,
+} from '../../components/hsk/HskLevelFolderGrid'
+
+type ExerciseFolderKey = 'hsk1' | 'hsk2' | 'hsk3' | 'custom'
+
+const parseFolderParam = (raw: string | null): ExerciseFolderKey | null => {
+  if (raw === 'hsk1' || raw === 'hsk2' || raw === 'hsk3' || raw === 'custom') {
+    return raw
+  }
+  return null
+}
+
+const folderKeyToHskLevel = (folder: ExerciseFolderKey | null): 1 | 2 | 3 | null => {
+  if (folder === 'hsk1') return 1
+  if (folder === 'hsk2') return 2
+  if (folder === 'hsk3') return 3
+  return null
+}
 
 export const ExerciseManagementPage: React.FC = () => {
   const { user } = useAuth()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeFolder = parseFolderParam(searchParams.get('folder'))
 
   const [exercises, setExercises] = useState<ExerciseItem[]>([])
   const [bankQuestions, setBankQuestions] = useState<QuestionItem[]>([])
@@ -63,8 +88,19 @@ export const ExerciseManagementPage: React.FC = () => {
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'DRAFT' | 'READY'>('ALL')
-  const [typeFilter, setTypeFilter] = useState<'ALL' | 'CUSTOM' | 'HSK30'>('ALL')
   const [difficultyFilter, setDifficultyFilter] = useState<'ALL' | ExamDifficultyLevel>('ALL')
+
+  const handleSelectFolder = (folder: ExerciseFolderKey | null) => {
+    setSearchTerm('')
+    setStatusFilter('ALL')
+    setDifficultyFilter('ALL')
+    setConfirmDeleteHskId(null)
+    if (folder) {
+      setSearchParams({ folder }, { replace: false })
+    } else {
+      setSearchParams({}, { replace: false })
+    }
+  }
 
   // Chế độ tạo bên trong 1 nút "+ Tạo bài tập" duy nhất: Tự chọn từ Ngân hàng câu hỏi hoặc Từ mẫu chuẩn HSK
   const [createMode, setCreateMode] = useState<'BANK' | 'HSK_TEMPLATE'>('BANK')
@@ -143,7 +179,17 @@ export const ExerciseManagementPage: React.FC = () => {
   }
 
   // --- Handlers for Create & Edit Exercise Builder ---
-  const handleOpenCreateDrawer = () => {
+  const handleOpenCreateDrawer = (opts?: { mode?: 'BANK' | 'HSK_TEMPLATE'; level?: 1 | 2 | 3 }) => {
+    const activeHskLevel = folderKeyToHskLevel(activeFolder)
+    const targetMode =
+      opts?.mode ??
+      (activeHskLevel ? 'HSK_TEMPLATE' : activeFolder === 'custom' ? 'BANK' : 'HSK_TEMPLATE')
+    setCreateMode(targetMode)
+    const targetLevel = opts?.level ?? activeHskLevel
+    if (targetMode === 'HSK_TEMPLATE' && targetLevel) {
+      handleSelectTemplateLevel(targetLevel)
+    }
+
     setEditingExerciseId(null)
     setTitle('')
     setDescription('')
@@ -630,40 +676,121 @@ export const ExerciseManagementPage: React.FC = () => {
     }
   }
 
-  const filteredExercises = exercises.filter((ex) => {
-    const matchSearch = ex.title.toLowerCase().includes(searchTerm.toLowerCase().trim())
-    const isHsk30 = ex.hskStandard === 'HSK_3_0'
-    const matchType =
-      typeFilter === 'ALL' ||
-      (typeFilter === 'HSK30' && isHsk30) ||
-      (typeFilter === 'CUSTOM' && !isHsk30)
-    const matchStatus = statusFilter === 'ALL' || ex.status === statusFilter
-    const matchDifficulty =
-      difficultyFilter === 'ALL' ||
-      (isHsk30 && (ex.difficultyLevel || 'STANDARD') === difficultyFilter)
-    return matchSearch && matchType && matchStatus && matchDifficulty
-  })
+  const { countsByLevel, customFolderCount } = useMemo(() => {
+    const byLvl: Record<number, HskLevelFolderCount> = {
+      1: { total: 0, draftCount: 0, readyCount: 0 },
+      2: { total: 0, draftCount: 0, readyCount: 0 },
+      3: { total: 0, draftCount: 0, readyCount: 0 },
+    }
+    const custom: HskLevelFolderCount = { total: 0, draftCount: 0, readyCount: 0 }
+
+    for (const ex of exercises) {
+      const isHsk30 = ex.hskStandard === 'HSK_3_0'
+      const isDraft = ex.status === 'DRAFT'
+      if (isHsk30) {
+        const lvl = ex.hskLevel === 2 || ex.hskLevel === 3 ? ex.hskLevel : 1
+        byLvl[lvl].total += 1
+        if (isDraft) byLvl[lvl].draftCount = (byLvl[lvl].draftCount ?? 0) + 1
+        else byLvl[lvl].readyCount = (byLvl[lvl].readyCount ?? 0) + 1
+      } else {
+        custom.total += 1
+        if (isDraft) custom.draftCount = (custom.draftCount ?? 0) + 1
+        else custom.readyCount = (custom.readyCount ?? 0) + 1
+      }
+    }
+    return { countsByLevel: byLvl, customFolderCount: custom }
+  }, [exercises])
+
+  const activeHskLevel = folderKeyToHskLevel(activeFolder)
+  const isGlobalSearching = !activeFolder && searchTerm.trim().length > 0
+
+  const filteredExercises = useMemo(() => {
+    const q = searchTerm.toLowerCase().trim()
+    return exercises.filter((ex) => {
+      const isHsk30 = ex.hskStandard === 'HSK_3_0'
+      const exLevel = ex.hskLevel === 2 || ex.hskLevel === 3 ? ex.hskLevel : 1
+
+      if (activeHskLevel !== null) {
+        if (!isHsk30 || exLevel !== activeHskLevel) return false
+      } else if (activeFolder === 'custom') {
+        if (isHsk30) return false
+      }
+
+      if (q && !ex.title.toLowerCase().includes(q)) return false
+      if (statusFilter !== 'ALL' && ex.status !== statusFilter) return false
+      if (difficultyFilter !== 'ALL') {
+        if (!isHsk30 || (ex.difficultyLevel || 'STANDARD') !== difficultyFilter) return false
+      }
+      return true
+    })
+  }, [exercises, activeFolder, activeHskLevel, searchTerm, statusFilter, difficultyFilter])
+
+  const activeFolderLabel = activeHskLevel
+    ? `Thư mục HSK ${activeHskLevel}`
+    : activeFolder === 'custom'
+      ? 'Bài tập tự do'
+      : 'Tất cả thư mục'
+
+  const createButtonLabel = activeHskLevel
+    ? `Tạo đề HSK ${activeHskLevel}`
+    : activeFolder === 'custom'
+      ? 'Tạo bài tập tự do'
+      : 'Tạo đề / bài tập mới'
 
   return (
     <div className="w-full max-w-7xl mx-auto space-y-4 sm:space-y-5 text-slate-800">
       {/* Compact Top Action Bar (ẩn khi đang mở giao diện soạn bài để tránh cuộn lồng nhau) */}
       {!isDrawerOpen && (
-        <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-2.5">
-          <button
-            onClick={() => navigate('/questions')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap"
-          >
-            <HelpCircle className="w-4 h-4 shrink-0 text-indigo-600" />
-            <span>Ngân hàng câu hỏi</span>
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {activeFolder ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleSelectFolder(null)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer whitespace-nowrap"
+                >
+                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                  <span>Tất cả thư mục</span>
+                </button>
+                <div className="flex items-center gap-2 min-w-0">
+                  <FolderOpen className="w-4 h-4 text-emerald-600 shrink-0 hidden sm:block" />
+                  <h1 className="text-base sm:text-lg font-extrabold text-slate-900 truncate m-0">
+                    {activeFolderLabel}
+                  </h1>
+                </div>
+              </>
+            ) : (
+              <div>
+                <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight m-0">
+                  Thư mục Bài tập &amp; Đề thi
+                </h1>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Chọn thư mục theo cấp độ HSK hoặc bài tập tự do để quản lý và giao lớp gọn gàng
+                </p>
+              </div>
+            )}
+          </div>
 
-          <button
-            onClick={handleOpenCreateDrawer}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-sm transition text-xs sm:text-sm whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Tạo bài tập mới</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+            <button
+              type="button"
+              onClick={() => navigate('/questions')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap cursor-pointer"
+            >
+              <HelpCircle className="w-4 h-4 shrink-0 text-indigo-600" />
+              <span>Ngân hàng câu hỏi</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleOpenCreateDrawer()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-sm transition text-xs sm:text-sm whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>{createButtonLabel}</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -1478,141 +1605,203 @@ export const ExerciseManagementPage: React.FC = () => {
           </div>
         )}
 
-        {/* Filter, Search Bar and Exercises Grid List (ẩn khi đang mở builder để không tạo 2 vùng cuộn lồng nhau) */}
+        {/* Folder Overview OR Folder Detail View (ẩn khi đang mở builder để không tạo 2 vùng cuộn lồng nhau) */}
         {!isDrawerOpen && (
           <>
-        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+        {/* Quick Folder Switcher Bar when inside a folder */}
+        {activeFolder && (
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/70">
+            {HSK_LEVEL_FOLDERS.map((f) => {
+              const key = `hsk${f.level}` as ExerciseFolderKey
+              const isActive = activeFolder === key
+              const cnt = countsByLevel[f.level]?.total ?? 0
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handleSelectFolder(key)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                    isActive
+                      ? 'bg-white text-emerald-700 shadow-xs border border-emerald-200/70'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  }`}
+                >
+                  <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                  <span>{f.title}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
+                      isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200/80 text-slate-600'
+                    }`}
+                  >
+                    {cnt}
+                  </span>
+                </button>
+              )
+            })}
+            <button
+              type="button"
+              onClick={() => handleSelectFolder('custom')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                activeFolder === 'custom'
+                  ? 'bg-white text-indigo-700 shadow-xs border border-indigo-200/70'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              <span>Bài tập tự do</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
+                  activeFolder === 'custom' ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-200/80 text-slate-600'
+                }`}
+              >
+                {customFolderCount.total}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* Search & Filter Bar */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="relative w-full lg:w-96">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Tìm kiếm bài tập theo tên..."
-              className="w-full pl-10 pr-4 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
+              placeholder={
+                activeFolder
+                  ? `Tìm kiếm trong ${activeFolderLabel}...`
+                  : 'Tìm nhanh đề thi hoặc bài tập trong tất cả thư mục...'
+              }
+              className="w-full pl-10 pr-8 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label="Xóa từ khóa tìm kiếm"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full lg:w-auto justify-between lg:justify-end">
-            <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl text-xs font-medium gap-1">
-              <button
-                type="button"
-                onClick={() => setTypeFilter('ALL')}
-                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
-                  typeFilter === 'ALL'
-                    ? 'bg-white text-slate-900 shadow-sm font-semibold'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Tất cả loại
-              </button>
-              <button
-                type="button"
-                onClick={() => setTypeFilter('CUSTOM')}
-                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
-                  typeFilter === 'CUSTOM'
-                    ? 'bg-white text-indigo-700 shadow-sm font-semibold'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Bài tập tự do
-              </button>
-              <button
-                type="button"
-                onClick={() => setTypeFilter('HSK30')}
-                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
-                  typeFilter === 'HSK30'
-                    ? 'bg-white text-emerald-700 shadow-sm font-semibold'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Đề chuẩn HSK
-              </button>
+          {activeFolder || isGlobalSearching ? (
+            <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-between lg:justify-end">
+              <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl text-xs font-medium gap-1">
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('ALL')}
+                  className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
+                    statusFilter === 'ALL'
+                      ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  Mọi trạng thái
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('DRAFT')}
+                  className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
+                    statusFilter === 'DRAFT'
+                      ? 'bg-white text-amber-700 shadow-xs font-semibold'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  Bản nháp
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('READY')}
+                  className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
+                    statusFilter === 'READY'
+                      ? 'bg-white text-emerald-700 shadow-xs font-semibold'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  Sẵn sàng giao
+                </button>
+              </div>
+
+              {activeFolder !== 'custom' && (
+                <select
+                  value={difficultyFilter}
+                  onChange={(e) => setDifficultyFilter(e.target.value as 'ALL' | ExamDifficultyLevel)}
+                  aria-label="Lọc theo mức độ khó đề HSK"
+                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                >
+                  <option value="ALL">Tất cả mức độ</option>
+                  {EXAM_DIFFICULTY_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <span className="inline-flex items-center gap-1.5 font-semibold text-xs text-slate-600 bg-slate-100 px-3 py-1.5 rounded-xl whitespace-nowrap">
+                <Layers className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>
+                  {filteredExercises.length} {activeFolder === 'custom' ? 'bài' : 'đề'}
+                </span>
+              </span>
             </div>
-
-            <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl text-xs font-medium gap-1">
-              <button
-                type="button"
-                onClick={() => setStatusFilter('ALL')}
-                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
-                  statusFilter === 'ALL'
-                    ? 'bg-white text-slate-900 shadow-sm font-semibold'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Mọi trạng thái
-              </button>
-              <button
-                type="button"
-                onClick={() => setStatusFilter('DRAFT')}
-                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
-                  statusFilter === 'DRAFT'
-                    ? 'bg-white text-amber-700 shadow-sm font-semibold'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Bản nháp
-              </button>
-              <button
-                type="button"
-                onClick={() => setStatusFilter('READY')}
-                className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
-                  statusFilter === 'READY'
-                    ? 'bg-white text-emerald-700 shadow-sm font-semibold'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Sẵn sàng giao
-              </button>
+          ) : (
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl whitespace-nowrap">
+                <FolderOpen className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Tổng cộng {exercises.length} đề &amp; bài tập</span>
+              </span>
             </div>
-
-            <select
-              value={difficultyFilter}
-              onChange={(e) => setDifficultyFilter(e.target.value as 'ALL' | ExamDifficultyLevel)}
-              aria-label="Lọc theo mức độ khó đề HSK"
-              className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-            >
-              <option value="ALL">Tất cả mức độ</option>
-              {EXAM_DIFFICULTY_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-
-            <span className="inline-flex items-center gap-1.5 font-medium text-xs text-slate-600 bg-slate-100 px-3 py-1.5 rounded-xl whitespace-nowrap">
-              <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>{filteredExercises.length} mục</span>
-            </span>
-          </div>
+          )}
         </div>
 
-        {/* Exercises Grid List */}
-        {loading ? (
+        {/* Folder Grid Overview (khi chưa vào thư mục cụ thể và không đang tìm kiếm) */}
+        {!activeFolder && !isGlobalSearching ? (
+          <HskLevelFolderGrid
+            countsByLevel={countsByLevel}
+            loading={loading}
+            onSelectLevel={(lvl) => handleSelectFolder(`hsk${lvl}` as ExerciseFolderKey)}
+            onQuickCreateLevel={(lvl) => handleOpenCreateDrawer({ mode: 'HSK_TEMPLATE', level: lvl })}
+            showCustomFolder
+            customFolderCount={customFolderCount}
+            onSelectCustomFolder={() => handleSelectFolder('custom')}
+            onQuickCreateCustom={() => handleOpenCreateDrawer({ mode: 'BANK' })}
+          />
+        ) : loading ? (
           <div className="py-20 text-center text-slate-400">
-            <div className="w-10 h-10 border-4 border-purple-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+            <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
             <p className="text-sm font-medium">Đang tải danh sách bài tập...</p>
           </div>
         ) : filteredExercises.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-12 text-center max-w-lg mx-auto shadow-sm">
-            <div className="w-16 h-16 rounded-2xl bg-purple-50 flex items-center justify-center text-purple-600 mx-auto mb-4">
-              <FileCheck className="w-8 h-8" />
+          <div className="bg-white rounded-2xl border border-dashed border-slate-200 p-6 sm:p-12 text-center max-w-lg mx-auto shadow-xs">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-600 mx-auto mb-4">
+              <FileCheck className="w-7 h-7" />
             </div>
             <h3 className="text-base font-bold text-slate-800 mb-1">
-              {searchTerm ? 'Không tìm thấy bài tập phù hợp' : 'Chưa có bài tập nào'}
+              {searchTerm || statusFilter !== 'ALL' || difficultyFilter !== 'ALL'
+                ? 'Không tìm thấy đề thi / bài tập phù hợp'
+                : activeHskLevel
+                  ? `Thư mục HSK ${activeHskLevel} chưa có đề thi nào`
+                  : 'Chưa có bài tập tự do nào'}
             </h3>
             <p className="text-xs text-slate-500 mb-6 leading-relaxed">
-              {searchTerm
-                ? 'Thử tìm với từ khóa khác hoặc chuyển sang bộ lọc Tất cả.'
-                : 'Bạn chưa tạo bài tập nào. Hãy đóng gói các câu hỏi từ ngân hàng thành bài tập hoàn chỉnh ngay!'}
+              {searchTerm || statusFilter !== 'ALL' || difficultyFilter !== 'ALL'
+                ? 'Thử đổi từ khóa hoặc đặt lại bộ lọc trạng thái / mức độ khó.'
+                : activeHskLevel
+                  ? `Khởi tạo ngay đề thi chuẩn HSK ${activeHskLevel} (3.0) — đề mới sẽ tự động lưu gọn vào thư mục này.`
+                  : 'Đóng gói các câu hỏi từ ngân hàng thành bài tập tự do để giao ngay cho lớp học.'}
             </p>
-            {!searchTerm && (
+            {!searchTerm && statusFilter === 'ALL' && difficultyFilter === 'ALL' && (
               <button
-                onClick={handleOpenCreateDrawer}
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium rounded-xl shadow-sm transition whitespace-nowrap"
+                type="button"
+                onClick={() => handleOpenCreateDrawer()}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow-xs transition whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-4 h-4 shrink-0" />
-                <span>Tạo bài tập đầu tiên</span>
+                <span>{createButtonLabel}</span>
               </button>
             )}
           </div>
@@ -1624,7 +1813,7 @@ export const ExerciseManagementPage: React.FC = () => {
               return (
               <div
                 key={ex.id}
-                className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between space-y-4"
+                className="bg-white rounded-2xl border border-slate-200 hover:border-slate-300 p-4 sm:p-5 shadow-xs hover:shadow-md transition flex flex-col justify-between gap-4"
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
@@ -1644,7 +1833,7 @@ export const ExerciseManagementPage: React.FC = () => {
                         </span>
                       )}
                       <span
-                        className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold whitespace-nowrap ${
+                        className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${
                           ex.status === 'READY'
                             ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                             : 'bg-amber-50 text-amber-800 border border-amber-200'
@@ -1671,109 +1860,114 @@ export const ExerciseManagementPage: React.FC = () => {
                   )}
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-                  <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 text-xs">
-                    <span className="text-slate-600 font-medium whitespace-nowrap">
+                {/* Clean Two-Row Footer: Metrics Row + Single-Line Action Bar (no orphan wrap) */}
+                <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-600 font-semibold whitespace-nowrap">
                       {ex.questionCount} câu hỏi
                     </span>
-                    <span className="font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md whitespace-nowrap">
+                    <span className="font-extrabold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-md whitespace-nowrap">
                       {ex.totalPoints} điểm
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {ex.status === 'READY' && (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenAssignDrawer(ex)}
-                        className="flex items-center space-x-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
-                        title="Giao bài cho lớp"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>Giao lớp</span>
-                      </button>
-                    )}
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {ex.status === 'READY' && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAssignDrawer(ex)}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                          title="Giao bài cho lớp"
+                        >
+                          <Send className="w-3.5 h-3.5 shrink-0" />
+                          <span>Giao lớp</span>
+                        </button>
+                      )}
 
-                    {isHsk30 ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/hsk30/exams/${ex.id}/edit`)}
-                          className="flex items-center space-x-1 text-xs font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
-                          title="Chỉnh sửa trong Studio HSK 3.0"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>Sửa</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/hsk30/exams/${ex.id}`)}
-                          className="flex items-center space-x-1 text-xs font-bold text-sky-700 hover:text-sky-800 bg-sky-50 hover:bg-sky-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
-                          title="Xem cấu trúc & thi thử"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Xem</span>
-                        </button>
-                        {confirmDeleteHskId === ex.id ? (
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={deletingHskId === ex.id}
-                              onClick={() => void handleDeleteHskExam(ex.id)}
-                              className="px-2 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
-                            >
-                              {deletingHskId === ex.id ? '...' : 'Xóa'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteHskId(null)}
-                              className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
-                            >
-                              Hủy
-                            </button>
-                          </div>
-                        ) : (
+                      {isHsk30 ? (
+                        <>
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteHskId(ex.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                            title="Xóa đề HSK"
+                            onClick={() => navigate(`/hsk30/exams/${ex.id}/edit`)}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                            title="Chỉnh sửa trong Studio HSK 3.0"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Pencil className="w-3.5 h-3.5 shrink-0" />
+                            <span>Sửa</span>
                           </button>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditDrawer(ex)}
-                          className="flex items-center space-x-1 text-xs font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
-                          title="Chỉnh sửa bài tập"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>Sửa</span>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/hsk30/exams/${ex.id}`)}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-sky-700 hover:text-sky-800 bg-sky-50 hover:bg-sky-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                            title="Xem cấu trúc & thi thử"
+                          >
+                            <Eye className="w-3.5 h-3.5 shrink-0" />
+                            <span>Xem</span>
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditDrawer(ex)}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                            title="Chỉnh sửa bài tập"
+                          >
+                            <Pencil className="w-3.5 h-3.5 shrink-0" />
+                            <span>Sửa</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCopyDrawer(ex)}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                            title="Sao chép bài tập"
+                          >
+                            <Copy className="w-3.5 h-3.5 shrink-0" />
+                            <span>Sao chép</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDetail(ex.id)}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-purple-600 hover:text-purple-800 bg-purple-50 hover:bg-purple-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5 shrink-0" />
+                            <span>Chi tiết</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
 
+                    {isHsk30 && (
+                      confirmDeleteHskId === ex.id ? (
+                        <div className="inline-flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={deletingHskId === ex.id}
+                            onClick={() => void handleDeleteHskExam(ex.id)}
+                            className="px-2 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                          >
+                            {deletingHskId === ex.id ? '...' : 'Xóa'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteHskId(null)}
+                            className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => handleOpenCopyDrawer(ex)}
-                          className="flex items-center space-x-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
-                          title="Sao chép bài tập"
+                          onClick={() => setConfirmDeleteHskId(ex.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer shrink-0"
+                          title="Xóa đề HSK"
+                          aria-label="Xóa đề HSK"
                         >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Sao chép</span>
+                          <Trash2 className="w-4 h-4" />
                         </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDetail(ex.id)}
-                          className="flex items-center space-x-1 text-xs font-bold text-purple-600 hover:text-purple-800 bg-purple-50 hover:bg-purple-100 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Chi tiết</span>
-                        </button>
-                      </>
+                      )
                     )}
                   </div>
                 </div>

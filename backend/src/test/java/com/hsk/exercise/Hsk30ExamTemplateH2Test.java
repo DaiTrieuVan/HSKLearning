@@ -36,6 +36,7 @@ import com.hsk.classroom.domain.ClassMemberEntity;
 import com.hsk.classroom.repository.ClassMemberRepository;
 import com.hsk.classroom.repository.ClassRepository;
 import com.hsk.common.audit.AuditLogRepository;
+import com.hsk.exercise.domain.ExamDifficultyLevel;
 import com.hsk.exercise.domain.ExerciseStatus;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -923,5 +924,112 @@ class Hsk30ExamTemplateH2Test {
 				.andExpect(jsonPath("$.sections[2].parts[1].questions[2].correct", is(true)))
 				.andExpect(jsonPath("$.sections[2].parts[1].questions[2].gradedBy", is("EXACT")))
 				.andExpect(jsonPath("$.sections[2].parts[1].questions[2].aiFeedback", nullValue()));
+	}
+
+	@Test
+	@DisplayName("Phân loại 3 mức độ khó (BASIC / STANDARD / ADVANCED): mặc định STANDARD, tạo/cập nhật và lọc theo difficultyLevel")
+	void examDifficultyLevel_supportsDefaultCreateUpdateAndFiltering() throws Exception {
+		// 1. Tạo đề không truyền difficultyLevel -> mặc định STANDARD
+		CreateHsk30ExamFromTemplateRequest defaultReq = new CreateHsk30ExamFromTemplateRequest(
+				2, "Đề HSK 2 Mặc Định", null, 60, BigDecimal.valueOf(180), false, null
+		);
+		mockMvc.perform(post(HSK30_URL + "/from-template")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(defaultReq)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.difficultyLevel", is("STANDARD")));
+
+		// 2. Tạo đề mức Cơ bản (BASIC)
+		CreateHsk30ExamFromTemplateRequest basicReq = new CreateHsk30ExamFromTemplateRequest(
+				2, "Đề HSK 2 Cơ Bản", null, 60, BigDecimal.valueOf(180), false, ExamDifficultyLevel.BASIC
+		);
+		MvcResult basicRes = mockMvc.perform(post(HSK30_URL + "/from-template")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(basicReq)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.difficultyLevel", is("BASIC")))
+				.andReturn();
+		long basicExamId = objectMapper.readTree(basicRes.getResponse().getContentAsString()).get("id").asLong();
+
+		// 3. Tạo đề mức Nâng cao (ADVANCED)
+		CreateHsk30ExamFromTemplateRequest advReq = new CreateHsk30ExamFromTemplateRequest(
+				2, "Đề HSK 2 Nâng Cao", null, 60, BigDecimal.valueOf(180), false, ExamDifficultyLevel.ADVANCED
+		);
+		mockMvc.perform(post(HSK30_URL + "/from-template")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(advReq)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.difficultyLevel", is("ADVANCED")));
+
+		// 4. Lọc theo difficultyLevel trên GET /api/hsk30/exams
+		mockMvc.perform(get(HSK30_URL)
+						.param("hskLevel", "2")
+						.param("includeDrafts", "true")
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(3)));
+
+		mockMvc.perform(get(HSK30_URL)
+						.param("hskLevel", "2")
+						.param("includeDrafts", "true")
+						.param("difficultyLevel", "BASIC")
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(1)))
+				.andExpect(jsonPath("$[0].id", is((int) basicExamId)))
+				.andExpect(jsonPath("$[0].difficultyLevel", is("BASIC")));
+
+		mockMvc.perform(get(HSK30_URL)
+						.param("hskLevel", "2")
+						.param("includeDrafts", "true")
+						.param("difficultyLevel", "ADVANCED")
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(1)))
+				.andExpect(jsonPath("$[0].title", is("Đề HSK 2 Nâng Cao")));
+
+		// 5. Cập nhật độ khó đề BASIC -> ADVANCED qua PUT /api/hsk30/exams/{id}
+		UpdateHsk30ExamRequest upgradeReq = new UpdateHsk30ExamRequest(
+				"Đề HSK 2 Đã Nâng Cấp",
+				"Đã tăng độ khó",
+				60,
+				BigDecimal.valueOf(180),
+				ExerciseStatus.DRAFT,
+				null,
+				ExamDifficultyLevel.ADVANCED
+		);
+		mockMvc.perform(put(HSK30_URL + "/" + basicExamId)
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(upgradeReq)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.difficultyLevel", is("ADVANCED")));
+
+		// Kiểm tra lại bộ lọc sau cập nhật
+		mockMvc.perform(get(HSK30_URL)
+						.param("hskLevel", "2")
+						.param("includeDrafts", "true")
+						.param("difficultyLevel", "BASIC")
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(0)));
+
+		mockMvc.perform(get(HSK30_URL)
+						.param("hskLevel", "2")
+						.param("includeDrafts", "true")
+						.param("difficultyLevel", "ADVANCED")
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(2)));
+
+		// 6. Xác minh GET /api/exercises/my trả về trường difficultyLevel
+		mockMvc.perform(get("/api/exercises/my")
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(3)))
+				.andExpect(jsonPath("$[0].difficultyLevel", notNullValue()));
 	}
 }

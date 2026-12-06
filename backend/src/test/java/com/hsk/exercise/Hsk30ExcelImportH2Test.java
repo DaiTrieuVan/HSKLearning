@@ -260,4 +260,79 @@ class Hsk30ExcelImportH2Test {
 				.andExpect(jsonPath("$.questions[2].pinyin", is("Nǐ xiǎng hē ( ______ ) háishi hē kāfēi?")))
 				.andExpect(jsonPath("$.warnings", hasSize(0)));
 	}
+
+	@Test
+	@DisplayName("Tải file mẫu Excel HSK 3 (70 câu + 6 kho A-F đa nhóm) và parse chuẩn Đặt câu + đa kho formatCode#partNumber")
+	void downloadHsk3TemplateAndParseMultiPoolExcelRoundTrip() throws Exception {
+		MvcResult dlRes = mockMvc.perform(get(HSK30_URL + "/templates/3/excel")
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andReturn();
+
+		byte[] templateBytes = dlRes.getResponse().getContentAsByteArray();
+		assertTrue(templateBytes.length > 1000);
+
+		byte[] populatedBytes;
+		try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(templateBytes));
+			 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+			assertEquals(3, wb.getNumberOfSheets());
+			Sheet qSheet = wb.getSheet("CauHoi_1_70");
+			Sheet poolSheet = wb.getSheet("KhoChung_AF");
+			assertEquals(70, qSheet.getLastRowNum());
+			assertEquals(36, poolSheet.getLastRowNum());
+
+			// Kiểm tra điểm chuẩn HSK 3: 3.33 (P1/P2), 3.34 (P3), 10.0 (Viết)
+			assertEquals(3.33, qSheet.getRow(1).getCell(9).getNumericCellValue());
+			assertEquals(3.34, qSheet.getRow(21).getCell(9).getNumericCellValue());
+			assertEquals(3.34, qSheet.getRow(51).getCell(9).getNumericCellValue());
+			assertEquals(10.0, qSheet.getRow(61).getCell(9).getNumericCellValue());
+			assertEquals(10.0, qSheet.getRow(66).getCell(9).getNumericCellValue());
+
+			// Xác minh đa kho A-F phân biệt bằng #partNumber
+			assertEquals("LISTEN_IMAGE_MATCH#1", poolSheet.getRow(1).getCell(0).getStringCellValue());
+			assertEquals("LISTEN_IMAGE_MATCH#2", poolSheet.getRow(7).getCell(0).getStringCellValue());
+			assertEquals("READ_QA_MATCH#1", poolSheet.getRow(13).getCell(0).getStringCellValue());
+			assertEquals("READ_WORD_BANK#4", poolSheet.getRow(31).getCell(0).getStringCellValue());
+
+			// Điền dữ liệu mẫu cho 2 kho tranh Nghe 1A và 1B
+			poolSheet.getRow(1).getCell(3).setCellValue("Đi xe đạp");
+			poolSheet.getRow(1).getCell(5).setCellValue("nghe1a_A.jpg");
+			poolSheet.getRow(7).getCell(3).setCellValue("Mua vé tàu");
+			poolSheet.getRow(7).getCell(5).setCellValue("nghe1b_A.jpg");
+
+			// Điền Câu 61 (Điền chữ theo Pinyin) và Câu 66 (Đặt câu với từ cho sẵn)
+			Row r61 = qSheet.getRow(61);
+			r61.getCell(2).setCellValue("咱们一会儿（dǎ）车回家吧。");
+			r61.getCell(7).setCellValue("打");
+
+			Row r66 = qSheet.getRow(66);
+			r66.getCell(2).setCellValue("决定");
+			r66.getCell(3).setCellValue("juédìng");
+			r66.getCell(7).setCellValue("我决定明天去北京旅游。");
+
+			wb.write(out);
+			populatedBytes = out.toByteArray();
+		}
+
+		MockMultipartFile multipartFile = new MockMultipartFile(
+				"file",
+				"HSK3_test.xlsx",
+				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+				populatedBytes
+		);
+
+		mockMvc.perform(multipart(HSK30_URL + "/parse-excel")
+						.file(multipartFile)
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.questions", hasSize(2)))
+				.andExpect(jsonPath("$.questions[0].questionNumber", is(61)))
+				.andExpect(jsonPath("$.questions[0].correctText", is("打")))
+				.andExpect(jsonPath("$.questions[1].questionNumber", is(66)))
+				.andExpect(jsonPath("$.questions[1].content", is("决定")))
+				.andExpect(jsonPath("$.questions[1].correctText", is("我决定明天去北京旅游。")))
+				.andExpect(jsonPath("$.sharedPools['LISTEN_IMAGE_MATCH#1'][0].imageFileName", is("nghe1a_A.jpg")))
+				.andExpect(jsonPath("$.sharedPools['LISTEN_IMAGE_MATCH#2'][0].imageFileName", is("nghe1b_A.jpg")))
+				.andExpect(jsonPath("$.warnings", hasSize(0)));
+	}
 }

@@ -182,7 +182,7 @@ class Hsk30ExamTemplateH2Test {
 		mockMvc.perform(get(HSK30_URL + "/templates")
 						.header("Authorization", "Bearer " + teacher1Token))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(2)))
+				.andExpect(jsonPath("$", hasSize(3)))
 				.andExpect(jsonPath("$[0].hskLevel", is(1)))
 				.andExpect(jsonPath("$[0].totalQuestions", is(40)))
 				.andExpect(jsonPath("$[0].hasSampleContent", is(true)))
@@ -1031,5 +1031,151 @@ class Hsk30ExamTemplateH2Test {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$", hasSize(3)))
 				.andExpect(jsonPath("$[0].difficultyLevel", notNullValue()));
+	}
+
+	@Test
+	@DisplayName("Toàn trình HSK 3 (3.0 Phase 1): khởi tạo 70 câu / 300.00đ (11 phần), xuất bản, chấm điểm thành phần AI cho Viết P2 Đặt câu")
+	void hsk3TemplateLifecycle_creates70QuestionsAndSupportsPartialCreditSentenceGrading() throws Exception {
+		// 1. Kiểm tra GET /templates có đủ HSK 1, HSK 2 và HSK 3
+		mockMvc.perform(get(HSK30_URL + "/templates")
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(3)))
+				.andExpect(jsonPath("$[2].hskLevel", is(3)))
+				.andExpect(jsonPath("$[2].totalQuestions", is(70)))
+				.andExpect(jsonPath("$[2].timeLimitMinutes", is(73)))
+				.andExpect(jsonPath("$[2].totalPoints", is(300.0)))
+				.andExpect(jsonPath("$[2].passingScore", is(180.0)));
+
+		// 2. Khởi tạo khung đề trống HSK 3 (mức Chuẩn thi thật)
+		CreateHsk30ExamFromTemplateRequest createReq = new CreateHsk30ExamFromTemplateRequest(
+				3, "Đề thi thử HSK 3 - Chuẩn 3.0", null, 73, BigDecimal.valueOf(180), false, ExamDifficultyLevel.STANDARD
+		);
+		MvcResult createdRes = mockMvc.perform(post(HSK30_URL + "/from-template")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(createReq)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.hskLevel", is(3)))
+				.andExpect(jsonPath("$.difficultyLevel", is("STANDARD")))
+				.andExpect(jsonPath("$.totalQuestions", is(70)))
+				.andExpect(jsonPath("$.totalPoints", is(300.0)))
+				.andExpect(jsonPath("$.sections", hasSize(3)))
+				.andExpect(jsonPath("$.sections[0].parts", hasSize(4)))
+				.andExpect(jsonPath("$.sections[1].parts", hasSize(5)))
+				.andExpect(jsonPath("$.sections[2].parts", hasSize(2)))
+				.andExpect(jsonPath("$.sections[2].parts[1].formatCode", is("WRITE_SENTENCE_MAKE")))
+				.andReturn();
+
+		JsonNode examJson = objectMapper.readTree(createdRes.getResponse().getContentAsString());
+		long examId = examJson.get("id").asLong();
+
+		// 3. Hoàn thiện 70 câu và xuất bản READY
+		List<UpdateHsk30PartRequest> partUpdates = new ArrayList<>();
+		List<Hsk30StudentAnswerDto> studentAnswers = new ArrayList<>();
+		Map<Integer, Long> qIdByNum = new LinkedHashMap<>();
+
+		for (JsonNode section : examJson.get("sections")) {
+			for (JsonNode part : section.get("parts")) {
+				long groupId = part.get("groupId").asLong();
+				String formatCode = part.get("formatCode").asText();
+				boolean isWriting = formatCode.startsWith("WRITE_");
+				boolean isSentence = "WRITE_SENTENCE_MAKE".equals(formatCode);
+				List<UpdateHsk30QuestionRequest> qUpdates = new ArrayList<>();
+				int idxInPart = 0;
+
+				for (JsonNode qNode : part.get("questions")) {
+					long qId = qNode.get("questionId").asLong();
+					int qNum = qNode.get("questionNumber").asInt();
+					BigDecimal pts = BigDecimal.valueOf(qNode.get("points").asDouble());
+					qIdByNum.put(qNum, qId);
+
+					if (isWriting) {
+						String content = isSentence ? "决定" : "咱们一会儿（dǎ）车回家吧。";
+						String sampleAns = isSentence ? "我决定明天去北京旅游。" : "打";
+						qUpdates.add(new UpdateHsk30QuestionRequest(
+								qId, content, null, null, null, null, pts,
+								List.of(), sampleAns, null, true
+						));
+						String typed;
+						if (qNum == 66) typed = "他决定明年去中国学习汉语"; // AI chấm 0.75 (7.50đ)
+						else if (qNum == 67) typed = "我决定去学校明天"; // AI chấm 0.40 (4.00đ)
+						else if (qNum == 68) typed = "今天天气很好"; // AI chấm 0.0 (0đ)
+						else typed = sampleAns; // Exact match 10.00đ
+						studentAnswers.add(new Hsk30StudentAnswerDto(qId, null, null, typed));
+					} else {
+						String correctKey = formatCode.contains("MATCH") || "READ_WORD_BANK".equals(formatCode)
+								? String.valueOf((char) ('A' + (idxInPart % 6)))
+								: "A";
+						List<UpdateHsk30OptionRequest> optUpdates = null;
+						if (qNode.has("options") && qNode.get("options").isArray() && !qNode.get("options").isEmpty()) {
+							optUpdates = new ArrayList<>();
+							for (JsonNode optNode : qNode.get("options")) {
+								String lbl = optNode.get("label").asText();
+								optUpdates.add(new UpdateHsk30OptionRequest(
+										optNode.get("id").asLong(), lbl, "Đáp án " + lbl, null
+								));
+							}
+						}
+						qUpdates.add(new UpdateHsk30QuestionRequest(
+								qId, "Nội dung câu " + qNum, null,
+								formatCode.startsWith("LISTEN") ? "/uploads/hsk3_" + qNum + ".mp3" : null,
+								correctKey, null, pts, optUpdates
+						));
+						studentAnswers.add(new Hsk30StudentAnswerDto(qId, null, correctKey));
+					}
+					idxInPart++;
+				}
+				partUpdates.add(new UpdateHsk30PartRequest(
+						groupId, part.get("title").asText(), part.get("instruction").asText(), null, null, qUpdates
+				));
+			}
+		}
+
+		UpdateHsk30ExamRequest publishReq = new UpdateHsk30ExamRequest(
+				"Đề thi thử HSK 3 - Chuẩn 3.0", "HSK 3 Phase 1", 73, BigDecimal.valueOf(180),
+				ExerciseStatus.READY, partUpdates, ExamDifficultyLevel.STANDARD
+		);
+		mockMvc.perform(put(HSK30_URL + "/" + examId)
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(publishReq)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status", is("READY")))
+				.andExpect(jsonPath("$.totalPoints", is(300.0)));
+
+		// 4. Mock AI trả điểm thành phần cho câu 66 (0.75 -> 7.50đ), câu 67 (0.40 -> 4.00đ), câu 68 (0.0 -> 0đ)
+		long q66Id = qIdByNum.get(66);
+		long q67Id = qIdByNum.get(67);
+		long q68Id = qIdByNum.get(68);
+		when(writingAiGrader.gradeBatch(anyList())).thenAnswer(inv -> Map.of(
+				q66Id, WritingAiVerdict.partial(0.75, "Dùng đúng từ 决定 và rõ ý, chỉ thiếu dấu chấm cuối câu."),
+				q67Id, WritingAiVerdict.partial(0.40, "Có dùng từ 决定 nhưng vị trí trạng ngữ thời gian 明天 đặt sai chỗ."),
+				q68Id, WritingAiVerdict.partial(0.0, "Câu chưa sử dụng từ cho sẵn 决定.")
+		));
+
+		// 5. Nộp bài -> Nghe 100.0 + Đọc 100.0 + Viết 81.5 (50 + 7.5 + 4.0 + 0 + 20) = 281.5 PASS
+		mockMvc.perform(post(HSK30_URL + "/" + examId + "/submit")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(new Hsk30SubmitExamRequest(studentAnswers, 2500))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.hskLevel", is(3)))
+				.andExpect(jsonPath("$.listeningScore", is(100.0)))
+				.andExpect(jsonPath("$.readingScore", is(100.0)))
+				.andExpect(jsonPath("$.writingScore", is(81.5)))
+				.andExpect(jsonPath("$.totalScore", is(281.5)))
+				.andExpect(jsonPath("$.maxScore", is(300.0)))
+				.andExpect(jsonPath("$.passed", is(true)))
+				// Câu 66: điểm thành phần 7.50đ, accepted=true
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[0].correct", is(true)))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[0].earnedPoints", is(7.5)))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[0].gradedBy", is("AI_CONTEXT")))
+				// Câu 67: điểm thành phần 4.00đ, accepted=false nhưng vẫn cộng 4.00đ vào tổng điểm
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[1].correct", is(false)))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[1].earnedPoints", is(4.0)))
+				// Câu 68: 0đ
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[2].correct", is(false)))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[2].earnedPoints", is(0)));
 	}
 }

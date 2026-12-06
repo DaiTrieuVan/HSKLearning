@@ -43,6 +43,8 @@ app:
     dir: target/test-uploads
   writing:
     remote-stroke-fetch-enabled: false
+  hsk-writing-ai:
+    provider: fake
   materials:
     storage-dir: target/test-materials
     max-size-bytes: 52428800

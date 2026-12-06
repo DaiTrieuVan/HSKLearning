@@ -5,6 +5,10 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -47,11 +51,18 @@ import com.hsk.exercise.repository.ExerciseQuestionRepository;
 import com.hsk.exercise.repository.ExerciseRepository;
 import com.hsk.exercise.repository.ExerciseSectionRepository;
 import com.hsk.exercise.repository.QuestionGroupRepository;
+import com.hsk.exercise.service.HskWritingAiGrader;
+import com.hsk.exercise.service.HskWritingAiGrader.WritingAiVerdict;
+import com.hsk.exercise.service.HskWritingAiGrader.WritingGradingCandidate;
 import com.hsk.question.repository.QuestionOptionRepository;
 import com.hsk.question.repository.QuestionRepository;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -61,6 +72,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -110,6 +122,8 @@ class Hsk30ExamTemplateH2Test {
 	private AssignmentSubmissionRepository assignmentSubmissionRepository;
 	@Autowired
 	private AssignmentStudentOverrideRepository assignmentStudentOverrideRepository;
+	@MockitoBean
+	private HskWritingAiGrader writingAiGrader;
 
 	private String teacher1Token;
 	private String teacher2Token;
@@ -118,6 +132,8 @@ class Hsk30ExamTemplateH2Test {
 
 	@BeforeEach
 	void setUp() throws Exception {
+		reset(writingAiGrader);
+		when(writingAiGrader.gradeBatch(anyList())).thenReturn(Map.of());
 		tearDown();
 		teacher1Token = registerAndLogin("Giáo viên 1", "tpl_teacher1@test.com", true);
 		teacher2Token = registerAndLogin("Giáo viên 2", "tpl_teacher2@test.com", true);
@@ -763,5 +779,149 @@ class Hsk30ExamTemplateH2Test {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.score", is(290.0)))
 				.andExpect(jsonPath("$.sectionResults", hasSize(3)));
+	}
+
+	@Test
+	@DisplayName("Chấm Hybrid 2 tầng HSK 2: Tầng 1 exact 0ms, Tầng 2 AI chấm ngữ cảnh (nhận 水, từ chối 苹果), tôn trọng tắt AI")
+	void hsk2HybridAiContextualGrading_acceptsValidContextAndRespectsStrictToggle() throws Exception {
+		// 1. Tạo đề HSK 2 mẫu trống
+		CreateHsk30ExamFromTemplateRequest createReq = new CreateHsk30ExamFromTemplateRequest(
+				2, "Đề HSK 2 AI Ngữ Cảnh", null, 60, BigDecimal.valueOf(180), false
+		);
+		MvcResult createdRes = mockMvc.perform(post(HSK30_URL + "/from-template")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(createReq)))
+				.andExpect(status().isCreated())
+				.andReturn();
+		JsonNode examJson = objectMapper.readTree(createdRes.getResponse().getContentAsString());
+		long examId = examJson.get("id").asLong();
+
+		// 2. Điền đủ 60 câu, trong đó:
+		// - Câu 51 (Viết P1, aiFlexibleGrading = FALSE): nghiêm ngặt exact-match ("洗"), HS điền "擦" -> KHÔNG gửi AI
+		// - Câu 56 (Viết P2, aiFlexibleGrading = TRUE): ngữ cảnh mở ("茶"), HS điền "水" -> AI chấp nhận
+		// - Câu 57 (Viết P2, aiFlexibleGrading = TRUE): ngữ cảnh mở ("茶"), HS điền "苹果" -> AI từ chối kèm nhận xét
+		// - Câu 58 (Viết P2, aiFlexibleGrading = TRUE): ngữ cảnh mở ("茶"), HS điền đúng "茶" -> khớp Tầng 1, KHÔNG gửi AI
+		List<UpdateHsk30PartRequest> partUpdates = new ArrayList<>();
+		List<Hsk30StudentAnswerDto> studentAnswers = new ArrayList<>();
+		Map<Integer, Long> questionIdByNumber = new LinkedHashMap<>();
+
+		for (JsonNode section : examJson.get("sections")) {
+			for (JsonNode part : section.get("parts")) {
+				long groupId = part.get("groupId").asLong();
+				String formatCode = part.get("formatCode").asText();
+				boolean isWriting = formatCode.startsWith("WRITE_");
+				List<UpdateHsk30QuestionRequest> qUpdates = new ArrayList<>();
+				int idxInPart = 0;
+
+				for (JsonNode qNode : part.get("questions")) {
+					long qId = qNode.get("questionId").asLong();
+					int qNum = qNode.get("questionNumber").asInt();
+					questionIdByNumber.put(qNum, qId);
+
+					if (isWriting) {
+						boolean strictOnly = (qNum == 51);
+						String content = qNum >= 56
+								? "你想喝（　　　）还是喝咖啡？"
+								: "儿子，（xǐ）完手再吃苹果吧。";
+						String pinyin = qNum >= 56 ? "Nǐ xiǎng hē ( ______ ) háishi hē kāfēi?" : null;
+						String refAnswer = qNum >= 56 ? "茶" : "洗";
+						qUpdates.add(new UpdateHsk30QuestionRequest(
+								qId, content, pinyin, null, null, null, BigDecimal.valueOf(10.00),
+								List.of(), refAnswer, null, !strictOnly
+						));
+
+						String typed;
+						if (qNum == 51) typed = "擦";
+						else if (qNum == 56) typed = "水";
+						else if (qNum == 57) typed = "苹果";
+						else typed = refAnswer;
+
+						studentAnswers.add(new Hsk30StudentAnswerDto(qId, null, null, typed));
+					} else {
+						String correctKey = formatCode.contains("MATCH") || "READ_WORD_BANK".equals(formatCode)
+								? String.valueOf((char) ('A' + (idxInPart % 6)))
+								: "A";
+						List<UpdateHsk30OptionRequest> optUpdates = null;
+						if (qNode.has("options") && qNode.get("options").isArray() && !qNode.get("options").isEmpty()) {
+							optUpdates = new ArrayList<>();
+							for (JsonNode optNode : qNode.get("options")) {
+								String lbl = optNode.get("label").asText();
+								optUpdates.add(new UpdateHsk30OptionRequest(
+										optNode.get("id").asLong(), lbl, "Đáp án " + lbl, null
+								));
+							}
+						}
+						qUpdates.add(new UpdateHsk30QuestionRequest(
+								qId, "Nội dung câu " + qNum, null,
+								formatCode.startsWith("LISTEN") ? "/uploads/a_" + qNum + ".mp3" : null,
+								correctKey, null, BigDecimal.valueOf(4.00), optUpdates
+						));
+						studentAnswers.add(new Hsk30StudentAnswerDto(qId, null, correctKey));
+					}
+					idxInPart++;
+				}
+				partUpdates.add(new UpdateHsk30PartRequest(
+						groupId, part.get("title").asText(), part.get("instruction").asText(), null, null, qUpdates
+				));
+			}
+		}
+
+		UpdateHsk30ExamRequest publishReq = new UpdateHsk30ExamRequest(
+				"Đề HSK 2 AI Ngữ Cảnh", "Test hybrid grading", 60, BigDecimal.valueOf(180), ExerciseStatus.READY, partUpdates
+		);
+		mockMvc.perform(put(HSK30_URL + "/" + examId)
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(publishReq)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sections[2].parts[0].questions[0].aiFlexibleGrading", is(false)))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[0].aiFlexibleGrading", is(true)));
+
+		long q56Id = questionIdByNumber.get(56);
+		long q57Id = questionIdByNumber.get(57);
+
+		// 3. Mock AI Grader: xác minh CHỈ nhận đúng 2 câu (56 & 57), không gọi cho câu 51 (tắt AI) hay câu 58 (khớp Tầng 1)
+		when(writingAiGrader.gradeBatch(anyList())).thenAnswer(invocation -> {
+			@SuppressWarnings("unchecked")
+			List<WritingGradingCandidate> batch = (List<WritingGradingCandidate>) invocation.getArgument(0);
+			Set<Long> sentIds = batch.stream().map(WritingGradingCandidate::questionId).collect(Collectors.toSet());
+			assertEquals(Set.of(q56Id, q57Id), sentIds);
+			assertTrue(batch.stream().anyMatch(c -> c.questionId().equals(q56Id) && "水".equals(c.studentAnswer())));
+			return Map.of(
+					q56Id, new WritingAiVerdict(true, "Từ '水' đúng ngữ pháp và hợp ngữ cảnh lựa chọn đồ uống."),
+					q57Id, new WritingAiVerdict(false, "'苹果' (táo) không đi kèm với động từ '喝' (uống).")
+			);
+		});
+
+		// 4. Giáo viên (chủ đề) nộp bài thử nghiệm -> 100 Nghe + 100 Đọc + 80 Viết (8/10 câu đúng: 56 được AI cứu, 51 & 57 sai)
+		mockMvc.perform(post(HSK30_URL + "/" + examId + "/submit")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(new Hsk30SubmitExamRequest(studentAnswers, 1200))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.listeningScore", is(100.0)))
+				.andExpect(jsonPath("$.readingScore", is(100.0)))
+				.andExpect(jsonPath("$.writingScore", is(80.0)))
+				.andExpect(jsonPath("$.totalScore", is(280.0)))
+				.andExpect(jsonPath("$.passed", is(true)))
+				// Câu 51 (tắt AI -> sai theo EXACT, không có aiFeedback)
+				.andExpect(jsonPath("$.sections[2].parts[0].questions[0].correct", is(false)))
+				.andExpect(jsonPath("$.sections[2].parts[0].questions[0].gradedBy", is("EXACT")))
+				.andExpect(jsonPath("$.sections[2].parts[0].questions[0].aiFeedback", nullValue()))
+				// Câu 56 (AI chấp nhận '水')
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[0].correct", is(true)))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[0].earnedPoints", is(10.0)))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[0].gradedBy", is("AI_CONTEXT")))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[0].aiFeedback", is("Từ '水' đúng ngữ pháp và hợp ngữ cảnh lựa chọn đồ uống.")))
+				// Câu 57 (AI từ chối '苹果' kèm nhận xét)
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[1].correct", is(false)))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[1].earnedPoints", is(0)))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[1].gradedBy", is("AI_CONTEXT")))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[1].aiFeedback", is("'苹果' (táo) không đi kèm với động từ '喝' (uống).")))
+				// Câu 58 (khớp Tầng 1 -> EXACT, không gọi AI)
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[2].correct", is(true)))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[2].gradedBy", is("EXACT")))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[2].aiFeedback", nullValue()));
 	}
 }

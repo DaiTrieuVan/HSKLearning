@@ -72,6 +72,27 @@ export const Hsk30BulkImportDrawer: React.FC<Hsk30BulkImportDrawerProps> = ({
   const [showGuide, setShowGuide] = useState<boolean>(false)
 
   const allSlotOptions = useMemo(() => buildSlotOptions(exam), [exam])
+  const totalPartCount = useMemo(
+    () => exam.sections.reduce((sum, s) => sum + s.parts.length, 0),
+    [exam]
+  )
+  const listeningQuestionCount = useMemo(
+    () =>
+      exam.sections
+        .filter((s) => s.name.toLowerCase().includes('nghe') || s.name.includes('听力'))
+        .reduce((sum, s) => sum + s.parts.reduce((ps, p) => ps + p.questions.length, 0), 0),
+    [exam]
+  )
+  const hasWritingSection = useMemo(
+    () =>
+      exam.sections.some(
+        (s) =>
+          s.name.toLowerCase().includes('viết') ||
+          s.name.includes('书写') ||
+          s.parts.some((p) => p.formatCode.toUpperCase().startsWith('WRITE_'))
+      ),
+    [exam]
+  )
   const audioSlotOptions = useMemo(
     () => allSlotOptions.filter((s) => s.kind === 'QUESTION_AUDIO'),
     [allSlotOptions]
@@ -279,7 +300,7 @@ export const Hsk30BulkImportDrawer: React.FC<Hsk30BulkImportDrawerProps> = ({
                 Nhập nhanh đề thi (Thư mục Ảnh/Audio &amp; Excel)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5 m-0">
-                Chọn cả thư mục chứa audio, ảnh đặt tên chuẩn và/hoặc file Excel (.xlsx) để tự động điền vào 8 phần.
+                Chọn cả thư mục chứa audio, ảnh đặt tên chuẩn và/hoặc file Excel (.xlsx) để tự động điền vào {totalPartCount} phần.
               </p>
             </div>
           </div>
@@ -343,7 +364,7 @@ export const Hsk30BulkImportDrawer: React.FC<Hsk30BulkImportDrawerProps> = ({
               </div>
               <div className="text-xs font-extrabold text-slate-900">Tải file mẫu Excel</div>
               <div className="text-[11px] text-slate-500 leading-snug">
-                Sẵn 40 dòng câu hỏi, 4 kho A–F &amp; hướng dẫn
+                Sẵn {exam.totalQuestions} dòng câu hỏi HSK {exam.hskLevel}, 4 kho A–F &amp; hướng dẫn
               </div>
             </button>
 
@@ -391,9 +412,14 @@ export const Hsk30BulkImportDrawer: React.FC<Hsk30BulkImportDrawerProps> = ({
             {showGuide && (
               <div className="px-3.5 pb-3.5 pt-1 text-xs text-slate-600 space-y-1.5 border-t border-slate-200/70">
                 <div>
-                  <strong className="text-slate-800">Audio Câu 1–20:</strong>{' '}
+                  <strong className="text-slate-800">
+                    Audio Câu 1–{listeningQuestionCount || 20}:
+                  </strong>{' '}
                   <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200">1.mp3</code> ..{' '}
-                  <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200">20.mp3</code> (hoặc{' '}
+                  <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200">
+                    {listeningQuestionCount || 20}.mp3
+                  </code>{' '}
+                  (hoặc{' '}
                   <code className="px-1 rounded bg-white border border-slate-200">q1.mp3</code>,{' '}
                   <code className="px-1 rounded bg-white border border-slate-200">cau1.mp3</code>,{' '}
                   <code className="px-1 rounded bg-white border border-slate-200">audio/1.mp3</code>)
@@ -420,6 +446,14 @@ export const Hsk30BulkImportDrawer: React.FC<Hsk30BulkImportDrawerProps> = ({
                   <code className="px-1 rounded bg-white border border-slate-200">doc1/A.jpg</code>,{' '}
                   <code className="px-1 rounded bg-white border border-slate-200">r1_A.png</code>)
                 </div>
+                {hasWritingSection && (
+                  <div>
+                    <strong className="text-slate-800">Phần Viết (Điền chữ Hán):</strong>{' '}
+                    Trong Excel điền câu chữ Hán ở cột <em>Nội dung</em>, Pinyin tùy chọn ở cột <em>Pinyin</em> và chữ Hán đáp án ở cột <em>Đáp án đúng</em> (nhiều đáp án ngăn cách bởi{' '}
+                    <code className="px-1 rounded bg-white border border-slate-200">|</code>, VD:{' '}
+                    <code className="px-1 rounded bg-white border border-slate-200">茶|绿茶</code>).
+                  </div>
+                )}
                 <div className="text-[11px] text-emerald-700 font-medium pt-0.5">
                   Mẹo: Đặt file <strong>.xlsx</strong> chung thư mục với ảnh &amp; audio để nhập cả chữ, đáp án lẫn media chỉ trong 1 lần chọn!
                 </div>

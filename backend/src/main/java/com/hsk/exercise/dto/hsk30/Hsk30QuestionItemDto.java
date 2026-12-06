@@ -11,11 +11,12 @@ public record Hsk30QuestionItemDto(
 		String pinyin,
 		BigDecimal points,
 		List<Hsk30QuestionOptionDto> options,
-		// Các trường đáp án (chỉ trả về khi biên tập hoặc xem kết quả sau khi nộp)
+		// Các trường đáp án & cấu hình chấm (chỉ trả về khi biên tập)
 		String correctKey,
 		Long correctOptionId,
 		String correctText,
 		List<String> acceptedAnswers,
+		Boolean aiFlexibleGrading,
 		String explanation
 ) {
 	// Constructor ẩn đáp án dùng cho thí sinh làm bài (/take)
@@ -36,6 +37,7 @@ public record Hsk30QuestionItemDto(
 				pinyin,
 				points,
 				options,
+				null,
 				null,
 				null,
 				null,

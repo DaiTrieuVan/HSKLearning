@@ -16,6 +16,8 @@ public record Hsk30GradedQuestionDto(
 		String textAnswer,
 		String correctText,
 		List<String> acceptedAnswers,
+		String gradedBy,
+		String aiFeedback,
 		boolean correct,
 		BigDecimal earnedPoints,
 		BigDecimal maxPoints,

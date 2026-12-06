@@ -15,6 +15,9 @@ public final class HskExamTemplateBlueprint {
 	public static final String FORMAT_WRITE_HANZI_FILL = "WRITE_HANZI_FILL";
 	public static final String FORMAT_WRITE_HANZI_CONTEXT = "WRITE_HANZI_CONTEXT";
 	public static final String FORMAT_WRITE_SENTENCE_MAKE = "WRITE_SENTENCE_MAKE";
+	public static final String FORMAT_SPEAK_REPEAT = "SPEAK_REPEAT";
+	public static final String FORMAT_SPEAK_PICTURE_DESC = "SPEAK_PICTURE_DESC";
+	public static final String FORMAT_SPEAK_OPEN_RESPONSE = "SPEAK_OPEN_RESPONSE";
 
 	private HskExamTemplateBlueprint() {
 	}
@@ -25,6 +28,15 @@ public final class HskExamTemplateBlueprint {
 
 	public static boolean isSentenceWritingFormat(String formatCode) {
 		return FORMAT_WRITE_SENTENCE_MAKE.equalsIgnoreCase(formatCode);
+	}
+
+	public static boolean isSpeakingFormat(String formatCode) {
+		return formatCode != null && formatCode.toUpperCase().startsWith("SPEAK_");
+	}
+
+	public static boolean isOpenSpeakingFormat(String formatCode) {
+		return FORMAT_SPEAK_PICTURE_DESC.equalsIgnoreCase(formatCode)
+				|| FORMAT_SPEAK_OPEN_RESPONSE.equalsIgnoreCase(formatCode);
 	}
 
 	public record ExamBlueprint(
@@ -98,14 +110,42 @@ public final class HskExamTemplateBlueprint {
 			boolean optionHasImage,
 			int sharedPoolSize,
 			String sharedPoolType,
-			boolean hasOptionalPassage
-	) {}
+			boolean hasOptionalPassage,
+			int prepSeconds,
+			int speakSeconds
+	) {
+		public PartBlueprint(
+				int partNumber,
+				String title,
+				String instruction,
+				String shortDescription,
+				String formatCode,
+				int startQuestionNumber,
+				int questionCount,
+				BigDecimal pointsPerQuestion,
+				boolean hasAudio,
+				int optionCount,
+				boolean optionHasImage,
+				int sharedPoolSize,
+				String sharedPoolType,
+				boolean hasOptionalPassage
+		) {
+			this(
+					partNumber, title, instruction, shortDescription, formatCode,
+					startQuestionNumber, questionCount, pointsPerQuestion,
+					hasAudio, optionCount, optionHasImage, sharedPoolSize, sharedPoolType, hasOptionalPassage,
+					0, 0
+			);
+		}
+	}
 
 	private static final BigDecimal PTS_5 = BigDecimal.valueOf(5.00);
+	private static final BigDecimal PTS_6 = BigDecimal.valueOf(6.00);
 	private static final BigDecimal PTS_4 = BigDecimal.valueOf(4.00);
 	private static final BigDecimal PTS_3_33 = BigDecimal.valueOf(3.33);
 	private static final BigDecimal PTS_3_34 = BigDecimal.valueOf(3.34);
 	private static final BigDecimal PTS_10 = BigDecimal.valueOf(10.00);
+	private static final BigDecimal PTS_15 = BigDecimal.valueOf(15.00);
 
 	private static final ExamBlueprint HSK_1_BLUEPRINT = new ExamBlueprint(
 			1,
@@ -434,13 +474,72 @@ public final class HskExamTemplateBlueprint {
 			)
 	);
 
-	private static final List<ExamBlueprint> ALL_BLUEPRINTS = List.of(HSK_1_BLUEPRINT, HSK_2_BLUEPRINT, HSK_3_BLUEPRINT);
+	private static final SectionBlueprint HSK_3_SPEAKING_SECTION = new SectionBlueprint(
+			4,
+			"口语 - Bài Nói cấp 3",
+			15,
+			List.of(
+					new PartBlueprint(
+							1,
+							"Phần 1 (Câu 71–78 · Nghe & nhắc lại)",
+							"听后重复 (Nghe 1 câu tiếng Trung và đọc lặp lại nguyên văn trong 10 giây)",
+							"Nghe và nhắc lại nguyên văn (8 câu · 10s/câu)",
+							FORMAT_SPEAK_REPEAT,
+							71, 8, PTS_5, true, 0, false, 0, "NONE", false,
+							0, 10
+					),
+					new PartBlueprint(
+							2,
+							"Phần 2 (Câu 79–83 · Nhìn tranh nói)",
+							"看图说话 (Quan sát bức ảnh và nói mô tả ngắn trong 15 giây)",
+							"Nhìn tranh mô tả ngắn (5 câu · 15s/câu)",
+							FORMAT_SPEAK_PICTURE_DESC,
+							79, 5, PTS_6, false, 0, false, 0, "NONE", false,
+							10, 15
+					),
+					new PartBlueprint(
+							3,
+							"Phần 3 (Câu 84–85 · Trả lời câu hỏi mở)",
+							"回答问题 (Đọc câu hỏi, chuẩn bị 30 giây và trình bày câu trả lời trong 90 giây)",
+							"Trả lời câu hỏi mở (2 câu · 90s/câu)",
+							FORMAT_SPEAK_OPEN_RESPONSE,
+							84, 2, PTS_15, true, 0, false, 0, "NONE", false,
+							30, 90
+					)
+			)
+	);
+
+	private static final ExamBlueprint HSK_3_FULL_BLUEPRINT = new ExamBlueprint(
+			3,
+			"HSK_3_0",
+			"HSK 3 · Chuẩn 3.0 Đầy đủ 4 kỹ năng (85 câu · 98 phút)",
+			"Đề thi thử chuẩn HSK 3 bản 3.0 đầy đủ 4 kỹ năng: Nghe (30 câu · ~23p · 100đ), Đọc (30 câu · 30p · 100đ), Viết (10 câu · 20p · 100đ) và Bài Nói cấp 3 (15 câu · ~15p · 100đ). Đạt Thi viết ≥ 180/300 & Đạt Bài Nói ≥ 60/100.",
+			98,
+			BigDecimal.valueOf(400.00),
+			BigDecimal.valueOf(180.00),
+			false,
+			List.of(
+					HSK_3_BLUEPRINT.sections().get(0),
+					HSK_3_BLUEPRINT.sections().get(1),
+					HSK_3_BLUEPRINT.sections().get(2),
+					HSK_3_SPEAKING_SECTION
+			)
+	);
+
+	private static final List<ExamBlueprint> ALL_BLUEPRINTS = List.of(HSK_1_BLUEPRINT, HSK_2_BLUEPRINT, HSK_3_FULL_BLUEPRINT);
 
 	public static List<ExamBlueprint> getAllBlueprints() {
 		return ALL_BLUEPRINTS;
 	}
 
 	public static Optional<ExamBlueprint> findByLevel(int hskLevel) {
+		return findByLevel(hskLevel, true);
+	}
+
+	public static Optional<ExamBlueprint> findByLevel(int hskLevel, boolean includeSpeaking) {
+		if (hskLevel == 3) {
+			return Optional.of(includeSpeaking ? HSK_3_FULL_BLUEPRINT : HSK_3_BLUEPRINT);
+		}
 		return ALL_BLUEPRINTS.stream()
 				.filter(bp -> bp.hskLevel() == hskLevel)
 				.findFirst();

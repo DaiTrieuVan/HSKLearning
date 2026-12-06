@@ -34,7 +34,13 @@ import {
   type ExerciseStatus,
   type CreateExerciseQuestionItem,
 } from '../../api/exercise'
-import { createHsk30ExamFromTemplate, deleteHsk30Exam } from '../../api/hsk30'
+import {
+  createHsk30ExamFromTemplate,
+  deleteHsk30Exam,
+  EXAM_DIFFICULTY_OPTIONS,
+  getExamDifficultyMeta,
+  type ExamDifficultyLevel,
+} from '../../api/hsk30'
 import { getMyQuestions, type QuestionItem } from '../../api/question'
 import { assignExercise } from '../../api/assignment'
 import { getTeachingClasses, type ClassItem } from '../../api/classroom'
@@ -57,10 +63,12 @@ export const ExerciseManagementPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'DRAFT' | 'READY'>('ALL')
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'CUSTOM' | 'HSK30'>('ALL')
+  const [difficultyFilter, setDifficultyFilter] = useState<'ALL' | ExamDifficultyLevel>('ALL')
 
   // Chế độ tạo bên trong 1 nút "+ Tạo bài tập" duy nhất: Tự chọn từ Ngân hàng câu hỏi hoặc Từ mẫu chuẩn HSK
   const [createMode, setCreateMode] = useState<'BANK' | 'HSK_TEMPLATE'>('BANK')
   const [templateLevel, setTemplateLevel] = useState<number>(1)
+  const [templateDifficulty, setTemplateDifficulty] = useState<ExamDifficultyLevel>('STANDARD')
   const [templateTitle, setTemplateTitle] = useState<string>('Đề thi thử HSK 1 - Chuẩn 3.0')
   const [templatePrefillSample, setTemplatePrefillSample] = useState<boolean>(false)
   const [creatingTemplate, setCreatingTemplate] = useState<boolean>(false)
@@ -581,6 +589,7 @@ export const ExerciseManagementPage: React.FC = () => {
           timeLimitMinutes: isHsk2 ? 60 : 40,
           passingScore: isHsk2 ? 180 : 120,
           prefillSampleContent: templateLevel === 1 ? templatePrefillSample : false,
+          difficultyLevel: templateDifficulty,
         },
         user.token
       )
@@ -624,7 +633,10 @@ export const ExerciseManagementPage: React.FC = () => {
       (typeFilter === 'HSK30' && isHsk30) ||
       (typeFilter === 'CUSTOM' && !isHsk30)
     const matchStatus = statusFilter === 'ALL' || ex.status === statusFilter
-    return matchSearch && matchType && matchStatus
+    const matchDifficulty =
+      difficultyFilter === 'ALL' ||
+      (isHsk30 && (ex.difficultyLevel || 'STANDARD') === difficultyFilter)
+    return matchSearch && matchType && matchStatus && matchDifficulty
   })
 
   return (
@@ -840,6 +852,35 @@ export const ExerciseManagementPage: React.FC = () => {
                       }
                       className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Mức độ khó của đề thi
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {EXAM_DIFFICULTY_OPTIONS.map((opt) => {
+                      const isSelected = templateDifficulty === opt.value
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setTemplateDifficulty(opt.value)}
+                          className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                            isSelected
+                              ? opt.activeButtonClass
+                              : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 text-xs font-extrabold">
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${opt.dotClass}`} />
+                            <span>{opt.label}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-1 leading-snug">{opt.shortHint}</p>
+                        </button>
+                      )
+                    })}
                   </div>
                 </div>
 
@@ -1439,6 +1480,20 @@ export const ExerciseManagementPage: React.FC = () => {
               </button>
             </div>
 
+            <select
+              value={difficultyFilter}
+              onChange={(e) => setDifficultyFilter(e.target.value as 'ALL' | ExamDifficultyLevel)}
+              aria-label="Lọc theo mức độ khó đề HSK"
+              className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+            >
+              <option value="ALL">Tất cả mức độ</option>
+              {EXAM_DIFFICULTY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
             <span className="inline-flex items-center gap-1.5 font-medium text-xs text-slate-600 bg-slate-100 px-3 py-1.5 rounded-xl whitespace-nowrap">
               <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>{filteredExercises.length} mục</span>
@@ -1479,6 +1534,7 @@ export const ExerciseManagementPage: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
             {filteredExercises.map((ex) => {
               const isHsk30 = ex.hskStandard === 'HSK_3_0'
+              const diffMeta = isHsk30 ? getExamDifficultyMeta(ex.difficultyLevel) : null
               return (
               <div
                 key={ex.id}
@@ -1491,6 +1547,14 @@ export const ExerciseManagementPage: React.FC = () => {
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
                           <Award className="w-3 h-3 shrink-0" />
                           <span>HSK {ex.hskLevel || 1} · 3.0</span>
+                        </span>
+                      )}
+                      {diffMeta && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${diffMeta.badgeClass}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${diffMeta.dotClass}`} />
+                          <span>{diffMeta.label}</span>
                         </span>
                       )}
                       <span

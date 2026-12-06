@@ -17,6 +17,7 @@ import {
   Plus,
   Save,
   Send,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -28,6 +29,8 @@ import {
   getHsk30ExamDetail,
   isWritingFormatCode,
   updateHsk30Exam,
+  EXAM_DIFFICULTY_OPTIONS,
+  type ExamDifficultyLevel,
   type Hsk30ExamDetail,
   type Hsk30ExamStatus,
   type Hsk30PartItem,
@@ -534,6 +537,7 @@ export const Hsk30ExamEditorPage: React.FC = () => {
           timeLimitMinutes: Number(exam.timeLimitMinutes) || (exam.hskLevel === 2 ? 60 : 40),
           passingScore: Number(exam.passingScore) || (exam.hskLevel === 2 ? 180 : 120),
           status: targetStatus,
+          difficultyLevel: exam.difficultyLevel || 'STANDARD',
           parts: partsPayload,
         },
         user.token
@@ -655,6 +659,27 @@ export const Hsk30ExamEditorPage: React.FC = () => {
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
             <span>Nhập nhanh (Thư mục / Excel)</span>
           </button>
+
+          <label
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-600"
+            title="Mức độ khó của đề thi"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <select
+              value={exam.difficultyLevel || 'STANDARD'}
+              onChange={(e) =>
+                updateExamField('difficultyLevel', e.target.value as ExamDifficultyLevel)
+              }
+              aria-label="Mức độ khó của đề thi"
+              className="font-bold text-slate-800 bg-transparent outline-none cursor-pointer"
+            >
+              {EXAM_DIFFICULTY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
 
           <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-600">
             <Clock className="w-3.5 h-3.5 text-slate-400" />

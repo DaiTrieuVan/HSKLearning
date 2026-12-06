@@ -25,6 +25,9 @@ import {
   createHsk30ExamFromTemplate,
   deleteHsk30Exam,
   seedSampleHsk30Exam,
+  EXAM_DIFFICULTY_OPTIONS,
+  getExamDifficultyMeta,
+  type ExamDifficultyLevel,
   type Hsk30ExamListItem,
 } from '../../api/hsk30'
 
@@ -44,6 +47,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
   const [selectedLevel, setSelectedLevel] = useState<number>(1)
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'READY' | 'DRAFT'>('ALL')
+  const [difficultyFilter, setDifficultyFilter] = useState<'ALL' | ExamDifficultyLevel>('ALL')
   const [currentPage, setCurrentPage] = useState<number>(1)
 
   const [isLoading, setIsLoading] = useState<boolean>(true)
@@ -54,6 +58,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
   // Inline Create-from-Template Panel (No Modal)
   const [showTemplateCreator, setShowTemplateCreator] = useState<boolean>(false)
   const [createLevel, setCreateLevel] = useState<number>(1)
+  const [createDifficulty, setCreateDifficulty] = useState<ExamDifficultyLevel>('STANDARD')
   const [newExamTitle, setNewExamTitle] = useState<string>('Đề thi thử HSK 1 - Chuẩn 3.0')
   const [prefillSample, setPrefillSample] = useState<boolean>(false)
   const [isCreatingTemplate, setIsCreatingTemplate] = useState<boolean>(false)
@@ -66,12 +71,15 @@ export const Hsk30ExamManagementPage: React.FC = () => {
   const isAdmin = Boolean(user?.roles?.includes('ADMIN'))
   const isTeacherOrAdmin = isAdmin
 
-  const fetchExams = async (level = selectedLevel) => {
+  const fetchExams = async (
+    level = selectedLevel,
+    difficulty: 'ALL' | ExamDifficultyLevel = difficultyFilter
+  ) => {
     if (!user) return
     setIsLoading(true)
     setError(null)
     try {
-      const data = await getHsk30Exams(user.token, level, isTeacherOrAdmin)
+      const data = await getHsk30Exams(user.token, level, isTeacherOrAdmin, difficulty)
       setExams(data)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Không thể tải danh sách đề thi HSK 3.0'
@@ -83,12 +91,12 @@ export const Hsk30ExamManagementPage: React.FC = () => {
 
   useEffect(() => {
     setCurrentPage(1)
-    void fetchExams(selectedLevel)
-  }, [selectedLevel, user, isTeacherOrAdmin])
+    void fetchExams(selectedLevel, difficultyFilter)
+  }, [selectedLevel, difficultyFilter, user, isTeacherOrAdmin])
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [searchQuery, statusFilter])
+  }, [searchQuery, statusFilter, difficultyFilter])
 
   const filteredExams = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -165,6 +173,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
           timeLimitMinutes: isHsk2 ? 60 : 40,
           passingScore: isHsk2 ? 180 : 120,
           prefillSampleContent: createLevel === 1 ? prefillSample : false,
+          difficultyLevel: createDifficulty,
         },
         user.token
       )
@@ -271,6 +280,20 @@ export const Hsk30ExamManagementPage: React.FC = () => {
           />
         </div>
 
+        <select
+          value={difficultyFilter}
+          onChange={(e) => setDifficultyFilter(e.target.value as 'ALL' | ExamDifficultyLevel)}
+          aria-label="Lọc theo mức độ khó"
+          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+        >
+          <option value="ALL">Tất cả mức độ</option>
+          {EXAM_DIFFICULTY_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+
         {isTeacherOrAdmin && (
           <select
             value={statusFilter}
@@ -365,6 +388,35 @@ export const Hsk30ExamManagementPage: React.FC = () => {
                 }
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              Mức độ khó của đề thi
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {EXAM_DIFFICULTY_OPTIONS.map((opt) => {
+                const isSelected = createDifficulty === opt.value
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setCreateDifficulty(opt.value)}
+                    className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                      isSelected
+                        ? opt.activeButtonClass
+                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-extrabold">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${opt.dotClass}`} />
+                      <span>{opt.label}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-snug">{opt.shortHint}</p>
+                  </button>
+                )
+              })}
             </div>
           </div>
 
@@ -529,20 +581,20 @@ export const Hsk30ExamManagementPage: React.FC = () => {
             <FileCheck className="w-6 h-6" />
           </div>
           <h3 className="text-base font-bold text-slate-900">
-            {searchQuery.trim()
+            {searchQuery.trim() || difficultyFilter !== 'ALL' || statusFilter !== 'ALL'
               ? 'Không tìm thấy đề thi phù hợp'
               : `Chưa có đề thi HSK ${selectedLevel}`}
           </h3>
           <p className="text-slate-500 text-xs sm:text-sm max-w-md mx-auto leading-relaxed">
-            {searchQuery.trim()
-              ? 'Thử tìm với từ khóa khác hoặc chuyển bộ lọc trạng thái.'
+            {searchQuery.trim() || difficultyFilter !== 'ALL' || statusFilter !== 'ALL'
+              ? 'Thử đổi từ khóa hoặc đặt lại bộ lọc mức độ khó / trạng thái.'
               : isTeacherOrAdmin && (selectedLevel === 1 || selectedLevel === 2)
                 ? selectedLevel === 2
                   ? 'Khởi tạo ngay khung đề thi chuẩn HSK 2 (10 phần, 60 câu gồm Nghe, Đọc, Viết) để hoàn thiện đề cho học sinh.'
                   : 'Khởi tạo ngay khung đề thi chuẩn HSK 1 (8 phần, 40 câu) để tải ảnh, audio và hoàn thiện đề cho học sinh.'
                 : 'Chưa có đề thi nào được xuất bản cho cấp độ này.'}
           </p>
-          {!searchQuery.trim() && isTeacherOrAdmin && (selectedLevel === 1 || selectedLevel === 2) && (
+          {!searchQuery.trim() && difficultyFilter === 'ALL' && statusFilter === 'ALL' && isTeacherOrAdmin && (selectedLevel === 1 || selectedLevel === 2) && (
             <button
               type="button"
               onClick={() => handleOpenTemplateCreator(selectedLevel)}
@@ -559,6 +611,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
             {pagedExams.map((exam) => {
               const canEdit = isAdmin || (isTeacherOrAdmin && user?.id === exam.ownerId)
               const isDraft = exam.status === 'DRAFT'
+              const diffMeta = getExamDifficultyMeta(exam.difficultyLevel)
 
               return (
                 <div
@@ -604,6 +657,13 @@ export const Hsk30ExamManagementPage: React.FC = () => {
                             <span>{exam.totalQuestions} câu</span>
                           </span>
                         )}
+
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold whitespace-nowrap ${diffMeta.badgeClass}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${diffMeta.dotClass}`} />
+                          <span>{diffMeta.label}</span>
+                        </span>
 
                         <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 font-medium whitespace-nowrap">
                           <Clock className="w-3 h-3 shrink-0" />

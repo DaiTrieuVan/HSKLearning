@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
+  getExamDifficultyMeta,
   isWritingFormatCode,
   takeHsk30Exam,
   submitHsk30Exam,
@@ -256,9 +257,23 @@ export const Hsk30TakeExamPage: React.FC = () => {
               <ArrowLeft className="w-4 h-4 shrink-0" />
               <span>{classIdParam ? 'Quay lại lớp học' : 'Về danh sách đề thi'}</span>
             </button>
-            <span className="text-xs px-3 py-1 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-              Chuẩn HSK 3.0 • Cấp {result.hskLevel || exam?.hskLevel || 1}
-            </span>
+            <div className="flex items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full font-bold whitespace-nowrap ${
+                  getExamDifficultyMeta(result.difficultyLevel ?? exam?.difficultyLevel).badgeClass
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    getExamDifficultyMeta(result.difficultyLevel ?? exam?.difficultyLevel).dotClass
+                  }`}
+                />
+                <span>{getExamDifficultyMeta(result.difficultyLevel ?? exam?.difficultyLevel).label}</span>
+              </span>
+              <span className="text-xs px-3 py-1 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                Chuẩn HSK 3.0 • Cấp {result.hskLevel || exam?.hskLevel || 1}
+              </span>
+            </div>
           </div>
         </header>
 
@@ -548,8 +563,22 @@ export const Hsk30TakeExamPage: React.FC = () => {
               <div className="text-sm sm:text-base font-bold text-slate-900 truncate">
                 {exam?.title}
               </div>
-              <div className="text-[11px] text-slate-500 truncate hidden sm:block">
-                HSK {exam?.hskLevel || 1} Chuẩn 3.0 • {totalQuestionsCount} câu • {exam?.totalPoints || 200} điểm (Đạt ≥ {exam?.passingScore || 120})
+              <div className="text-[11px] text-slate-500 hidden sm:flex items-center gap-1.5 flex-wrap">
+                <span>
+                  HSK {exam?.hskLevel || 1} Chuẩn 3.0 • {totalQuestionsCount} câu • {exam?.totalPoints || 200} điểm (Đạt ≥ {exam?.passingScore || 120})
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
+                    getExamDifficultyMeta(exam?.difficultyLevel).badgeClass
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      getExamDifficultyMeta(exam?.difficultyLevel).dotClass
+                    }`}
+                  />
+                  <span>{getExamDifficultyMeta(exam?.difficultyLevel).label}</span>
+                </span>
               </div>
             </div>
           </div>

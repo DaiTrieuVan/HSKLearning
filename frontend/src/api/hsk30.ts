@@ -56,12 +56,64 @@ export interface Hsk30SectionItem {
 
 export type Hsk30ExamStatus = 'DRAFT' | 'READY'
 
+export type ExamDifficultyLevel = 'BASIC' | 'STANDARD' | 'ADVANCED'
+
+export interface ExamDifficultyMeta {
+  value: ExamDifficultyLevel
+  label: string
+  shortHint: string
+  badgeClass: string
+  activeButtonClass: string
+  dotClass: string
+}
+
+export const EXAM_DIFFICULTY_OPTIONS: ExamDifficultyMeta[] = [
+  {
+    value: 'BASIC',
+    label: 'Cơ bản',
+    shortHint: 'Khởi động, bám từ vựng cốt lõi',
+    badgeClass: 'bg-sky-50 text-sky-700 border border-sky-200',
+    activeButtonClass: 'border-sky-500 bg-sky-50/80 text-sky-900 ring-1 ring-sky-400',
+    dotClass: 'bg-sky-500',
+  },
+  {
+    value: 'STANDARD',
+    label: 'Chuẩn thi thật',
+    shortHint: 'Độ khó mô phỏng đề thi HSK chính thức',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+    activeButtonClass: 'border-emerald-500 bg-emerald-50/80 text-emerald-900 ring-1 ring-emerald-400',
+    dotClass: 'bg-emerald-500',
+  },
+  {
+    value: 'ADVANCED',
+    label: 'Nâng cao',
+    shortHint: 'Phân hóa, nhiều ngữ cảnh suy luận & bẫy nhiễu',
+    badgeClass: 'bg-rose-50 text-rose-700 border border-rose-200',
+    activeButtonClass: 'border-rose-500 bg-rose-50/80 text-rose-900 ring-1 ring-rose-400',
+    dotClass: 'bg-rose-500',
+  },
+]
+
+export const EXAM_DIFFICULTY_META: Record<ExamDifficultyLevel, ExamDifficultyMeta> = {
+  BASIC: EXAM_DIFFICULTY_OPTIONS[0],
+  STANDARD: EXAM_DIFFICULTY_OPTIONS[1],
+  ADVANCED: EXAM_DIFFICULTY_OPTIONS[2],
+}
+
+export function getExamDifficultyMeta(level?: ExamDifficultyLevel | null): ExamDifficultyMeta {
+  if (level && level in EXAM_DIFFICULTY_META) {
+    return EXAM_DIFFICULTY_META[level]
+  }
+  return EXAM_DIFFICULTY_META.STANDARD
+}
+
 export interface Hsk30ExamListItem {
   id: number
   title: string
   description: string
   hskLevel: number
   hskStandard: string
+  difficultyLevel?: ExamDifficultyLevel
   status: Hsk30ExamStatus
   ownerId: number
   timeLimitMinutes: number
@@ -77,6 +129,7 @@ export interface Hsk30ExamDetail {
   description: string
   hskLevel: number
   hskStandard: string
+  difficultyLevel?: ExamDifficultyLevel
   status: Hsk30ExamStatus
   ownerId: number
   timeLimitMinutes: number
@@ -122,6 +175,7 @@ export interface CreateHsk30ExamFromTemplatePayload {
   timeLimitMinutes?: number
   passingScore?: number
   prefillSampleContent?: boolean
+  difficultyLevel?: ExamDifficultyLevel
 }
 
 export interface UpdateHsk30OptionPayload {
@@ -161,6 +215,7 @@ export interface UpdateHsk30ExamPayload {
   passingScore: number
   status: Hsk30ExamStatus
   parts: UpdateHsk30PartPayload[]
+  difficultyLevel?: ExamDifficultyLevel
 }
 
 export interface Hsk30StudentAnswerItem {
@@ -229,6 +284,7 @@ export interface Hsk30ExamResult {
   examTitle: string
   hskLevel: number
   hskStandard: string
+  difficultyLevel?: ExamDifficultyLevel
   totalScore: number
   maxScore: number
   passingScore: number
@@ -266,17 +322,22 @@ export async function getHsk30Templates(token: string): Promise<Hsk30TemplateSum
 export async function getHsk30Exams(
   token: string,
   hskLevel = 1,
-  includeDrafts = false
+  includeDrafts = false,
+  difficultyLevel?: ExamDifficultyLevel | 'ALL'
 ): Promise<Hsk30ExamListItem[]> {
-  const response = await fetch(
-    `${API_BASE}?hskLevel=${hskLevel}&includeDrafts=${includeDrafts ? 'true' : 'false'}`,
-    {
-      headers: {
-        Accept: 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-    }
-  )
+  const params = new URLSearchParams({
+    hskLevel: String(hskLevel),
+    includeDrafts: includeDrafts ? 'true' : 'false',
+  })
+  if (difficultyLevel && difficultyLevel !== 'ALL') {
+    params.set('difficultyLevel', difficultyLevel)
+  }
+  const response = await fetch(`${API_BASE}?${params.toString()}`, {
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  })
   const data = await response.json().catch(() => null)
   if (!response.ok) {
     throw new ApiError(

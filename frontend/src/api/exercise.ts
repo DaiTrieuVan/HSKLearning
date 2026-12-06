@@ -1,4 +1,5 @@
 import { ApiError } from './auth'
+import type { ExamDifficultyLevel } from './hsk30'
 
 export type ExerciseStatus = 'DRAFT' | 'READY'
 
@@ -40,6 +41,7 @@ export interface ExerciseItem {
   hskLevel?: number | null
   timeLimitMinutes?: number | null
   passingScore?: number | null
+  difficultyLevel?: ExamDifficultyLevel | null
 }
 
 const API_BASE = '/api/exercises'

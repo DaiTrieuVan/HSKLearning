@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
+  getExamDifficultyMeta,
   isWritingFormatCode,
   takeHsk30Exam,
   type Hsk30ExamDetail,
@@ -172,6 +173,7 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
 
   const isDraft = exam.status === 'DRAFT'
   const canEdit = isAdmin || (isTeacherOrAdmin && user?.id === exam.ownerId)
+  const diffMeta = getExamDifficultyMeta(exam.difficultyLevel)
 
   return (
     <div className="max-w-4xl mx-auto w-full space-y-4 sm:space-y-5 pb-10 text-slate-800">
@@ -184,6 +186,12 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
             </h1>
             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
               HSK {exam.hskLevel} · 3.0
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold whitespace-nowrap ${diffMeta.badgeClass}`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${diffMeta.dotClass}`} />
+              <span>{diffMeta.label}</span>
             </span>
             {isTeacherOrAdmin && (
               <span

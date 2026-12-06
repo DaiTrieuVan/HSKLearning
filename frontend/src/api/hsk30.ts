@@ -31,6 +31,7 @@ export interface Hsk30QuestionItem {
   correctOptionId?: number
   correctText?: string
   acceptedAnswers?: string[]
+  aiFlexibleGrading?: boolean
   explanation?: string
 }
 
@@ -138,6 +139,7 @@ export interface UpdateHsk30QuestionPayload {
   correctKey?: string | null
   correctText?: string | null
   acceptedAnswers?: string[] | null
+  aiFlexibleGrading?: boolean | null
   explanation?: string | null
   points: number
   options?: UpdateHsk30OptionPayload[]
@@ -187,6 +189,8 @@ export interface Hsk30GradedQuestion {
   textAnswer?: string
   correctText?: string
   acceptedAnswers?: string[]
+  gradedBy?: string
+  aiFeedback?: string
   correct: boolean
   earnedPoints: number
   maxPoints: number

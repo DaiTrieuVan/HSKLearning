@@ -86,6 +86,7 @@ function hydrateExamForEditor(data: Hsk30ExamDetail): Hsk30ExamDetail {
               ...q,
               correctText: joined,
               acceptedAnswers: splitWritingAnswers(joined),
+              aiFlexibleGrading: q.aiFlexibleGrading !== false,
             }
           }),
         }
@@ -306,6 +307,7 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                   correctKey: isWriting ? undefined : '',
                   correctText: isWriting ? '' : undefined,
                   acceptedAnswers: isWriting ? [] : undefined,
+                  aiFlexibleGrading: isWriting ? true : undefined,
                   explanation: '',
                 },
               ],
@@ -508,6 +510,7 @@ export const Hsk30ExamEditorPage: React.FC = () => {
               correctKey: isWritingPart ? null : q.correctKey ?? null,
               correctText: isWritingPart ? (q.correctText?.trim() || null) : null,
               acceptedAnswers: isWritingPart ? parsedWritingAnswers : null,
+              aiFlexibleGrading: isWritingPart ? q.aiFlexibleGrading !== false : null,
               explanation: q.explanation ?? null,
               points: Number(q.points) > 0 ? Number(q.points) : fallbackPts,
               options: isWritingPart
@@ -1298,6 +1301,36 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                               </span>
                             </div>
                           )}
+
+                          {/* Tùy chọn AI chấm linh hoạt ngữ cảnh (mặc định BẬT, tự giữ nguyên khi import Excel) */}
+                          <div className="pt-2 border-t border-violet-200/70 flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                  ...item,
+                                  aiFlexibleGrading: item.aiFlexibleGrading === false,
+                                }))
+                              }
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
+                                q.aiFlexibleGrading !== false
+                                  ? 'bg-violet-600 text-white border-violet-600 shadow-2xs'
+                                  : 'bg-white text-slate-600 border-slate-300 hover:border-slate-400'
+                              }`}
+                            >
+                              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {q.aiFlexibleGrading !== false
+                                  ? 'AI chấm linh hoạt ngữ cảnh: Bật'
+                                  : 'Chỉ chấm khớp chính xác đáp án mẫu'}
+                              </span>
+                            </button>
+                            <span className="text-[11px] text-slate-500">
+                              {q.aiFlexibleGrading !== false
+                                ? 'Nếu học sinh điền từ khác nhưng vẫn hợp ngữ cảnh (VD: 水, 牛奶), AI sẽ đánh giá & ghi nhận xét.'
+                                : 'Bỏ qua AI — chỉ tính điểm khi khớp chính xác danh sách đáp án ở trên.'}
+                            </span>
+                          </div>
                         </div>
                       )}
 

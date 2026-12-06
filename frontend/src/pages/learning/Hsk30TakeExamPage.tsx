@@ -15,6 +15,7 @@ import {
   FileText,
   LayoutGrid,
   PenLine,
+  Sparkles,
   X,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
@@ -434,23 +435,30 @@ export const Hsk30TakeExamPage: React.FC = () => {
                             </div>
                             {q.pinyin && <p className="text-xs text-slate-500 italic break-words whitespace-pre-line">{q.pinyin}</p>}
                           </div>
-                          <span
-                            className={`self-start shrink-0 text-xs font-bold px-2.5 py-1 rounded-md inline-flex items-center gap-1 whitespace-nowrap ${
-                              q.correct
-                                ? 'bg-emerald-100 text-emerald-700'
-                                : 'bg-rose-100 text-rose-700'
-                            }`}
-                          >
-                            {q.correct ? (
-                              <>
-                                <CheckCircle2 className="w-3.5 h-3.5" /> Đúng (+{q.earnedPoints})
-                              </>
-                            ) : (
-                              <>
-                                <XCircle className="w-3.5 h-3.5" /> Sai (0/{q.maxPoints})
-                              </>
+                          <div className="flex flex-wrap items-center gap-1.5 self-start shrink-0">
+                            {q.gradedBy === 'AI_CONTEXT' && q.correct && (
+                              <span className="text-[11px] font-bold px-2 py-1 rounded-md inline-flex items-center gap-1 whitespace-nowrap bg-violet-100 text-violet-800 border border-violet-200">
+                                <Sparkles className="w-3 h-3 shrink-0" /> AI xác nhận hợp ngữ cảnh
+                              </span>
                             )}
-                          </span>
+                            <span
+                              className={`text-xs font-bold px-2.5 py-1 rounded-md inline-flex items-center gap-1 whitespace-nowrap ${
+                                q.correct
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-rose-100 text-rose-700'
+                              }`}
+                            >
+                              {q.correct ? (
+                                <>
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> Đúng (+{q.earnedPoints})
+                                </>
+                              ) : (
+                                <>
+                                  <XCircle className="w-3.5 h-3.5" /> Sai (0/{q.maxPoints})
+                                </>
+                              )}
+                            </span>
+                          </div>
                         </div>
 
                         <div className="mt-3 pt-2 border-t border-slate-200/80 flex flex-wrap gap-3 sm:gap-4 text-xs">
@@ -488,6 +496,16 @@ export const Hsk30TakeExamPage: React.FC = () => {
                             </>
                           )}
                         </div>
+
+                        {q.aiFeedback && (
+                          <div className="mt-2 text-xs bg-violet-50/70 p-2.5 rounded-lg text-violet-900 border border-violet-200 flex items-start gap-2">
+                            <Sparkles className="w-3.5 h-3.5 text-violet-600 shrink-0 mt-0.5" />
+                            <div>
+                              <span className="font-bold">Nhận xét AI: </span>
+                              <span>{q.aiFeedback}</span>
+                            </div>
+                          </div>
+                        )}
 
                         {q.explanation && (
                           <div className="mt-2 text-xs bg-white p-2.5 rounded-lg text-slate-700 border border-slate-200">

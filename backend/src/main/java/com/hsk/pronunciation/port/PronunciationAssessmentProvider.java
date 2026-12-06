@@ -24,4 +24,14 @@ public interface PronunciationAssessmentProvider {
 	default PronunciationAssessmentResult assess(String referenceText, byte[] audioBytes, String contentType, String clientRecognizedText) {
 		return assess(referenceText, audioBytes, contentType);
 	}
+
+	/**
+	 * Phiên âm và đánh giá âm học tự do (không đối chiếu cứng với 1 câu mẫu cố định) cho câu nói mở HSK 3 (Nhìn tranh / Trả lời câu hỏi).
+	 */
+	default PronunciationAssessmentResult transcribeOpenSpeech(byte[] audioBytes, String contentType, String clientRecognizedText) {
+		String fallbackText = (clientRecognizedText != null && !clientRecognizedText.isBlank())
+				? clientRecognizedText.trim()
+				: "我喜欢学习汉语。";
+		return assess(fallbackText, audioBytes, contentType, clientRecognizedText);
+	}
 }

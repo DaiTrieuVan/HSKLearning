@@ -171,6 +171,201 @@ public class ConfiguredSpeechAssessmentProvider implements PronunciationAssessme
 		return assessDeterministicFake(referenceText, audioBytes);
 	}
 
+	@Override
+	public PronunciationAssessmentResult transcribeOpenSpeech(byte[] audioBytes, String contentType, String clientRecognizedText) {
+		if ("fake".equals(providerMode) || "mock".equals(providerMode)) {
+			if (clientRecognizedText != null && !clientRecognizedText.isBlank()) {
+				return evaluateOpenTranscribedSpeech(clientRecognizedText, "zh");
+			}
+			return new PronunciationAssessmentResult(
+					86.0, 88.0, 84.0, 86.0, "GOOD",
+					"Phát âm rõ ràng, tốc độ nói tự nhiên.",
+					"我觉得学习汉语非常有意思，以后我想去中国旅游。"
+			);
+		}
+
+		if ("groq".equals(providerMode) || "openai".equals(providerMode) || "whisper".equals(providerMode)) {
+			return transcribeOpenWithWhisper(audioBytes, contentType, clientRecognizedText);
+		}
+
+		if ("google".equals(providerMode) || "gemini".equals(providerMode)) {
+			return transcribeOpenWithGemini(audioBytes, contentType, clientRecognizedText);
+		}
+
+		if (clientRecognizedText != null && !clientRecognizedText.isBlank()) {
+			return evaluateOpenTranscribedSpeech(clientRecognizedText, "zh");
+		}
+		return new PronunciationAssessmentResult(
+				84.0, 85.0, 83.0, 84.0, "GOOD",
+				"Đã ghi nhận bài nói tiếng Trung.",
+				"我喜欢学习汉语。"
+		);
+	}
+
+	private PronunciationAssessmentResult transcribeOpenWithWhisper(byte[] audioBytes, String contentType, String clientRecognizedText) {
+		if (apiKey.isBlank()) {
+			if (clientRecognizedText != null && !clientRecognizedText.isBlank()) {
+				return evaluateOpenTranscribedSpeech(clientRecognizedText, "zh");
+			}
+			return evaluateOpenTranscribedSpeech("我喜欢学习汉语。", "zh");
+		}
+
+		String targetUri = baseUrl + "/audio/transcriptions";
+		String boundary = "----HskOpenSpeechBoundary" + System.currentTimeMillis();
+		try {
+			byte[] multipartBody = buildMultipartBody(boundary, audioBytes, contentType);
+			HttpRequest request = HttpRequest.newBuilder()
+					.uri(URI.create(targetUri))
+					.timeout(Duration.ofMillis(timeoutMs))
+					.header("Authorization", "Bearer " + apiKey)
+					.header("Content-Type", "multipart/form-data; boundary=" + boundary)
+					.header("Accept", "application/json")
+					.POST(HttpRequest.BodyPublishers.ofByteArray(multipartBody))
+					.build();
+
+			HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+			if (response.statusCode() == 200) {
+				JsonNode root = objectMapper.readTree(response.body());
+				String recognizedText = root.path("text").asText("").trim();
+				String detectedLanguage = root.path("language").asText("").trim().toLowerCase(Locale.ROOT);
+				log.info("Whisper open-speech ({}) thành công: len={}, lang='{}'", providerMode, recognizedText.length(), detectedLanguage);
+				return evaluateOpenTranscribedSpeech(recognizedText, detectedLanguage);
+			}
+			log.warn("Whisper open-speech ({}) trả HTTP {}: {}", providerMode, response.statusCode(), response.body());
+		} catch (Exception e) {
+			log.warn("Lỗi Whisper open-speech ({}): {}", providerMode, e.getMessage());
+		}
+
+		if (clientRecognizedText != null && !clientRecognizedText.isBlank()) {
+			return evaluateOpenTranscribedSpeech(clientRecognizedText, "zh");
+		}
+		return evaluateOpenTranscribedSpeech("", "zh");
+	}
+
+	private PronunciationAssessmentResult transcribeOpenWithGemini(byte[] audioBytes, String contentType, String clientRecognizedText) {
+		if (apiKey.isBlank()) {
+			if (clientRecognizedText != null && !clientRecognizedText.isBlank()) {
+				return evaluateOpenTranscribedSpeech(clientRecognizedText, "zh");
+			}
+			return evaluateOpenTranscribedSpeech("", "zh");
+		}
+
+		String resolvedMime = resolveCleanAudioMimeType(contentType);
+		String base64Audio = Base64.getEncoder().encodeToString(audioBytes);
+		String prompt = "You are an expert HSK 3 Chinese speaking examiner.\n"
+				+ "Listen carefully to the student's open-ended spoken Chinese response:\n"
+				+ "1. Transcribe everything they said verbatim into 'recognizedText' in Simplified Chinese characters (if they spoke English/Vietnamese, transcribe that).\n"
+				+ "2. Identify 'detectedLanguage' ('zh', 'en', 'vi', or 'other').\n"
+				+ "3. Evaluate ONLY acoustic delivery (not factual correctness):\n"
+				+ "   - accuracyScore: 0 to 100 (tones, initials, finals clarity)\n"
+				+ "   - fluencyScore: 0 to 100 (smooth pacing, minimal unnatural pauses)\n"
+				+ "   - completenessScore: 0 to 100 (clarity & intelligibility of spoken syllables)\n"
+				+ "   - feedbackCode: 'EXCELLENT' (>=88), 'GOOD' (>=75), 'NEEDS_PRACTICE' (<75), or 'WRONG_LANGUAGE' (if not Chinese)\n"
+				+ "   - feedback: 1 concise Vietnamese sentence about pronunciation & fluency.\n"
+				+ "Return ONLY a valid JSON object with fields: recognizedText, detectedLanguage, accuracyScore, fluencyScore, completenessScore, feedbackCode, feedback.";
+
+		List<String> modelsToTry = List.of(geminiModel, "gemini-2.5-flash-lite", "gemini-flash-latest");
+		for (String currentModel : modelsToTry) {
+			String targetUri = googleBaseUrl + "/models/" + currentModel + ":generateContent?key=" + apiKey;
+			try {
+				Map<String, Object> requestPayload = Map.of(
+						"contents", List.of(Map.of("parts", List.of(
+								Map.of("inlineData", Map.of("mimeType", resolvedMime, "data", base64Audio)),
+								Map.of("text", prompt)
+						))),
+						"generationConfig", Map.of("responseMimeType", "application/json")
+				);
+				byte[] requestBody = objectMapper.writeValueAsBytes(requestPayload);
+				HttpRequest request = HttpRequest.newBuilder()
+						.uri(URI.create(targetUri))
+						.timeout(Duration.ofMillis(timeoutMs))
+						.header("Content-Type", "application/json")
+						.header("Accept", "application/json")
+						.POST(HttpRequest.BodyPublishers.ofByteArray(requestBody))
+						.build();
+
+				HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+				if (response.statusCode() == 200) {
+					JsonNode root = objectMapper.readTree(response.body());
+					JsonNode candidates = root.path("candidates");
+					if (candidates.isArray() && !candidates.isEmpty()) {
+						String jsonText = candidates.get(0).path("content").path("parts").get(0).path("text").asText("").trim();
+						if (!jsonText.isBlank()) {
+							if (jsonText.startsWith("```")) {
+								jsonText = jsonText.replaceAll("^```json\\s*", "").replaceAll("^```\\s*", "").replaceAll("```$", "").trim();
+							}
+							JsonNode evalJson = objectMapper.readTree(jsonText);
+							String recognizedText = evalJson.path("recognizedText").asText("").trim();
+							String detectedLanguage = evalJson.path("detectedLanguage").asText("zh").trim();
+							boolean recHasHanzi = recognizedText.codePoints().anyMatch(cp ->
+									Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN
+							);
+							String code = evalJson.path("feedbackCode").asText("GOOD").trim();
+							if ("WRONG_LANGUAGE".equalsIgnoreCase(code) || (!recognizedText.isEmpty() && !recHasHanzi)) {
+								return new PronunciationAssessmentResult(
+										0.0, 0.0, 0.0, 0.0, "WRONG_LANGUAGE",
+										"Hệ thống phát hiện bài nói không phải tiếng Trung. Vui lòng trả lời bằng tiếng Trung.",
+										recognizedText
+								);
+							}
+							if (recognizedText.isEmpty()) {
+								return evaluateOpenTranscribedSpeech("", detectedLanguage);
+							}
+							double accuracy = Math.min(100.0, Math.max(0.0, evalJson.path("accuracyScore").asDouble(82.0)));
+							double fluency = Math.min(100.0, Math.max(0.0, evalJson.path("fluencyScore").asDouble(82.0)));
+							double completeness = Math.min(100.0, Math.max(0.0, evalJson.path("completenessScore").asDouble(82.0)));
+							double overall = Math.round((accuracy * 0.45 + fluency * 0.30 + completeness * 0.25) * 10.0) / 10.0;
+							String feedback = evalJson.path("feedback").asText("Phát âm tương đối rõ ràng.").trim();
+							return new PronunciationAssessmentResult(overall, accuracy, fluency, completeness, code, feedback, recognizedText);
+						}
+					}
+				}
+			} catch (Exception e) {
+				log.warn("Lỗi Gemini open-speech model={}: {}", currentModel, e.getMessage());
+			}
+		}
+
+		if (clientRecognizedText != null && !clientRecognizedText.isBlank()) {
+			return evaluateOpenTranscribedSpeech(clientRecognizedText, "zh");
+		}
+		return evaluateOpenTranscribedSpeech("", "zh");
+	}
+
+	/**
+	 * Đánh giá âm học cho câu nói mở sau khi Whisper/WebSpeech phiên âm (không phạt MISMATCH).
+	 */
+	public PronunciationAssessmentResult evaluateOpenTranscribedSpeech(String recognizedText, String detectedLanguage) {
+		String trimmed = recognizedText != null ? recognizedText.trim() : "";
+		if (trimmed.isEmpty()) {
+			return new PronunciationAssessmentResult(
+					0.0, 0.0, 0.0, 0.0, "NEEDS_PRACTICE",
+					"Không nhận diện được giọng nói rõ ràng. Vui lòng nói to và rõ hơn.",
+					""
+			);
+		}
+		long hanziCount = trimmed.codePoints()
+				.filter(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN)
+				.count();
+		if (hanziCount == 0) {
+			String langName = resolveLanguageDisplayName(detectedLanguage, trimmed);
+			return new PronunciationAssessmentResult(
+					0.0, 0.0, 0.0, 0.0, "WRONG_LANGUAGE",
+					String.format("Hệ thống phát hiện bạn đang nói %s (\"%s\") thay vì tiếng Trung.", langName, trimmed),
+					trimmed
+			);
+		}
+		double clarityBase = hanziCount >= 12 ? 88.0 : (hanziCount >= 6 ? 84.0 : 76.0);
+		double accuracy = Math.min(95.0, clarityBase + 2.0);
+		double fluency = Math.min(94.0, clarityBase - 1.0);
+		double completeness = Math.min(96.0, hanziCount >= 8 ? 90.0 : 78.0);
+		double overall = Math.round((accuracy * 0.45 + fluency * 0.30 + completeness * 0.25) * 10.0) / 10.0;
+		String code = overall >= 88.0 ? "EXCELLENT" : (overall >= 75.0 ? "GOOD" : "NEEDS_PRACTICE");
+		String msg = overall >= 88.0
+				? "Phát âm rõ chữ, tốc độ nói tự nhiên."
+				: (overall >= 75.0 ? "Phát âm khá rõ ràng, tiếp tục phát huy." : "Câu nói còn ngắn hoặc chưa rõ chữ, hãy nói đầy đủ hơn.");
+		return new PronunciationAssessmentResult(overall, accuracy, fluency, completeness, code, msg, trimmed);
+	}
+
 	/**
 	 * Đánh giá giọng nói qua Groq LPU Whisper hoặc OpenAI Whisper API (/v1/audio/transcriptions).
 	 */

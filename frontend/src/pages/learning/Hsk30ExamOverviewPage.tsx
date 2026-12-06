@@ -9,11 +9,13 @@ import {
   BookOpen,
   CheckCircle2,
   Loader2,
+  Mic,
   PenLine,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
   getExamDifficultyMeta,
+  isSpeakingFormatCode,
   isWritingFormatCode,
   takeHsk30Exam,
   type Hsk30ExamDetail,
@@ -33,6 +35,9 @@ const FORMAT_LABELS: Record<string, string> = {
   WRITE_HANZI_FILL: 'Điền chữ Hán vào chỗ trống',
   WRITE_HANZI_CONTEXT: 'Viết chữ Hán theo Pinyin và ngữ cảnh',
   WRITE_SENTENCE_MAKE: 'Đặt câu hoàn chỉnh với từ cho sẵn',
+  SPEAK_REPEAT: 'Nghe và nhắc lại nguyên văn (10s)',
+  SPEAK_PICTURE_DESC: 'Nhìn tranh mô tả ngắn (15s)',
+  SPEAK_OPEN_RESPONSE: 'Trả lời câu hỏi mở (90s)',
 }
 
 function summarizePartFormats(parts: Hsk30PartItem[]): string {
@@ -106,6 +111,10 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
     if (!exam) return []
     return exam.sections.map((sec) => {
       const isListening = sec.name.toLowerCase().includes('nghe') || sec.name.includes('听力')
+      const isSpeaking =
+        sec.name.toLowerCase().includes('nói') ||
+        sec.name.includes('口语') ||
+        sec.parts.some((p) => isSpeakingFormatCode(p.formatCode))
       const isWriting =
         sec.name.toLowerCase().includes('viết') ||
         sec.name.includes('书写') ||
@@ -115,20 +124,21 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
         (acc, p) => acc + p.questions.reduce((qAcc, q) => qAcc + (Number(q.points) || 0), 0),
         0
       )
-      // HSK 1 (3.0): Nghe ~12p, Đọc 20p; HSK 2 (3.0): Nghe ~17p, Đọc 25p, Viết 10p; HSK 3 (3.0): Nghe ~23p, Đọc 30p, Viết 20p
+      // HSK 1 (3.0): Nghe ~12p, Đọc 20p; HSK 2 (3.0): Nghe ~17p, Đọc 25p, Viết 10p; HSK 3 (3.0): Nghe ~23p, Đọc 30p, Viết 20p, Nói ~15p
       let estimatedMinutes = Math.max(1, Math.round((exam.timeLimitMinutes || 40) / Math.max(1, exam.sections.length)))
       if (exam.hskLevel === 1 && exam.sections.length === 2) {
         estimatedMinutes = isListening ? 12 : 20
       } else if (exam.hskLevel === 2 && exam.sections.length === 3) {
         estimatedMinutes = isListening ? 17 : isWriting ? 10 : 25
-      } else if (exam.hskLevel === 3 && exam.sections.length === 3) {
-        estimatedMinutes = isListening ? 23 : isWriting ? 20 : 30
+      } else if (exam.hskLevel === 3) {
+        estimatedMinutes = isListening ? 23 : isSpeaking ? 15 : isWriting ? 20 : 30
       }
 
       return {
         sectionId: sec.sectionId,
-        shortLabel: isListening ? 'Nghe' : isWriting ? 'Viết' : 'Đọc',
+        shortLabel: isListening ? 'Nghe' : isSpeaking ? 'Nói' : isWriting ? 'Viết' : 'Đọc',
         isListening,
+        isSpeaking,
         isWriting,
         formatsText: summarizePartFormats(sec.parts),
         questionCount,
@@ -177,6 +187,7 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
   const isDraft = exam.status === 'DRAFT'
   const canEdit = isAdmin || (isTeacherOrAdmin && user?.id === exam.ownerId)
   const diffMeta = getExamDifficultyMeta(exam.difficultyLevel)
+  const hasSpeakingSection = sectionSummaries.some((s) => s.isSpeaking)
 
   return (
     <div className="max-w-4xl mx-auto w-full space-y-4 sm:space-y-5 pb-10 text-slate-800">
@@ -241,9 +252,11 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
 
           <div className="rounded-xl bg-amber-50/70 border border-amber-200/70 px-4 py-3 text-center">
             <div className="text-lg sm:text-xl font-extrabold text-emerald-600 tabular-nums">
-              {exam.passingScore}
+              {hasSpeakingSection ? `${exam.passingScore} / 60` : exam.passingScore}
             </div>
-            <div className="text-xs text-slate-500 font-medium mt-0.5">Điểm đạt</div>
+            <div className="text-xs text-slate-500 font-medium mt-0.5">
+              {hasSpeakingSection ? 'Đạt Viết / Nói' : 'Điểm đạt'}
+            </div>
           </div>
         </div>
       </div>
@@ -260,7 +273,9 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
           <p className="text-xs sm:text-sm text-slate-500 m-0 leading-relaxed">
             {isDraft
               ? 'Hoàn thiện đầy đủ nội dung câu hỏi, hình ảnh, audio và xuất bản để học sinh có thể tham gia thi.'
-              : 'Đồng hồ sẽ bắt đầu đếm ngược khi vào phòng thi. Hãy kiểm tra loa hoặc tai nghe trước khi làm phần Nghe.'}
+              : hasSpeakingSection
+                ? 'Đồng hồ sẽ bắt đầu đếm ngược khi vào phòng thi. Hãy kiểm tra loa/tai nghe cho phần Nghe và Micro cho Bài Nói cấp 3.'
+                : 'Đồng hồ sẽ bắt đầu đếm ngược khi vào phòng thi. Hãy kiểm tra loa hoặc tai nghe trước khi làm phần Nghe.'}
           </p>
         </div>
 
@@ -323,13 +338,17 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
                         className={`w-2 h-2 rounded-full shrink-0 ${
                           sec.isListening
                             ? 'bg-sky-500'
-                            : sec.isWriting
-                            ? 'bg-violet-500'
-                            : 'bg-amber-500'
+                            : sec.isSpeaking
+                              ? 'bg-rose-500'
+                              : sec.isWriting
+                                ? 'bg-violet-500'
+                                : 'bg-amber-500'
                         }`}
                       />
                       {sec.isListening ? (
                         <Headphones className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                      ) : sec.isSpeaking ? (
+                        <Mic className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                       ) : sec.isWriting ? (
                         <PenLine className="w-3.5 h-3.5 text-violet-600 shrink-0" />
                       ) : (
@@ -345,7 +364,7 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
                     {sec.questionCount} câu
                   </td>
                   <td className="py-3.5 px-3 text-right text-slate-600 whitespace-nowrap tabular-nums">
-                    {sec.isListening ? `~${sec.estimatedMinutes} phút` : `${sec.estimatedMinutes} phút`}
+                    {sec.isListening || sec.isSpeaking ? `~${sec.estimatedMinutes} phút` : `${sec.estimatedMinutes} phút`}
                   </td>
                   <td className="py-3.5 pl-3 text-right font-bold text-slate-900 whitespace-nowrap tabular-nums">
                     {sec.points}

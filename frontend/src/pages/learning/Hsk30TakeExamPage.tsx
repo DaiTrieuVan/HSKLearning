@@ -14,6 +14,7 @@ import {
   Check,
   FileText,
   LayoutGrid,
+  Mic,
   PenLine,
   Sparkles,
   X,
@@ -22,6 +23,7 @@ import { useAuth } from '../../context/AuthContext'
 import {
   getExamDifficultyMeta,
   isSentenceWritingFormatCode,
+  isSpeakingFormatCode,
   isWritingFormatCode,
   takeHsk30Exam,
   submitHsk30Exam,
@@ -30,6 +32,10 @@ import {
   type Hsk30QuestionItem,
 } from '../../api/hsk30'
 import { AudioPlayer } from '../../components/learning/AudioPlayer'
+import {
+  SpeakingQuestionRecorder,
+  type SpeakingRecordedPayload,
+} from '../../components/learning/SpeakingQuestionRecorder'
 
 export const Hsk30TakeExamPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
@@ -49,7 +55,22 @@ export const Hsk30TakeExamPage: React.FC = () => {
 
   const [exam, setExam] = useState<Hsk30ExamDetail | null>(null)
   const [answers, setAnswers] = useState<
-    Record<number, { selectedOptionId?: number | null; selectedKey?: string | null; textAnswer?: string | null }>
+    Record<
+      number,
+      {
+        selectedOptionId?: number | null
+        selectedKey?: string | null
+        textAnswer?: string | null
+        speakingTranscript?: string | null
+        speakingPronunciationScore?: number | null
+        speakingAccuracyScore?: number | null
+        speakingFluencyScore?: number | null
+        speakingCompletenessScore?: number | null
+        speakingFeedback?: string | null
+        speakingVerificationToken?: string | null
+        localAudioUrl?: string | null
+      }
+    >
   >({})
   const [timeLeft, setTimeLeft] = useState<number>(2400) // 40 phút = 2400s
   const [activeSectionId, setActiveSectionId] = useState<number | null>(null)
@@ -123,9 +144,15 @@ export const Hsk30TakeExamPage: React.FC = () => {
   }
 
   const answeredCount = Object.values(answers).filter(
-    (a) => Boolean(a.selectedKey || a.selectedOptionId || a.textAnswer?.trim())
+    (a) =>
+      Boolean(
+        a.selectedKey ||
+          a.selectedOptionId ||
+          a.textAnswer?.trim() ||
+          a.speakingVerificationToken
+      )
   ).length
-  const totalQuestionsCount = allQuestions.length || (exam?.hskLevel === 2 ? 60 : 40)
+  const totalQuestionsCount = allQuestions.length || (exam?.hskLevel === 3 ? 85 : exam?.hskLevel === 2 ? 60 : 40)
 
   const handleSelectOptionId = (questionId: number, optionId: number, labelKey?: string) => {
     if (result) return
@@ -160,6 +187,30 @@ export const Hsk30TakeExamPage: React.FC = () => {
     }))
   }
 
+  const handleSpeakingRecorded = (questionId: number, payload: SpeakingRecordedPayload) => {
+    if (result) return
+    setAnswers((prev) => {
+      const prevUrl = prev[questionId]?.localAudioUrl
+      if (prevUrl && prevUrl !== payload.localAudioUrl) {
+        URL.revokeObjectURL(prevUrl)
+      }
+      return {
+        ...prev,
+        [questionId]: {
+          ...prev[questionId],
+          speakingTranscript: payload.response.transcript,
+          speakingPronunciationScore: payload.response.overallScore,
+          speakingAccuracyScore: payload.response.accuracyScore,
+          speakingFluencyScore: payload.response.fluencyScore,
+          speakingCompletenessScore: payload.response.completenessScore,
+          speakingFeedback: payload.response.feedback,
+          speakingVerificationToken: payload.response.verificationToken,
+          localAudioUrl: payload.localAudioUrl,
+        },
+      }
+    })
+  }
+
   const scrollToQuestion = (questionId: number) => {
     const element = document.getElementById(`question-card-${questionId}`)
     if (element) {
@@ -192,6 +243,13 @@ export const Hsk30TakeExamPage: React.FC = () => {
       selectedOptionId: ans.selectedOptionId || null,
       selectedKey: ans.selectedKey || null,
       textAnswer: ans.textAnswer?.trim() || null,
+      speakingTranscript: ans.speakingTranscript ?? null,
+      speakingPronunciationScore: ans.speakingPronunciationScore ?? null,
+      speakingAccuracyScore: ans.speakingAccuracyScore ?? null,
+      speakingFluencyScore: ans.speakingFluencyScore ?? null,
+      speakingCompletenessScore: ans.speakingCompletenessScore ?? null,
+      speakingFeedback: ans.speakingFeedback ?? null,
+      speakingVerificationToken: ans.speakingVerificationToken ?? null,
     }))
 
     const initialSeconds = (exam?.timeLimitMinutes || 40) * 60
@@ -297,48 +355,107 @@ export const Hsk30TakeExamPage: React.FC = () => {
               </p>
             </div>
 
-            {/* Total Score Badge */}
-            <div className="flex flex-col items-center p-4 sm:p-6 bg-slate-50 rounded-2xl border border-slate-200 w-full sm:w-auto sm:min-w-[200px] shrink-0">
-              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Tổng điểm đạt được</span>
-              <div className="flex items-baseline gap-1 my-1">
-                <span
-                  className={`text-4xl sm:text-5xl font-black ${
-                    result.passed ? 'text-emerald-600' : 'text-rose-600'
+            {/* Total Score Badge (tách 2 chuẩn đạt Thi viết /300 & Bài Nói /100 nếu đề có Bài Nói) */}
+            {result.speakingScore !== null && result.speakingScore !== undefined ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full md:w-auto shrink-0">
+                <div className="flex flex-col items-center p-4 bg-slate-50 rounded-2xl border border-slate-200 min-w-[170px]">
+                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Thi viết (Nghe·Đọc·Viết)</span>
+                  <div className="flex items-baseline gap-1 my-1">
+                    <span className={`text-3xl font-black ${result.writtenPassed ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      {result.writtenTotalScore ?? 0}
+                    </span>
+                    <span className="text-slate-500 text-sm font-bold">/ {result.writtenMaxScore ?? 300}</span>
+                  </div>
+                  <div
+                    className={`mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                      result.writtenPassed
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-rose-50 text-rose-700 border border-rose-200'
+                    }`}
+                  >
+                    {result.writtenPassed ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> ĐẠT (≥ {result.passingScore})
+                      </>
+                    ) : (
+                      <>
+                        <XCircle className="w-3.5 h-3.5 shrink-0" /> CHƯA ĐẠT (≥ {result.passingScore})
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-col items-center p-4 bg-rose-50/40 rounded-2xl border border-rose-200 min-w-[170px]">
+                  <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider">Bài Nói cấp 3 (口语)</span>
+                  <div className="flex items-baseline gap-1 my-1">
+                    <span className={`text-3xl font-black ${result.speakingPassed ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      {result.speakingScore}
+                    </span>
+                    <span className="text-slate-500 text-sm font-bold">/ {result.speakingMaxScore ?? 100}</span>
+                  </div>
+                  <div
+                    className={`mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                      result.speakingPassed
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-rose-50 text-rose-700 border border-rose-200'
+                    }`}
+                  >
+                    {result.speakingPassed ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> ĐẠT (≥ {result.speakingPassingScore ?? 60})
+                      </>
+                    ) : (
+                      <>
+                        <XCircle className="w-3.5 h-3.5 shrink-0" /> CHƯA ĐẠT (≥ {result.speakingPassingScore ?? 60})
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center p-4 sm:p-6 bg-slate-50 rounded-2xl border border-slate-200 w-full sm:w-auto sm:min-w-[200px] shrink-0">
+                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Tổng điểm đạt được</span>
+                <div className="flex items-baseline gap-1 my-1">
+                  <span
+                    className={`text-4xl sm:text-5xl font-black ${
+                      result.passed ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    {result.totalScore}
+                  </span>
+                  <span className="text-slate-500 text-base sm:text-lg font-bold">/ {result.maxScore}</span>
+                </div>
+                <div
+                  className={`mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap ${
+                    result.passed
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-rose-50 text-rose-700 border border-rose-200'
                   }`}
                 >
-                  {result.totalScore}
-                </span>
-                <span className="text-slate-500 text-base sm:text-lg font-bold">/ {result.maxScore}</span>
+                  {result.passed ? (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 shrink-0" /> ĐẠT YÊU CẦU (PASS)
+                    </>
+                  ) : (
+                    <>
+                      <XCircle className="w-4 h-4 shrink-0" /> CHƯA ĐẠT (≥ {result.passingScore} điểm)
+                    </>
+                  )}
+                </div>
               </div>
-              <div
-                className={`mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap ${
-                  result.passed
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    : 'bg-rose-50 text-rose-700 border border-rose-200'
-                }`}
-              >
-                {result.passed ? (
-                  <>
-                    <CheckCircle2 className="w-4 h-4 shrink-0" /> ĐẠT YÊU CẦU (PASS)
-                  </>
-                ) : (
-                  <>
-                    <XCircle className="w-4 h-4 shrink-0" /> CHƯA ĐẠT (≥ {result.passingScore} điểm)
-                  </>
-                )}
-              </div>
-            </div>
+            )}
           </div>
 
-          {/* Skills Breakdown Grid (động cho 2 kỹ năng HSK 1 hoặc 3 kỹ năng HSK 2) */}
+          {/* Skills Breakdown Grid (động cho 2, 3 hoặc 4 kỹ năng) */}
           <div
             className={`mt-6 pt-5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 ${
-              result.sections.length >= 3 ? 'lg:grid-cols-4' : 'md:grid-cols-3'
+              result.sections.length >= 4 ? 'lg:grid-cols-5' : result.sections.length >= 3 ? 'lg:grid-cols-4' : 'md:grid-cols-3'
             } gap-3.5 sm:gap-4`}
           >
             {result.sections.map((sec) => {
               const isListening = sec.skillType === 'LISTENING'
               const isWriting = sec.skillType === 'WRITING'
+              const isSpeaking = sec.skillType === 'SPEAKING'
               const pct = sec.maxScore > 0 ? Math.min(100, Math.round((sec.score / sec.maxScore) * 100)) : 0
               return (
                 <div key={sec.sectionId} className="bg-slate-50 p-3.5 sm:p-4 rounded-xl border border-slate-200">
@@ -346,6 +463,8 @@ export const Hsk30TakeExamPage: React.FC = () => {
                     <span className="flex items-center gap-1.5 font-semibold text-slate-700 truncate">
                       {isListening ? (
                         <Headphones className="w-4 h-4 text-sky-600 shrink-0" />
+                      ) : isSpeaking ? (
+                        <Mic className="w-4 h-4 text-rose-600 shrink-0" />
                       ) : isWriting ? (
                         <PenLine className="w-4 h-4 text-violet-600 shrink-0" />
                       ) : (
@@ -355,7 +474,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                     </span>
                     <span
                       className={`font-bold whitespace-nowrap tabular-nums ${
-                        isListening ? 'text-sky-700' : isWriting ? 'text-violet-700' : 'text-emerald-700'
+                        isListening ? 'text-sky-700' : isSpeaking ? 'text-rose-700' : isWriting ? 'text-violet-700' : 'text-emerald-700'
                       }`}
                     >
                       {sec.score} / {sec.maxScore}
@@ -364,7 +483,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                   <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden mt-2">
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${
-                        isListening ? 'bg-sky-500' : isWriting ? 'bg-violet-500' : 'bg-emerald-500'
+                        isListening ? 'bg-sky-500' : isSpeaking ? 'bg-rose-500' : isWriting ? 'bg-violet-500' : 'bg-emerald-500'
                       }`}
                       style={{ width: `${pct}%` }}
                     />
@@ -437,6 +556,8 @@ export const Hsk30TakeExamPage: React.FC = () => {
                   <div className="grid grid-cols-1 gap-3">
                     {p.questions.map((q) => {
                       const isSentencePart = isSentenceWritingFormatCode(p.formatCode)
+                      const isSpeakingPartReview = isSpeakingFormatCode(p.formatCode)
+                      const localReplayUrl = answers[q.questionId]?.localAudioUrl
                       const isPartialCredit =
                         Number(q.earnedPoints) > 0 && Number(q.earnedPoints) < Number(q.maxPoints)
                       return (
@@ -491,7 +612,49 @@ export const Hsk30TakeExamPage: React.FC = () => {
                         </div>
 
                         <div className="mt-3 pt-2 border-t border-slate-200/80 flex flex-wrap gap-3 sm:gap-4 text-xs">
-                          {isWritingFormatCode(p.formatCode) ? (
+                          {isSpeakingPartReview ? (
+                            <div className="w-full space-y-2">
+                              <div className="flex flex-wrap gap-3 sm:gap-4">
+                                <span className="text-slate-600">
+                                  Nội dung bạn đã nói:{' '}
+                                  <strong className={`text-sm ${q.correct ? 'text-emerald-700' : isPartialCredit ? 'text-amber-700' : 'text-rose-600'}`}>
+                                    {q.textAnswer || 'Chưa thu âm'}
+                                  </strong>
+                                </span>
+                                <span className="text-slate-600">
+                                  Câu mẫu / Gợi ý:{' '}
+                                  <strong className="text-sm text-emerald-700">
+                                    {q.correctText || q.acceptedAnswers?.[0] || '—'}
+                                  </strong>
+                                </span>
+                              </div>
+                              {q.pronunciationScore !== null && q.pronunciationScore !== undefined && (
+                                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                                  <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200">
+                                    Phát âm tổng: {q.pronunciationScore}/100
+                                  </span>
+                                  {q.accuracyScore !== null && q.accuracyScore !== undefined && (
+                                    <span className="px-2 py-0.5 rounded-md bg-white text-slate-700 border border-slate-200">
+                                      Chính xác: {q.accuracyScore}
+                                    </span>
+                                  )}
+                                  {q.fluencyScore !== null && q.fluencyScore !== undefined && (
+                                    <span className="px-2 py-0.5 rounded-md bg-white text-slate-700 border border-slate-200">
+                                      Lưu loát: {q.fluencyScore}
+                                    </span>
+                                  )}
+                                  {q.completenessScore !== null && q.completenessScore !== undefined && (
+                                    <span className="px-2 py-0.5 rounded-md bg-white text-slate-700 border border-slate-200">
+                                      Đầy đủ: {q.completenessScore}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              {localReplayUrl && (
+                                <audio controls src={localReplayUrl} className="w-full max-w-md h-8" />
+                              )}
+                            </div>
+                          ) : isWritingFormatCode(p.formatCode) ? (
                             <>
                               <span className="text-slate-600">
                                 Bài viết của bạn:{' '}
@@ -645,6 +808,10 @@ export const Hsk30TakeExamPage: React.FC = () => {
           <div className="flex flex-col sm:flex-row gap-1.5 p-1.5 bg-white rounded-2xl border border-slate-200 shadow-xs">
             {exam?.sections.map((sec) => {
               const isListeningSec = sec.name.includes('Nghe') || sec.name.includes('听力')
+              const isSpeakingSec =
+                sec.name.includes('Nói') ||
+                sec.name.includes('口语') ||
+                sec.parts.some((p) => isSpeakingFormatCode(p.formatCode))
               const isWritingSec =
                 sec.name.includes('Viết') ||
                 sec.name.includes('书写') ||
@@ -662,6 +829,8 @@ export const Hsk30TakeExamPage: React.FC = () => {
                 >
                   {isListeningSec ? (
                     <Headphones className="w-4 h-4 shrink-0" />
+                  ) : isSpeakingSec ? (
+                    <Mic className="w-4 h-4 shrink-0" />
                   ) : isWritingSec ? (
                     <PenLine className="w-4 h-4 shrink-0" />
                   ) : (
@@ -756,11 +925,13 @@ export const Hsk30TakeExamPage: React.FC = () => {
                     <div className="space-y-4">
                       {part.questions.map((question) => {
                         const isWritingPart = isWritingFormatCode(part.formatCode)
+                        const isSpeakingPart = isSpeakingFormatCode(part.formatCode)
                         const currentAnswer = answers[question.questionId]
                         const hasAnswer = Boolean(
                           currentAnswer?.selectedKey ||
                             currentAnswer?.selectedOptionId ||
-                            currentAnswer?.textAnswer?.trim()
+                            currentAnswer?.textAnswer?.trim() ||
+                            currentAnswer?.speakingVerificationToken
                         )
 
                         return (
@@ -1023,6 +1194,39 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                 )}
                               </div>
                             )}
+                            {/* Format 5: Speaking Recorder (HSK 3 SPEAK_REPEAT / SPEAK_PICTURE_DESC / SPEAK_OPEN_RESPONSE) */}
+                            {isSpeakingPart && user && (
+                              <div className="space-y-3 pt-1">
+                                {question.imageUrl && (
+                                  <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-2 flex items-center justify-center overflow-hidden">
+                                    <img
+                                      src={question.imageUrl}
+                                      alt={`Tranh đề bài Câu ${question.questionNumber}`}
+                                      className="max-h-64 w-auto object-contain rounded-lg"
+                                    />
+                                  </div>
+                                )}
+                                <SpeakingQuestionRecorder
+                                  examId={examId}
+                                  questionId={question.questionId}
+                                  questionNumber={question.questionNumber}
+                                  formatCode={part.formatCode}
+                                  prepSeconds={question.prepSeconds ?? 0}
+                                  speakSeconds={question.speakSeconds ?? 10}
+                                  token={user.token}
+                                  recorded={
+                                    currentAnswer?.speakingVerificationToken
+                                      ? {
+                                          transcript: currentAnswer.speakingTranscript,
+                                          pronunciationScore: currentAnswer.speakingPronunciationScore,
+                                          localAudioUrl: currentAnswer.localAudioUrl,
+                                        }
+                                      : undefined
+                                  }
+                                  onRecorded={(payload) => handleSpeakingRecorded(question.questionId, payload)}
+                                />
+                              </div>
+                            )}
                           </div>
                         )
                       })}
@@ -1062,6 +1266,10 @@ export const Hsk30TakeExamPage: React.FC = () => {
                 const firstNum = secQuestions[0].questionNumber
                 const lastNum = secQuestions[secQuestions.length - 1].questionNumber
                 const isListeningSec = sec.name.toLowerCase().includes('nghe') || sec.name.includes('听力')
+                const isSpeakingSec =
+                  sec.name.toLowerCase().includes('nói') ||
+                  sec.name.includes('口语') ||
+                  sec.parts.some((p) => isSpeakingFormatCode(p.formatCode))
                 const isWritingSec =
                   sec.name.toLowerCase().includes('viết') ||
                   sec.name.includes('书写') ||
@@ -1075,13 +1283,17 @@ export const Hsk30TakeExamPage: React.FC = () => {
                       className={`text-xs font-semibold flex items-center gap-1 whitespace-nowrap ${
                         isListeningSec
                           ? 'text-sky-700'
-                          : isWritingSec
-                          ? 'text-violet-700'
-                          : 'text-emerald-700'
+                          : isSpeakingSec
+                            ? 'text-rose-700'
+                            : isWritingSec
+                              ? 'text-violet-700'
+                              : 'text-emerald-700'
                       }`}
                     >
                       {isListeningSec ? (
                         <Headphones className="w-3.5 h-3.5 shrink-0" />
+                      ) : isSpeakingSec ? (
+                        <Mic className="w-3.5 h-3.5 shrink-0" />
                       ) : isWritingSec ? (
                         <PenLine className="w-3.5 h-3.5 shrink-0" />
                       ) : (
@@ -1095,7 +1307,10 @@ export const Hsk30TakeExamPage: React.FC = () => {
                       {secQuestions.map((q) => {
                         const ans = answers[q.questionId]
                         const isAnswered = Boolean(
-                          ans?.selectedKey || ans?.selectedOptionId || ans?.textAnswer?.trim()
+                          ans?.selectedKey ||
+                            ans?.selectedOptionId ||
+                            ans?.textAnswer?.trim() ||
+                            ans?.speakingVerificationToken
                         )
                         return (
                           <button

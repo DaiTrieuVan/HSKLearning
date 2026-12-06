@@ -581,13 +581,14 @@ export const ExerciseManagementPage: React.FC = () => {
     setCreatingTemplate(true)
     setErrorMessage(null)
     try {
-      const isHsk2 = templateLevel === 2
+      const timeLimitMinutes = templateLevel === 3 ? 73 : templateLevel === 2 ? 60 : 40
+      const passingScore = templateLevel >= 2 ? 180 : 120
       const created = await createHsk30ExamFromTemplate(
         {
           hskLevel: templateLevel,
           title: templateTitle.trim(),
-          timeLimitMinutes: isHsk2 ? 60 : 40,
-          passingScore: isHsk2 ? 180 : 120,
+          timeLimitMinutes,
+          passingScore,
           prefillSampleContent: templateLevel === 1 ? templatePrefillSample : false,
           difficultyLevel: templateDifficulty,
         },
@@ -747,7 +748,7 @@ export const ExerciseManagementPage: React.FC = () => {
                         createMode === 'HSK_TEMPLATE' ? 'text-emerald-50' : 'text-slate-500'
                       }`}
                     >
-                      Sẵn khung chuẩn HSK 1 &amp; HSK 2 (3.0) · tự do thêm/bớt câu tùy chỉnh
+                      Sẵn khung chuẩn HSK 1, HSK 2 &amp; HSK 3 (3.0) · tự do thêm/bớt câu tùy chỉnh
                     </div>
                   </div>
                 </button>
@@ -794,7 +795,13 @@ export const ExerciseManagementPage: React.FC = () => {
                         Khởi tạo từ mẫu đề chuẩn HSK 3.0
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Đề tạo ra ở chế độ riêng tư của bạn và chỉ hiển thị cho học sinh khi bạn giao vào lớp. Bạn có thể giữ nguyên khung chuẩn ({templateLevel === 2 ? '60 câu · 3 kỹ năng' : '40 câu · 2 kỹ năng'}) hoặc tự do thêm/xóa câu hỏi trong trình biên tập.
+                        Đề tạo ra ở chế độ riêng tư của bạn và chỉ hiển thị cho học sinh khi bạn giao vào lớp. Bạn có thể giữ nguyên khung chuẩn (
+                        {templateLevel === 3
+                          ? '70 câu · 3 kỹ năng'
+                          : templateLevel === 2
+                            ? '60 câu · 3 kỹ năng'
+                            : '40 câu · 2 kỹ năng'}
+                        ) hoặc tự do thêm/xóa câu hỏi trong trình biên tập.
                       </p>
                     </div>
                   </div>
@@ -815,7 +822,7 @@ export const ExerciseManagementPage: React.FC = () => {
                     </label>
                     <div className="flex items-center gap-2">
                       {[1, 2, 3].map((lvl) => {
-                        const supported = lvl === 1 || lvl === 2
+                        const supported = lvl === 1 || lvl === 2 || lvl === 3
                         return (
                           <button
                             key={lvl}
@@ -846,9 +853,11 @@ export const ExerciseManagementPage: React.FC = () => {
                       value={templateTitle}
                       onChange={(e) => setTemplateTitle(e.target.value)}
                       placeholder={
-                        templateLevel === 2
-                          ? 'VD: Kiểm tra giữa kỳ HSK 2 - Lớp K12'
-                          : 'VD: Kiểm tra giữa kỳ HSK 1 - Lớp K12'
+                        templateLevel === 3
+                          ? 'VD: Kiểm tra giữa kỳ HSK 3 - Lớp K12'
+                          : templateLevel === 2
+                            ? 'VD: Kiểm tra giữa kỳ HSK 2 - Lớp K12'
+                            : 'VD: Kiểm tra giữa kỳ HSK 1 - Lớp K12'
                       }
                       className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
@@ -920,7 +929,7 @@ export const ExerciseManagementPage: React.FC = () => {
                       </p>
                     </button>
                   </div>
-                ) : (
+                ) : templateLevel === 2 ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                     <div className="p-3.5 rounded-xl border border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400 text-left">
                       <div className="text-xs font-extrabold text-slate-900">
@@ -949,6 +958,46 @@ export const ExerciseManagementPage: React.FC = () => {
                             <span>Đọc</span>
                           </div>
                           <div className="text-slate-600 font-semibold mt-0.5">25 câu · 100đ</div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-white border border-slate-200/80">
+                          <div className="flex items-center gap-1 font-bold text-violet-700">
+                            <PenLine className="w-3.5 h-3.5 shrink-0" />
+                            <span>Viết</span>
+                          </div>
+                          <div className="text-slate-600 font-semibold mt-0.5">10 câu · 100đ</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div className="p-3.5 rounded-xl border border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400 text-left">
+                      <div className="text-xs font-extrabold text-slate-900">
+                        Khung đề trống sẵn 11 nhóm phần / 70 câu (Chuẩn HSK 3 · 3.0)
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                        Gồm 6 kho ghép 6 ô A–F (Nghe 1–10, Đọc 31–50), đọc hiểu ngắn và Phần Viết 10 câu (Điền chữ theo Pinyin 61–65 + Đặt câu với từ cho sẵn 66–70 chấm điểm thành phần bằng AI).
+                      </p>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
+                      <div className="text-xs font-extrabold text-slate-800">
+                        Phân bổ khung chuẩn HSK 3 Thi viết (73 phút · 300 điểm · Đạt ≥ 180)
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-[11px]">
+                        <div className="p-2 rounded-lg bg-white border border-slate-200/80">
+                          <div className="flex items-center gap-1 font-bold text-sky-700">
+                            <Headphones className="w-3.5 h-3.5 shrink-0" />
+                            <span>Nghe</span>
+                          </div>
+                          <div className="text-slate-600 font-semibold mt-0.5">30 câu · 100đ</div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-white border border-slate-200/80">
+                          <div className="flex items-center gap-1 font-bold text-emerald-700">
+                            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                            <span>Đọc</span>
+                          </div>
+                          <div className="text-slate-600 font-semibold mt-0.5">30 câu · 100đ</div>
                         </div>
                         <div className="p-2 rounded-lg bg-white border border-slate-200/80">
                           <div className="flex items-center gap-1 font-bold text-violet-700">

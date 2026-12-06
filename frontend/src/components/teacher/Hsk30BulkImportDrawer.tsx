@@ -247,7 +247,7 @@ export const Hsk30BulkImportDrawer: React.FC<Hsk30BulkImportDrawerProps> = ({
           } else if (target.kind === 'OPTION_IMAGE') {
             optionImageByQuestionAndLabel[`${target.questionNumber}:${target.optionLabel}`] = uploadedUrl
           } else {
-            sharedPoolImageByFormatAndKey[`${target.formatCode}:${target.optionKey}`] = uploadedUrl
+            sharedPoolImageByFormatAndKey[`${target.poolKey}:${target.optionKey}`] = uploadedUrl
           }
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : 'Lỗi tải tệp'

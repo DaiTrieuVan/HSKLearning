@@ -19,6 +19,10 @@ export function isWritingFormatCode(formatCode?: string | null): boolean {
   return Boolean(formatCode && formatCode.toUpperCase().startsWith('WRITE_'))
 }
 
+export function isSentenceWritingFormatCode(formatCode?: string | null): boolean {
+  return Boolean(formatCode && formatCode.toUpperCase() === 'WRITE_SENTENCE_MAKE')
+}
+
 export interface Hsk30QuestionItem {
   questionId: number
   questionNumber: number

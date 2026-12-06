@@ -27,6 +27,7 @@ import {
 import { useAuth } from '../../context/AuthContext'
 import {
   getHsk30ExamDetail,
+  isSentenceWritingFormatCode,
   isWritingFormatCode,
   updateHsk30Exam,
   EXAM_DIFFICULTY_OPTIONS,
@@ -55,6 +56,7 @@ const FORMAT_LABELS: Record<string, string> = {
   READ_COMPREHENSION: 'Đọc 1–2 câu · Chọn A/B/C',
   WRITE_HANZI_FILL: 'Viết · Điền chữ Hán vào chỗ trống',
   WRITE_HANZI_CONTEXT: 'Viết · Chữ Hán theo Pinyin & ngữ cảnh',
+  WRITE_SENTENCE_MAKE: 'Viết · Đặt câu hoàn chỉnh với từ cho sẵn',
 }
 
 function splitWritingAnswers(raw?: string | null): string[] {
@@ -284,7 +286,7 @@ export const Hsk30ExamEditorPage: React.FC = () => {
 
     setExam((prev) => {
       if (!prev) return prev
-      const fallbackPoints = isWriting ? 10 : prev.hskLevel === 2 ? 4 : 5
+      const fallbackPoints = isWriting ? 10 : prev.hskLevel === 3 ? 3.33 : prev.hskLevel === 2 ? 4 : 5
       const updated: Hsk30ExamDetail = {
         ...prev,
         sections: prev.sections.map((sec) => ({
@@ -370,22 +372,25 @@ export const Hsk30ExamEditorPage: React.FC = () => {
       const nextSections = prev.sections.map((sec) => ({
         ...sec,
         parts: sec.parts.map((part) => {
-          // 1. Merge Shared Pool (A-F) cho 4 phần kho chung
+          // 1. Merge Shared Pool (A-F) cho các phần kho chung (hỗ trợ cả khóa formatCode#partNumber của HSK 3 và formatCode của HSK 1/2)
           let nextShared = part.sharedOptions
-          const hasPoolExcel = Boolean(excelPoolByFormat[part.formatCode]?.length)
-          const hasPoolMedia = Object.keys(imported.sharedPoolImageByFormatAndKey).some((k) =>
-            k.startsWith(`${part.formatCode}:`)
+          const indexedPoolKey = `${part.formatCode}#${part.partNumber}`
+          const matchedExcelRows = excelPoolByFormat[indexedPoolKey] || excelPoolByFormat[part.formatCode] || []
+          const hasPoolExcel = matchedExcelRows.length > 0
+          const hasPoolMedia = Object.keys(imported.sharedPoolImageByFormatAndKey).some(
+            (k) => k.startsWith(`${indexedPoolKey}:`) || k.startsWith(`${part.formatCode}:`)
           )
           if (hasPoolExcel || hasPoolMedia) {
             const existingMap = new Map<string, Hsk30SharedOptionItem>()
             ;(part.sharedOptions || []).forEach((s) => existingMap.set(s.key.toUpperCase(), { ...s }))
-            const excelRows = excelPoolByFormat[part.formatCode] || []
-            const excelMap = new Map(excelRows.map((r) => [r.key.toUpperCase(), r]))
+            const excelMap = new Map(matchedExcelRows.map((r) => [r.key.toUpperCase(), r]))
 
             nextShared = (['A', 'B', 'C', 'D', 'E', 'F'] as const).map((k) => {
               const curr: Hsk30SharedOptionItem = existingMap.get(k) || { key: k }
               const exRow = excelMap.get(k)
-              const uploadedImg = imported.sharedPoolImageByFormatAndKey[`${part.formatCode}:${k}`]
+              const uploadedImg =
+                imported.sharedPoolImageByFormatAndKey[`${indexedPoolKey}:${k}`] ??
+                imported.sharedPoolImageByFormatAndKey[`${part.formatCode}:${k}`]
               if (exRow || uploadedImg) updatedCount++
               const isImagePool =
                 part.formatCode === 'LISTEN_IMAGE_MATCH' || part.formatCode === 'READ_IMAGE_MATCH'
@@ -496,7 +501,7 @@ export const Hsk30ExamEditorPage: React.FC = () => {
     try {
       const partsPayload = flatParts.map(({ part }) => {
         const isWritingPart = isWritingFormatCode(part.formatCode)
-        const fallbackPts = isWritingPart ? 10 : exam.hskLevel === 2 ? 4 : 5
+        const fallbackPts = isWritingPart ? 10 : exam.hskLevel === 3 ? 3.33 : exam.hskLevel === 2 ? 4 : 5
         return {
           groupId: part.groupId,
           title: part.title,
@@ -534,8 +539,9 @@ export const Hsk30ExamEditorPage: React.FC = () => {
         {
           title: exam.title.trim(),
           description: exam.description?.trim() || null,
-          timeLimitMinutes: Number(exam.timeLimitMinutes) || (exam.hskLevel === 2 ? 60 : 40),
-          passingScore: Number(exam.passingScore) || (exam.hskLevel === 2 ? 180 : 120),
+          timeLimitMinutes:
+            Number(exam.timeLimitMinutes) || (exam.hskLevel === 3 ? 73 : exam.hskLevel === 2 ? 60 : 40),
+          passingScore: Number(exam.passingScore) || (exam.hskLevel >= 2 ? 180 : 120),
           status: targetStatus,
           difficultyLevel: exam.difficultyLevel || 'STANDARD',
           parts: partsPayload,
@@ -1184,13 +1190,15 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                             <label className="block text-[11px] font-bold text-slate-600">
                               {isListeningPart
                                 ? 'Nội dung băng nghe / Câu hỏi (nhấn Enter để xuống dòng)'
+                                : isSentenceWritingFormatCode(activePart.formatCode)
+                                ? 'Từ / cấu trúc cho sẵn để đặt câu'
                                 : isWritingPart
                                 ? 'Câu chữ Hán có chỗ trống'
                                 : activePart.formatCode === 'READ_WORD_BANK'
                                 ? 'Câu có chỗ trống (dùng ______ cho chỗ trống)'
                                 : 'Nội dung câu (chữ Hán · hỗ trợ xuống dòng)'}
                             </label>
-                            {isWritingPart && (
+                            {isWritingPart && !isSentenceWritingFormatCode(activePart.formatCode) && (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1223,10 +1231,12 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                             placeholder={
                               isListeningPart
                                 ? 'VD:\n男：王小姐，你每天几点起床？\n女：我每天早上六点起床。\n问：王小姐每天几点起床？'
+                                : isSentenceWritingFormatCode(activePart.formatCode)
+                                ? 'VD: 决定 (hoặc cấu trúc: 虽然……但是……)'
                                 : activePart.formatCode === 'WRITE_HANZI_CONTEXT'
                                 ? 'VD: 你想喝（　　　）还是喝咖啡？'
                                 : isWritingPart
-                                ? 'VD: 儿子，（　　　）完手再吃苹果吧。'
+                                ? 'VD: 咱们一会儿（dǎ）车回家吧。'
                                 : activePart.formatCode === 'READ_WORD_BANK'
                                 ? 'VD: 今天认识你，我非常______。'
                                 : `Nhập nội dung câu ${q.questionNumber}...`
@@ -1238,11 +1248,13 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                         <div>
                           <div className="flex items-center justify-between gap-2 mb-1">
                             <label className="block text-[11px] font-bold text-slate-600">
-                              {isWritingPart
+                              {isSentenceWritingFormatCode(activePart.formatCode)
+                                ? 'Pinyin từ cho sẵn (tùy chọn · có thể bỏ trống)'
+                                : isWritingPart
                                 ? 'Pinyin đi kèm (tùy chọn · có thể bỏ trống)'
                                 : 'Pinyin (tùy chọn · hỗ trợ xuống dòng)'}
                             </label>
-                            {isWritingPart && (
+                            {isWritingPart && !isSentenceWritingFormatCode(activePart.formatCode) && (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1273,7 +1285,9 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                               }))
                             }
                             placeholder={
-                              activePart.formatCode === 'WRITE_HANZI_CONTEXT'
+                              isSentenceWritingFormatCode(activePart.formatCode)
+                                ? 'VD: juédìng (có thể bỏ trống)'
+                                : activePart.formatCode === 'WRITE_HANZI_CONTEXT'
                                 ? 'VD: Nǐ xiǎng hē ( ______ ) háishi hē kāfēi? (bỏ trống nếu không cần)'
                                 : isWritingPart
                                 ? 'Có thể bỏ trống, hoặc nhập dòng Pinyin gợi ý...'
@@ -1284,15 +1298,24 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* DẠNG 4: PHẦN VIẾT — ĐÁP ÁN CHỮ HÁN ĐÚNG (HỖ TRỢ NHIỀU ĐÁP ÁN NGĂN CÁCH BỞI |) */}
+                      {/* DẠNG 4: PHẦN VIẾT — ĐÁP ÁN CHỮ HÁN / CÂU MẪU THAM KHẢO */}
                       {isWritingPart && (
                         <div className="p-3 rounded-xl bg-violet-50/50 border border-violet-200/80 space-y-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <label className="text-[11px] font-extrabold text-violet-900">
-                              Đáp án chữ Hán đúng <span className="text-rose-500">*</span>
+                              {isSentenceWritingFormatCode(activePart.formatCode)
+                                ? 'Câu mẫu tham khảo (cho AI chấm điểm thành phần)'
+                                : 'Đáp án chữ Hán đúng'}{' '}
+                              <span className="text-rose-500">*</span>
                             </label>
                             <span className="text-[11px] text-violet-700">
-                              Nhiều đáp án hợp lệ ngăn cách bằng dấu <code className="px-1 rounded bg-white border border-violet-200 font-bold">|</code> (VD: 茶|绿茶)
+                              {isSentenceWritingFormatCode(activePart.formatCode)
+                                ? 'Nhiều câu mẫu ngăn cách bằng dấu | (thí sinh tự do đặt câu khác đúng ngữ pháp)'
+                                : (
+                                  <>
+                                    Nhiều đáp án hợp lệ ngăn cách bằng dấu <code className="px-1 rounded bg-white border border-violet-200 font-bold">|</code> (VD: 茶|绿茶)
+                                  </>
+                                )}
                             </span>
                           </div>
                           <input
@@ -1307,7 +1330,11 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                                 acceptedAnswers: splitWritingAnswers(rawVal),
                               }))
                             }}
-                            placeholder="VD: 茶 (hoặc nhiều đáp án: 茶|绿茶)"
+                            placeholder={
+                              isSentenceWritingFormatCode(activePart.formatCode)
+                                ? 'VD: 我决定明天去北京旅游。'
+                                : 'VD: 茶 (hoặc nhiều đáp án: 茶|绿茶)'
+                            }
                             className="w-full px-3 py-2 text-sm sm:text-base font-bold rounded-xl border border-violet-200 bg-white focus:outline-none focus:ring-2 focus:ring-violet-500 text-slate-900"
                           />
                           {parsedWritingAnswers.length > 0 && (
@@ -1351,9 +1378,13 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                               </span>
                             </button>
                             <span className="text-[11px] text-slate-500">
-                              {q.aiFlexibleGrading !== false
-                                ? 'Nếu học sinh điền từ khác nhưng vẫn hợp ngữ cảnh (VD: 水, 牛奶), AI sẽ đánh giá & ghi nhận xét.'
-                                : 'Bỏ qua AI — chỉ tính điểm khi khớp chính xác danh sách đáp án ở trên.'}
+                              {isSentenceWritingFormatCode(activePart.formatCode)
+                                ? q.aiFlexibleGrading !== false
+                                  ? 'AI tự chấm điểm thành phần (0–10đ) theo từ cho sẵn, ngữ pháp và độ tự nhiên kèm nhận xét tiếng Việt.'
+                                  : 'Bỏ qua AI — chỉ tính điểm khi khớp chính xác câu mẫu ở trên.'
+                                : q.aiFlexibleGrading !== false
+                                  ? 'Nếu học sinh điền từ khác nhưng vẫn hợp ngữ cảnh (VD: 水, 牛奶), AI sẽ đánh giá & ghi nhận xét.'
+                                  : 'Bỏ qua AI — chỉ tính điểm khi khớp chính xác danh sách đáp án ở trên.'}
                             </span>
                           </div>
                         </div>

@@ -22,6 +22,7 @@ import {
   Headphones,
   BookOpen,
   PenLine,
+  Mic,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
@@ -69,6 +70,7 @@ export const ExerciseManagementPage: React.FC = () => {
   const [createMode, setCreateMode] = useState<'BANK' | 'HSK_TEMPLATE'>('BANK')
   const [templateLevel, setTemplateLevel] = useState<number>(1)
   const [templateDifficulty, setTemplateDifficulty] = useState<ExamDifficultyLevel>('STANDARD')
+  const [templateIncludeSpeaking, setTemplateIncludeSpeaking] = useState<boolean>(true)
   const [templateTitle, setTemplateTitle] = useState<string>('Đề thi thử HSK 1 - Chuẩn 3.0')
   const [templatePrefillSample, setTemplatePrefillSample] = useState<boolean>(false)
   const [creatingTemplate, setCreatingTemplate] = useState<boolean>(false)
@@ -581,7 +583,8 @@ export const ExerciseManagementPage: React.FC = () => {
     setCreatingTemplate(true)
     setErrorMessage(null)
     try {
-      const timeLimitMinutes = templateLevel === 3 ? 73 : templateLevel === 2 ? 60 : 40
+      const isHsk3Full = templateLevel === 3 && templateIncludeSpeaking
+      const timeLimitMinutes = isHsk3Full ? 98 : templateLevel === 3 ? 73 : templateLevel === 2 ? 60 : 40
       const passingScore = templateLevel >= 2 ? 180 : 120
       const created = await createHsk30ExamFromTemplate(
         {
@@ -591,6 +594,7 @@ export const ExerciseManagementPage: React.FC = () => {
           passingScore,
           prefillSampleContent: templateLevel === 1 ? templatePrefillSample : false,
           difficultyLevel: templateDifficulty,
+          includeSpeaking: templateLevel === 3 ? templateIncludeSpeaking : false,
         },
         user.token
       )
@@ -797,7 +801,9 @@ export const ExerciseManagementPage: React.FC = () => {
                       <p className="text-xs text-slate-500 mt-0.5">
                         Đề tạo ra ở chế độ riêng tư của bạn và chỉ hiển thị cho học sinh khi bạn giao vào lớp. Bạn có thể giữ nguyên khung chuẩn (
                         {templateLevel === 3
-                          ? '70 câu · 3 kỹ năng'
+                          ? templateIncludeSpeaking
+                            ? '85 câu · 4 kỹ năng gồm Bài Nói'
+                            : '70 câu · 3 kỹ năng Thi viết'
                           : templateLevel === 2
                             ? '60 câu · 3 kỹ năng'
                             : '40 câu · 2 kỹ năng'}
@@ -970,43 +976,74 @@ export const ExerciseManagementPage: React.FC = () => {
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                    <div className="p-3.5 rounded-xl border border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400 text-left">
-                      <div className="text-xs font-extrabold text-slate-900">
-                        Khung đề trống sẵn 11 nhóm phần / 70 câu (Chuẩn HSK 3 · 3.0)
-                      </div>
-                      <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                        Gồm 6 kho ghép 6 ô A–F (Nghe 1–10, Đọc 31–50), đọc hiểu ngắn và Phần Viết 10 câu (Điền chữ theo Pinyin 61–65 + Đặt câu với từ cho sẵn 66–70 chấm điểm thành phần bằng AI).
-                      </p>
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      <button
+                        type="button"
+                        onClick={() => setTemplateIncludeSpeaking(true)}
+                        className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                          templateIncludeSpeaking
+                            ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold text-slate-900">
+                          HSK 3 Đầy đủ 4 kỹ năng — 85 câu / 98 phút (Khuyên dùng)
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                          Gồm Thi viết 70 câu (300đ · Đạt ≥ 180) + Bài Nói cấp 3 gồm 15 câu (8 nhắc lại, 5 nhìn tranh, 2 trả lời mở · 100đ · Đạt ≥ 60).
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setTemplateIncludeSpeaking(false)}
+                        className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                          !templateIncludeSpeaking
+                            ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold text-slate-900">
+                          HSK 3 Chỉ Thi viết 3 kỹ năng — 70 câu / 73 phút
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                          Phù hợp kiểm tra lớp không dùng micro: Nghe 30 câu + Đọc 30 câu + Viết 10 câu (gồm Đặt câu AI Rubric · 300đ · Đạt ≥ 180).
+                        </p>
+                      </button>
                     </div>
 
-                    <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
-                      <div className="text-xs font-extrabold text-slate-800">
-                        Phân bổ khung chuẩn HSK 3 Thi viết (73 phút · 300 điểm · Đạt ≥ 180)
+                    <div className={`grid grid-cols-2 ${templateIncludeSpeaking ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2 text-[11px]`}>
+                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+                        <div className="flex items-center gap-1 font-bold text-sky-700">
+                          <Headphones className="w-3.5 h-3.5 shrink-0" />
+                          <span>Nghe</span>
+                        </div>
+                        <div className="text-slate-600 font-semibold mt-0.5">30 câu · 100đ</div>
                       </div>
-                      <div className="grid grid-cols-3 gap-2 text-[11px]">
-                        <div className="p-2 rounded-lg bg-white border border-slate-200/80">
-                          <div className="flex items-center gap-1 font-bold text-sky-700">
-                            <Headphones className="w-3.5 h-3.5 shrink-0" />
-                            <span>Nghe</span>
-                          </div>
-                          <div className="text-slate-600 font-semibold mt-0.5">30 câu · 100đ</div>
+                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+                        <div className="flex items-center gap-1 font-bold text-emerald-700">
+                          <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                          <span>Đọc</span>
                         </div>
-                        <div className="p-2 rounded-lg bg-white border border-slate-200/80">
-                          <div className="flex items-center gap-1 font-bold text-emerald-700">
-                            <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                            <span>Đọc</span>
-                          </div>
-                          <div className="text-slate-600 font-semibold mt-0.5">30 câu · 100đ</div>
-                        </div>
-                        <div className="p-2 rounded-lg bg-white border border-slate-200/80">
-                          <div className="flex items-center gap-1 font-bold text-violet-700">
-                            <PenLine className="w-3.5 h-3.5 shrink-0" />
-                            <span>Viết</span>
-                          </div>
-                          <div className="text-slate-600 font-semibold mt-0.5">10 câu · 100đ</div>
-                        </div>
+                        <div className="text-slate-600 font-semibold mt-0.5">30 câu · 100đ</div>
                       </div>
+                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+                        <div className="flex items-center gap-1 font-bold text-violet-700">
+                          <PenLine className="w-3.5 h-3.5 shrink-0" />
+                          <span>Viết</span>
+                        </div>
+                        <div className="text-slate-600 font-semibold mt-0.5">10 câu · 100đ</div>
+                      </div>
+                      {templateIncludeSpeaking && (
+                        <div className="p-2 rounded-lg bg-rose-50/60 border border-rose-200/80">
+                          <div className="flex items-center gap-1 font-bold text-rose-700">
+                            <Mic className="w-3.5 h-3.5 shrink-0" />
+                            <span>Nói (口语)</span>
+                          </div>
+                          <div className="text-slate-600 font-semibold mt-0.5">15 câu · 100đ</div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}

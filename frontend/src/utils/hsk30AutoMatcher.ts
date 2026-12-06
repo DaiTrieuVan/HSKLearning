@@ -8,6 +8,12 @@ export type MediaSlotTarget =
       slotKey: string
     }
   | {
+      kind: 'QUESTION_IMAGE'
+      questionNumber: number
+      label: string
+      slotKey: string
+    }
+  | {
       kind: 'OPTION_IMAGE'
       questionNumber: number
       optionLabel: 'A' | 'B' | 'C'
@@ -90,12 +96,25 @@ export function buildSlotOptions(exam: Hsk30ExamDetail): MediaSlotTarget[] {
       }
 
       for (const q of part.questions) {
-        if (isListeningSec || part.formatCode.startsWith('LISTEN')) {
+        if (
+          isListeningSec ||
+          part.formatCode.startsWith('LISTEN') ||
+          part.formatCode === 'SPEAK_REPEAT' ||
+          part.formatCode === 'SPEAK_OPEN_RESPONSE'
+        ) {
           slots.push({
             kind: 'QUESTION_AUDIO',
             questionNumber: q.questionNumber,
             label: `Audio Câu ${q.questionNumber}`,
             slotKey: `AUDIO:${q.questionNumber}`,
+          })
+        }
+        if (part.formatCode === 'SPEAK_PICTURE_DESC') {
+          slots.push({
+            kind: 'QUESTION_IMAGE',
+            questionNumber: q.questionNumber,
+            label: `Ảnh đề Nói Câu ${q.questionNumber}`,
+            slotKey: `QIMG:${q.questionNumber}`,
           })
         }
         if (part.formatCode === 'LISTEN_IMAGE_3') {
@@ -136,7 +155,11 @@ export function autoMatchExamFiles(
         excelFilenameToSlot.set(normalizeForLookup(q.audioFileName), `AUDIO:${q.questionNumber}`)
       }
       if (q.imageAFileName) {
-        excelFilenameToSlot.set(normalizeForLookup(q.imageAFileName), `OPT:${q.questionNumber}:A`)
+        const qImgKey = `QIMG:${q.questionNumber}`
+        excelFilenameToSlot.set(
+          normalizeForLookup(q.imageAFileName),
+          slotByKey.has(qImgKey) ? qImgKey : `OPT:${q.questionNumber}:A`
+        )
       }
       if (q.imageBFileName) {
         excelFilenameToSlot.set(normalizeForLookup(q.imageBFileName), `OPT:${q.questionNumber}:B`)
@@ -305,6 +328,15 @@ function inferSlotKeyFromPath(
     const optLabel = optMatch[2].toUpperCase()
     if (qNum >= 1) {
       return `OPT:${qNum}:${optLabel}`
+    }
+  }
+
+  // 5) Single prompt image for Speaking Picture Description (e.g. 79.jpg, q79.png, cau79.webp, noi79.jpg)
+  const qImgMatch = base.match(/^(?:(?:q|cau|img|tranh|noi|speak)[_\-\s]*)?0*(\d{1,3})$/i)
+  if (qImgMatch) {
+    const qNum = parseInt(qImgMatch[1], 10)
+    if (qNum >= 1) {
+      return `QIMG:${qNum}`
     }
   }
 

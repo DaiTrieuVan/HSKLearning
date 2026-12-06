@@ -18,6 +18,7 @@ import {
   Clock,
   Headphones,
   PenLine,
+  Mic,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
@@ -59,6 +60,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
   const [showTemplateCreator, setShowTemplateCreator] = useState<boolean>(false)
   const [createLevel, setCreateLevel] = useState<number>(1)
   const [createDifficulty, setCreateDifficulty] = useState<ExamDifficultyLevel>('STANDARD')
+  const [createIncludeSpeaking, setCreateIncludeSpeaking] = useState<boolean>(true)
   const [newExamTitle, setNewExamTitle] = useState<string>('Đề thi thử HSK 1 - Chuẩn 3.0')
   const [prefillSample, setPrefillSample] = useState<boolean>(false)
   const [isCreatingTemplate, setIsCreatingTemplate] = useState<boolean>(false)
@@ -166,7 +168,8 @@ export const Hsk30ExamManagementPage: React.FC = () => {
     setError(null)
     setSuccessMessage(null)
     try {
-      const timeLimitMinutes = createLevel === 3 ? 73 : createLevel === 2 ? 60 : 40
+      const isHsk3Full = createLevel === 3 && createIncludeSpeaking
+      const timeLimitMinutes = isHsk3Full ? 98 : createLevel === 3 ? 73 : createLevel === 2 ? 60 : 40
       const passingScore = createLevel >= 2 ? 180 : 120
       const created = await createHsk30ExamFromTemplate(
         {
@@ -176,6 +179,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
           passingScore,
           prefillSampleContent: createLevel === 1 ? prefillSample : false,
           difficultyLevel: createDifficulty,
+          includeSpeaking: createLevel === 3 ? createIncludeSpeaking : false,
         },
         user.token
       )
@@ -331,7 +335,9 @@ export const Hsk30ExamManagementPage: React.FC = () => {
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {createLevel === 3
-                    ? 'Tạo sẵn 3 kỹ năng Thi viết (Nghe 30 câu + Đọc 30 câu + Viết 10 câu gồm Đặt câu AI), 11 nhóm phần và 70 khung câu hỏi.'
+                    ? createIncludeSpeaking
+                      ? 'Tạo sẵn 4 kỹ năng đầy đủ (Nghe 30 + Đọc 30 + Viết 10 + Bài Nói 15 câu), 14 nhóm phần và 85 khung câu hỏi.'
+                      : 'Tạo sẵn 3 kỹ năng Thi viết (Nghe 30 câu + Đọc 30 câu + Viết 10 câu gồm Đặt câu AI), 11 nhóm phần và 70 khung câu hỏi.'
                     : createLevel === 2
                       ? 'Tạo sẵn 3 kỹ năng (Nghe 25 câu + Đọc 25 câu + Viết 10 câu), 10 phần nhỏ và 60 khung câu hỏi — bạn chỉ cần thêm ảnh, audio và nội dung.'
                       : 'Tạo sẵn 2 kỹ năng (Nghe 20 câu + Đọc 20 câu), 8 phần nhỏ và 40 khung câu hỏi — bạn chỉ cần thêm ảnh, audio và hoàn thiện nội dung.'}
@@ -502,42 +508,74 @@ export const Hsk30ExamManagementPage: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-3.5 rounded-xl border border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400 text-left">
-                <div className="text-xs font-extrabold text-slate-900">
-                  Khung đề trống sẵn 11 nhóm phần / 70 câu (Chuẩn HSK 3 · 3.0)
-                </div>
-                <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                  Gồm 6 kho ghép 6 ô A–F, đọc hiểu ngắn và Phần Viết 10 câu (Điền chữ theo Pinyin 61–65 + Đặt câu với từ cho sẵn 66–70 chấm điểm thành phần bằng AI).
-                </p>
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <button
+                  type="button"
+                  onClick={() => setCreateIncludeSpeaking(true)}
+                  className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                    createIncludeSpeaking
+                      ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-xs font-extrabold text-slate-900">
+                    HSK 3 Đầy đủ 4 kỹ năng — 85 câu / 98 phút (Khuyên dùng)
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                    Gồm Thi viết 70 câu (300đ · Đạt ≥ 180) + Bài Nói cấp 3 gồm 15 câu (8 nhắc lại, 5 nhìn tranh, 2 trả lời mở · 100đ · Đạt ≥ 60).
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCreateIncludeSpeaking(false)}
+                  className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                    !createIncludeSpeaking
+                      ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-xs font-extrabold text-slate-900">
+                    HSK 3 Chỉ Thi viết 3 kỹ năng — 70 câu / 73 phút
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                    Dành cho đề luyện viết/đọc/nghe không yêu cầu micro (300 điểm · Đạt ≥ 180).
+                  </p>
+                </button>
               </div>
-              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
-                <div className="text-xs font-extrabold text-slate-800">
-                  Cấu trúc 3 kỹ năng chuẩn HSK 3 Thi viết (3.0)
+
+              <div className={`grid grid-cols-2 ${createIncludeSpeaking ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2 text-[11px]`}>
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+                  <div className="flex items-center gap-1 font-bold text-sky-700">
+                    <Headphones className="w-3.5 h-3.5 shrink-0" />
+                    <span>Nghe</span>
+                  </div>
+                  <div className="text-slate-600 font-semibold mt-0.5">30 câu · 100đ</div>
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-[11px]">
-                  <div className="p-2 rounded-lg bg-white border border-slate-200/80">
-                    <div className="flex items-center gap-1 font-bold text-sky-700">
-                      <Headphones className="w-3.5 h-3.5 shrink-0" />
-                      <span>Nghe</span>
-                    </div>
-                    <div className="text-slate-600 font-semibold mt-0.5">30 câu · 100đ</div>
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+                  <div className="flex items-center gap-1 font-bold text-emerald-700">
+                    <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                    <span>Đọc</span>
                   </div>
-                  <div className="p-2 rounded-lg bg-white border border-slate-200/80">
-                    <div className="flex items-center gap-1 font-bold text-emerald-700">
-                      <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                      <span>Đọc</span>
-                    </div>
-                    <div className="text-slate-600 font-semibold mt-0.5">30 câu · 100đ</div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-white border border-slate-200/80">
-                    <div className="flex items-center gap-1 font-bold text-violet-700">
-                      <PenLine className="w-3.5 h-3.5 shrink-0" />
-                      <span>Viết</span>
-                    </div>
-                    <div className="text-slate-600 font-semibold mt-0.5">10 câu · 100đ</div>
-                  </div>
+                  <div className="text-slate-600 font-semibold mt-0.5">30 câu · 100đ</div>
                 </div>
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+                  <div className="flex items-center gap-1 font-bold text-violet-700">
+                    <PenLine className="w-3.5 h-3.5 shrink-0" />
+                    <span>Viết</span>
+                  </div>
+                  <div className="text-slate-600 font-semibold mt-0.5">10 câu · 100đ</div>
+                </div>
+                {createIncludeSpeaking && (
+                  <div className="p-2 rounded-lg bg-rose-50/60 border border-rose-200/80">
+                    <div className="flex items-center gap-1 font-bold text-rose-700">
+                      <Mic className="w-3.5 h-3.5 shrink-0" />
+                      <span>Nói (口语)</span>
+                    </div>
+                    <div className="text-slate-600 font-semibold mt-0.5">15 câu · 100đ</div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -545,9 +583,18 @@ export const Hsk30ExamManagementPage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
             <span className="text-xs text-slate-500">
               Cấu trúc tạo sẵn:{' '}
-              <strong>{createLevel === 3 ? '70 câu' : createLevel === 2 ? '60 câu' : '40 câu'}</strong> ·{' '}
-              <strong>{createLevel === 3 ? '73 phút' : createLevel === 2 ? '60 phút' : '40 phút'}</strong> ·{' '}
-              <strong>{createLevel >= 2 ? '300 điểm' : '200 điểm'}</strong> (Lưu ở Bản nháp cho tới khi bạn xuất bản)
+              <strong>
+                {createLevel === 3 ? (createIncludeSpeaking ? '85 câu' : '70 câu') : createLevel === 2 ? '60 câu' : '40 câu'}
+              </strong>{' '}
+              ·{' '}
+              <strong>
+                {createLevel === 3 ? (createIncludeSpeaking ? '98 phút' : '73 phút') : createLevel === 2 ? '60 phút' : '40 phút'}
+              </strong>{' '}
+              ·{' '}
+              <strong>
+                {createLevel === 3 && createIncludeSpeaking ? '400 điểm' : createLevel >= 2 ? '300 điểm' : '200 điểm'}
+              </strong>{' '}
+              (Lưu ở Bản nháp cho tới khi bạn xuất bản)
             </span>
             <div className="flex items-center gap-2">
               <button

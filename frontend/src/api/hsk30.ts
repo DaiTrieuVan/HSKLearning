@@ -15,6 +15,10 @@ export interface Hsk30QuestionOptionItem {
   imageUrl?: string
 }
 
+export function isWritingFormatCode(formatCode?: string | null): boolean {
+  return Boolean(formatCode && formatCode.toUpperCase().startsWith('WRITE_'))
+}
+
 export interface Hsk30QuestionItem {
   questionId: number
   questionNumber: number
@@ -25,6 +29,8 @@ export interface Hsk30QuestionItem {
   options: Hsk30QuestionOptionItem[]
   correctKey?: string
   correctOptionId?: number
+  correctText?: string
+  acceptedAnswers?: string[]
   explanation?: string
 }
 
@@ -104,6 +110,7 @@ export interface Hsk30TemplateSummary {
   totalPoints: number
   passingScore: number
   totalQuestions: number
+  hasSampleContent?: boolean
   sections: Hsk30TemplateSectionSummary[]
 }
 
@@ -129,6 +136,8 @@ export interface UpdateHsk30QuestionPayload {
   pinyin?: string | null
   audioUrl?: string | null
   correctKey?: string | null
+  correctText?: string | null
+  acceptedAnswers?: string[] | null
   explanation?: string | null
   points: number
   options?: UpdateHsk30OptionPayload[]
@@ -156,6 +165,7 @@ export interface Hsk30StudentAnswerItem {
   questionId: number
   selectedOptionId?: number | null
   selectedKey?: string | null
+  textAnswer?: string | null
 }
 
 export interface Hsk30SubmitExamPayload {
@@ -174,6 +184,9 @@ export interface Hsk30GradedQuestion {
   correctKey?: string
   selectedOptionId?: number
   correctOptionId?: number
+  textAnswer?: string
+  correctText?: string
+  acceptedAnswers?: string[]
   correct: boolean
   earnedPoints: number
   maxPoints: number
@@ -218,6 +231,7 @@ export interface Hsk30ExamResult {
   passed: boolean
   listeningScore: number
   readingScore: number
+  writingScore?: number | null
   totalCorrect: number
   totalQuestions: number
   timeSpentSeconds?: number
@@ -409,6 +423,7 @@ export interface Hsk30ExcelParsedQuestion {
   optionB?: string | null
   optionC?: string | null
   correctKey?: string | null
+  correctText?: string | null
   explanation?: string | null
   points?: number | null
   audioFileName?: string | null

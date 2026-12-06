@@ -19,6 +19,9 @@ import {
   Award,
   Trash2,
   Loader2,
+  Headphones,
+  BookOpen,
+  PenLine,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
@@ -546,6 +549,20 @@ export const ExerciseManagementPage: React.FC = () => {
     }
   }
 
+  const handleSelectTemplateLevel = (lvl: number) => {
+    setTemplateLevel(lvl)
+    setTemplateTitle((prev) => {
+      const trimmed = prev.trim()
+      if (!trimmed || /^Đề thi thử HSK \d+ - Chuẩn 3\.0$/.test(trimmed)) {
+        return `Đề thi thử HSK ${lvl} - Chuẩn 3.0`
+      }
+      return prev
+    })
+    if (lvl !== 1) {
+      setTemplatePrefillSample(false)
+    }
+  }
+
   const handleCreateFromHskTemplate = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!user || creatingTemplate) return
@@ -556,13 +573,14 @@ export const ExerciseManagementPage: React.FC = () => {
     setCreatingTemplate(true)
     setErrorMessage(null)
     try {
+      const isHsk2 = templateLevel === 2
       const created = await createHsk30ExamFromTemplate(
         {
           hskLevel: templateLevel,
           title: templateTitle.trim(),
-          timeLimitMinutes: 40,
-          passingScore: 120,
-          prefillSampleContent: templatePrefillSample,
+          timeLimitMinutes: isHsk2 ? 60 : 40,
+          passingScore: isHsk2 ? 180 : 120,
+          prefillSampleContent: templateLevel === 1 ? templatePrefillSample : false,
         },
         user.token
       )
@@ -717,7 +735,7 @@ export const ExerciseManagementPage: React.FC = () => {
                         createMode === 'HSK_TEMPLATE' ? 'text-emerald-50' : 'text-slate-500'
                       }`}
                     >
-                      Sẵn 8 phần chuẩn HSK 3.0 · tự do thêm/bớt câu tùy chỉnh
+                      Sẵn khung chuẩn HSK 1 &amp; HSK 2 (3.0) · tự do thêm/bớt câu tùy chỉnh
                     </div>
                   </div>
                 </button>
@@ -764,7 +782,7 @@ export const ExerciseManagementPage: React.FC = () => {
                         Khởi tạo từ mẫu đề chuẩn HSK 3.0
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Đề tạo ra ở chế độ riêng tư của bạn và chỉ hiển thị cho học sinh khi bạn giao vào lớp. Bạn có thể giữ nguyên 40 câu hoặc tự do thêm/xóa câu hỏi trong trình biên tập.
+                        Đề tạo ra ở chế độ riêng tư của bạn và chỉ hiển thị cho học sinh khi bạn giao vào lớp. Bạn có thể giữ nguyên khung chuẩn ({templateLevel === 2 ? '60 câu · 3 kỹ năng' : '40 câu · 2 kỹ năng'}) hoặc tự do thêm/xóa câu hỏi trong trình biên tập.
                       </p>
                     </div>
                   </div>
@@ -785,13 +803,13 @@ export const ExerciseManagementPage: React.FC = () => {
                     </label>
                     <div className="flex items-center gap-2">
                       {[1, 2, 3].map((lvl) => {
-                        const supported = lvl === 1
+                        const supported = lvl === 1 || lvl === 2
                         return (
                           <button
                             key={lvl}
                             type="button"
                             disabled={!supported}
-                            onClick={() => setTemplateLevel(lvl)}
+                            onClick={() => handleSelectTemplateLevel(lvl)}
                             className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition ${
                               templateLevel === lvl
                                 ? 'bg-emerald-600 text-white border-emerald-600'
@@ -815,47 +833,93 @@ export const ExerciseManagementPage: React.FC = () => {
                       type="text"
                       value={templateTitle}
                       onChange={(e) => setTemplateTitle(e.target.value)}
-                      placeholder="VD: Kiểm tra giữa kỳ HSK 1 - Lớp K12"
+                      placeholder={
+                        templateLevel === 2
+                          ? 'VD: Kiểm tra giữa kỳ HSK 2 - Lớp K12'
+                          : 'VD: Kiểm tra giữa kỳ HSK 1 - Lớp K12'
+                      }
                       className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  <button
-                    type="button"
-                    onClick={() => setTemplatePrefillSample(false)}
-                    className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
-                      !templatePrefillSample
-                        ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
-                        : 'border-slate-200 bg-white hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="text-xs font-extrabold text-slate-900">
-                      Khung đề trống sẵn 8 phần / 40 câu (Khuyên dùng)
-                    </div>
-                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                      Sẵn tiêu đề, hướng dẫn chuẩn HSK 1 và kho 6 ô A–F để bạn tải ảnh, audio, giữ nguyên hoặc thêm/xóa câu tùy ý.
-                    </p>
-                  </button>
+                {templateLevel === 1 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <button
+                      type="button"
+                      onClick={() => setTemplatePrefillSample(false)}
+                      className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                        !templatePrefillSample
+                          ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold text-slate-900">
+                        Khung đề trống sẵn 8 phần / 40 câu (Khuyên dùng)
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                        Sẵn tiêu đề, hướng dẫn chuẩn HSK 1 và kho 6 ô A–F để bạn tải ảnh, audio, giữ nguyên hoặc thêm/xóa câu tùy ý.
+                      </p>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setTemplatePrefillSample(true)}
-                    className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
-                      templatePrefillSample
-                        ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
-                        : 'border-slate-200 bg-white hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="text-xs font-extrabold text-slate-900">
-                      Khung đề có sẵn ví dụ gợi ý (40 câu)
+                    <button
+                      type="button"
+                      onClick={() => setTemplatePrefillSample(true)}
+                      className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                        templatePrefillSample
+                          ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold text-slate-900">
+                        Khung đề có sẵn ví dụ gợi ý (40 câu)
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                        Điền sẵn nội dung minh họa cho cả 8 phần để bạn tham khảo định dạng và chỉnh sửa/thêm câu nâng cao ngay.
+                      </p>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div className="p-3.5 rounded-xl border border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400 text-left">
+                      <div className="text-xs font-extrabold text-slate-900">
+                        Khung đề trống sẵn 10 phần / 60 câu (Chuẩn HSK 2 · 3.0)
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                        Kế thừa 8 phần Nghe &amp; Đọc kèm kho 6 ô A–F và bổ sung 2 phần Viết chữ Hán tự chấm (trường Pinyin gợi ý hoàn toàn tùy chọn). Hỗ trợ nhập nhanh bằng Excel &amp; thư mục.
+                      </p>
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                      Điền sẵn nội dung minh họa cho cả 8 phần để bạn tham khảo định dạng và chỉnh sửa/thêm câu nâng cao ngay.
-                    </p>
-                  </button>
-                </div>
+
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
+                      <div className="text-xs font-extrabold text-slate-800">
+                        Phân bổ khung chuẩn HSK 2 (60 phút · 300 điểm · Đạt ≥ 180)
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-[11px]">
+                        <div className="p-2 rounded-lg bg-white border border-slate-200/80">
+                          <div className="flex items-center gap-1 font-bold text-sky-700">
+                            <Headphones className="w-3.5 h-3.5 shrink-0" />
+                            <span>Nghe</span>
+                          </div>
+                          <div className="text-slate-600 font-semibold mt-0.5">25 câu · 100đ</div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-white border border-slate-200/80">
+                          <div className="flex items-center gap-1 font-bold text-emerald-700">
+                            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                            <span>Đọc</span>
+                          </div>
+                          <div className="text-slate-600 font-semibold mt-0.5">25 câu · 100đ</div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-white border border-slate-200/80">
+                          <div className="flex items-center gap-1 font-bold text-violet-700">
+                            <PenLine className="w-3.5 h-3.5 shrink-0" />
+                            <span>Viết</span>
+                          </div>
+                          <div className="text-slate-600 font-semibold mt-0.5">10 câu · 100đ</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
                   <span className="text-xs text-slate-500">

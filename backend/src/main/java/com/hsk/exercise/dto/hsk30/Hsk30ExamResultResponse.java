@@ -1,5 +1,6 @@
 package com.hsk.exercise.dto.hsk30;
 
+import com.hsk.exercise.domain.ExamDifficultyLevel;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -9,12 +10,14 @@ public record Hsk30ExamResultResponse(
 		String examTitle,
 		Integer hskLevel,
 		String hskStandard,
+		ExamDifficultyLevel difficultyLevel,
 		BigDecimal totalScore,
 		BigDecimal maxScore,
 		BigDecimal passingScore,
 		boolean passed,
 		BigDecimal listeningScore,
 		BigDecimal readingScore,
+		BigDecimal writingScore,
 		int totalCorrect,
 		int totalQuestions,
 		Integer timeSpentSeconds,

@@ -14,12 +14,18 @@ Thumbs.db
 .idea/
 .vscode/
 
-### Local secrets — loaded by spring-dotenv at runtime, never commit ###
-.env
-.env.*
-!.env.example
-
-### Uploaded media ###
+### Uploaded media & local seed outputs ###
 uploads/*
 !uploads/.gitkeep
 storage/
+
+### Local reports, slides & non-code documents ###
+docs/*.docx
+docs/*.pptx
+*.pptx
+
+### Local AI agent skills, rules & temporary archives ###
+.agents/
+.agent/
+__pycache__/
+*.pyc

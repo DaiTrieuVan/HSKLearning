@@ -240,6 +240,7 @@ public class ExerciseService {
 		newExercise.setDescription(sourceExercise.getDescription());
 		newExercise.setStatus(ExerciseStatus.DRAFT);
 		newExercise.setTotalPoints(sourceExercise.getTotalPoints());
+		newExercise.setDifficultyLevel(sourceExercise.getDifficultyLevel());
 
 		ExerciseEntity savedExercise = exerciseRepository.save(newExercise);
 
@@ -403,7 +404,8 @@ public class ExerciseService {
 				entity.getHskStandard(),
 				entity.getHskLevel(),
 				entity.getTimeLimitMinutes(),
-				entity.getPassingScore()
+				entity.getPassingScore(),
+				entity.getDifficultyLevel()
 		);
 	}
 

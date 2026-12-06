@@ -1,5 +1,6 @@
 package com.hsk.exercise.repository;
 
+import com.hsk.exercise.domain.ExamDifficultyLevel;
 import com.hsk.exercise.domain.ExerciseEntity;
 import java.util.List;
 import java.util.Optional;
@@ -77,6 +78,7 @@ public interface ExerciseRepository extends JpaRepository<ExerciseEntity, Long> 
 		SELECT DISTINCT e FROM ExerciseEntity e
 		WHERE e.hskStandard = :hskStandard
 		  AND (:hskLevel IS NULL OR e.hskLevel = :hskLevel)
+		  AND (:difficultyLevel IS NULL OR e.difficultyLevel = :difficultyLevel)
 		  AND EXISTS (
 		      SELECT 1 FROM UserRoleEntity ur
 		      WHERE ur.user.id = e.ownerId
@@ -84,7 +86,11 @@ public interface ExerciseRepository extends JpaRepository<ExerciseEntity, Long> 
 		  )
 		ORDER BY e.createdAt DESC
 	""")
-	List<ExerciseEntity> findAdminHskExams(@Param("hskStandard") String hskStandard, @Param("hskLevel") Integer hskLevel);
+	List<ExerciseEntity> findAdminHskExams(
+			@Param("hskStandard") String hskStandard,
+			@Param("hskLevel") Integer hskLevel,
+			@Param("difficultyLevel") ExamDifficultyLevel difficultyLevel
+	);
 
 	/**
 	 * Kho đề thi chuẩn HSK công khai toàn hệ thống cho Học sinh: CHỈ lấy đề READY do ADMIN sở hữu.
@@ -94,6 +100,7 @@ public interface ExerciseRepository extends JpaRepository<ExerciseEntity, Long> 
 		WHERE e.hskStandard = :hskStandard
 		  AND e.status = com.hsk.exercise.domain.ExerciseStatus.READY
 		  AND (:hskLevel IS NULL OR e.hskLevel = :hskLevel)
+		  AND (:difficultyLevel IS NULL OR e.difficultyLevel = :difficultyLevel)
 		  AND EXISTS (
 		      SELECT 1 FROM UserRoleEntity ur
 		      WHERE ur.user.id = e.ownerId
@@ -103,7 +110,8 @@ public interface ExerciseRepository extends JpaRepository<ExerciseEntity, Long> 
 	""")
 	List<ExerciseEntity> findSystemPublicHskExams(
 			@Param("hskStandard") String hskStandard,
-			@Param("hskLevel") Integer hskLevel
+			@Param("hskLevel") Integer hskLevel,
+			@Param("difficultyLevel") ExamDifficultyLevel difficultyLevel
 	);
 
 	/**
@@ -114,11 +122,13 @@ public interface ExerciseRepository extends JpaRepository<ExerciseEntity, Long> 
 		WHERE e.hskStandard = :hskStandard
 		  AND e.ownerId = :teacherId
 		  AND (:hskLevel IS NULL OR e.hskLevel = :hskLevel)
+		  AND (:difficultyLevel IS NULL OR e.difficultyLevel = :difficultyLevel)
 		ORDER BY e.createdAt DESC
 	""")
 	List<ExerciseEntity> findTeacherOwnHskExams(
 			@Param("hskStandard") String hskStandard,
 			@Param("hskLevel") Integer hskLevel,
-			@Param("teacherId") Long teacherId
+			@Param("teacherId") Long teacherId,
+			@Param("difficultyLevel") ExamDifficultyLevel difficultyLevel
 	);
 }

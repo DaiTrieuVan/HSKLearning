@@ -15,6 +15,7 @@ public record Hsk30TemplateSummaryDto(
 		BigDecimal totalPoints,
 		BigDecimal passingScore,
 		int totalQuestions,
+		boolean hasSampleContent,
 		List<TemplateSectionSummary> sections
 ) {
 	public record TemplateSectionSummary(

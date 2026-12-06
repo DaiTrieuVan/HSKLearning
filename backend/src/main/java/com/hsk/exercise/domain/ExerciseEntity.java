@@ -62,6 +62,10 @@ public class ExerciseEntity {
 	@Column(name = "hsk_standard", length = 20)
 	private String hskStandard;
 
+	@Enumerated(EnumType.STRING)
+	@Column(name = "difficulty_level", nullable = false, length = 20)
+	private ExamDifficultyLevel difficultyLevel = ExamDifficultyLevel.STANDARD;
+
 	@OneToMany(mappedBy = "exercise", cascade = CascadeType.ALL, orphanRemoval = true)
 	@OrderBy("sortOrder ASC")
 	private List<ExerciseSectionEntity> sections = new ArrayList<>();
@@ -199,6 +203,14 @@ public class ExerciseEntity {
 
 	public void setHskStandard(String hskStandard) {
 		this.hskStandard = hskStandard;
+	}
+
+	public ExamDifficultyLevel getDifficultyLevel() {
+		return difficultyLevel != null ? difficultyLevel : ExamDifficultyLevel.STANDARD;
+	}
+
+	public void setDifficultyLevel(ExamDifficultyLevel difficultyLevel) {
+		this.difficultyLevel = difficultyLevel != null ? difficultyLevel : ExamDifficultyLevel.STANDARD;
 	}
 
 	public List<ExerciseSectionEntity> getSections() {

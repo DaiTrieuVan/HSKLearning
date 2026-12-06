@@ -2,6 +2,7 @@ package com.hsk.exercise;
 
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -178,6 +179,85 @@ class Hsk30ExcelImportH2Test {
 				.andExpect(jsonPath("$.sharedPools.LISTEN_IMAGE_MATCH[0].imageFileName", is("school.jpg")))
 				.andExpect(jsonPath("$.sharedPools.READ_WORD_BANK[0].content", is("高兴")))
 				.andExpect(jsonPath("$.sharedPools.READ_WORD_BANK[0].pinyin", is("gāoxìng")))
+				.andExpect(jsonPath("$.warnings", hasSize(0)));
+	}
+
+	@Test
+	@DisplayName("Tải file mẫu Excel HSK 2 (60 câu gồm Viết) và parse chuẩn đáp án chữ Hán đa lựa chọn")
+	void downloadHsk2TemplateAndParseWritingExcelRoundTrip() throws Exception {
+		// 1. Tải file mẫu Excel HSK 2
+		MvcResult dlRes = mockMvc.perform(get(HSK30_URL + "/templates/2/excel")
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andReturn();
+
+		byte[] templateBytes = dlRes.getResponse().getContentAsByteArray();
+		assertTrue(templateBytes.length > 1000);
+
+		// 2. Kiểm tra 3 sheet: CauHoi_1_60 (60 dòng), KhoChung_AF (24 dòng), HuongDan
+		byte[] populatedBytes;
+		try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(templateBytes));
+			 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+			assertEquals(3, wb.getNumberOfSheets());
+			Sheet qSheet = wb.getSheet("CauHoi_1_60");
+			Sheet poolSheet = wb.getSheet("KhoChung_AF");
+			assertEquals(60, qSheet.getLastRowNum());
+			assertEquals(24, poolSheet.getLastRowNum());
+
+			// Xác minh điểm mặc định: Nghe/Đọc = 4đ, Viết = 10đ
+			assertEquals(4.0, qSheet.getRow(1).getCell(9).getNumericCellValue());
+			assertEquals(4.0, qSheet.getRow(26).getCell(9).getNumericCellValue());
+			assertEquals(10.0, qSheet.getRow(51).getCell(9).getNumericCellValue());
+			assertEquals(10.0, qSheet.getRow(56).getCell(9).getNumericCellValue());
+
+			// Điền Câu 16 (Nghe P4)
+			Row r16 = qSheet.getRow(16);
+			r16.getCell(2).setCellValue("男：明天天气怎么样？\n女：可能会下雨。\n问：明天可能怎么样？");
+			r16.getCell(4).setCellValue("下雨");
+			r16.getCell(5).setCellValue("下雪");
+			r16.getCell(6).setCellValue("很热");
+			r16.getCell(7).setCellValue("A");
+
+			// Điền Câu 51 (Viết P1 — không có Pinyin gợi ý)
+			Row r51 = qSheet.getRow(51);
+			r51.getCell(2).setCellValue("儿子，（　　　）完手再吃苹果吧。");
+			r51.getCell(7).setCellValue("洗");
+
+			// Điền Câu 56 (Viết P2 — có Pinyin & đa đáp án ngăn cách bởi |)
+			Row r56 = qSheet.getRow(56);
+			r56.getCell(2).setCellValue("你想喝（　　　）还是喝咖啡？");
+			r56.getCell(3).setCellValue("Nǐ xiǎng hē ( ______ ) háishi hē kāfēi?");
+			r56.getCell(7).setCellValue("茶|绿茶");
+			r56.getCell(8).setCellValue("Đồ uống phổ biến đối lập với cà phê");
+
+			wb.write(out);
+			populatedBytes = out.toByteArray();
+		}
+
+		// 3. Upload file HSK 2 lên /parse-excel và xác minh parse đúng cả MCQ lẫn Viết chữ Hán
+		MockMultipartFile multipartFile = new MockMultipartFile(
+				"file",
+				"HSK2_test.xlsx",
+				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+				populatedBytes
+		);
+
+		mockMvc.perform(multipart(HSK30_URL + "/parse-excel")
+						.file(multipartFile)
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.questions", hasSize(3)))
+				.andExpect(jsonPath("$.questions[0].questionNumber", is(16)))
+				.andExpect(jsonPath("$.questions[0].correctKey", is("A")))
+				.andExpect(jsonPath("$.questions[0].correctText", nullValue()))
+				.andExpect(jsonPath("$.questions[1].questionNumber", is(51)))
+				.andExpect(jsonPath("$.questions[1].correctKey", nullValue()))
+				.andExpect(jsonPath("$.questions[1].correctText", is("洗")))
+				.andExpect(jsonPath("$.questions[1].pinyin", nullValue()))
+				.andExpect(jsonPath("$.questions[2].questionNumber", is(56)))
+				.andExpect(jsonPath("$.questions[2].correctKey", nullValue()))
+				.andExpect(jsonPath("$.questions[2].correctText", is("茶|绿茶")))
+				.andExpect(jsonPath("$.questions[2].pinyin", is("Nǐ xiǎng hē ( ______ ) háishi hē kāfēi?")))
 				.andExpect(jsonPath("$.warnings", hasSize(0)));
 	}
 }

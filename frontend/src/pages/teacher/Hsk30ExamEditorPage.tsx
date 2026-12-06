@@ -12,10 +12,12 @@ import {
   Headphones,
   Image as ImageIcon,
   Loader2,
+  PenLine,
   Play,
   Plus,
   Save,
   Send,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -25,7 +27,10 @@ import {
 import { useAuth } from '../../context/AuthContext'
 import {
   getHsk30ExamDetail,
+  isWritingFormatCode,
   updateHsk30Exam,
+  EXAM_DIFFICULTY_OPTIONS,
+  type ExamDifficultyLevel,
   type Hsk30ExamDetail,
   type Hsk30ExamStatus,
   type Hsk30PartItem,
@@ -48,9 +53,57 @@ const FORMAT_LABELS: Record<string, string> = {
   READ_QA_MATCH: 'Đọc · Ghép câu hỏi & đáp án A–F',
   READ_WORD_BANK: 'Đọc · Chọn từ điền chỗ trống A–F',
   READ_COMPREHENSION: 'Đọc 1–2 câu · Chọn A/B/C',
+  WRITE_HANZI_FILL: 'Viết · Điền chữ Hán vào chỗ trống',
+  WRITE_HANZI_CONTEXT: 'Viết · Chữ Hán theo Pinyin & ngữ cảnh',
+}
+
+function splitWritingAnswers(raw?: string | null): string[] {
+  if (!raw || !raw.trim()) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const part of raw.split(/[|｜;；]/)) {
+    const trimmed = part.trim()
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed)
+      result.push(trimmed)
+    }
+  }
+  return result
+}
+
+function hydrateExamForEditor(data: Hsk30ExamDetail): Hsk30ExamDetail {
+  return {
+    ...data,
+    sections: data.sections.map((sec) => ({
+      ...sec,
+      parts: sec.parts.map((part) => {
+        if (!isWritingFormatCode(part.formatCode)) return part
+        return {
+          ...part,
+          questions: part.questions.map((q) => {
+            const joined =
+              q.acceptedAnswers && q.acceptedAnswers.length > 0
+                ? q.acceptedAnswers.join(' | ')
+                : q.correctText || ''
+            return {
+              ...q,
+              correctText: joined,
+              acceptedAnswers: splitWritingAnswers(joined),
+              aiFlexibleGrading: q.aiFlexibleGrading !== false,
+            }
+          }),
+        }
+      }),
+    })),
+  }
 }
 
 function isQuestionComplete(part: Hsk30PartItem, q: Hsk30QuestionItem): boolean {
+  if (isWritingFormatCode(part.formatCode)) {
+    const answers = splitWritingAnswers(q.correctText || (q.acceptedAnswers || []).join('|'))
+    return Boolean(q.content?.trim()) && answers.length > 0
+  }
+
   if (!q.correctKey || !q.correctKey.trim()) return false
   const hasContentOrAudio = Boolean(q.content?.trim() || q.audioUrl?.trim())
 
@@ -95,7 +148,7 @@ export const Hsk30ExamEditorPage: React.FC = () => {
     setError(null)
     getHsk30ExamDetail(examId, user.token)
       .then((data) => {
-        setExam(data)
+        setExam(hydrateExamForEditor(data))
         const firstGroupId = data.sections?.[0]?.parts?.[0]?.groupId ?? null
         setActiveGroupId(firstGroupId)
       })
@@ -213,6 +266,7 @@ export const Hsk30ExamEditorPage: React.FC = () => {
 
   const handleAddQuestionToPart = (groupId: number, formatCode: string) => {
     const tempId = -Math.floor(Date.now() + Math.random() * 1000)
+    const isWriting = isWritingFormatCode(formatCode)
     const needsThreeOptions =
       formatCode === 'LISTEN_IMAGE_3' ||
       formatCode === 'LISTEN_MCQ_3' ||
@@ -230,31 +284,38 @@ export const Hsk30ExamEditorPage: React.FC = () => {
 
     setExam((prev) => {
       if (!prev) return prev
+      const fallbackPoints = isWriting ? 10 : prev.hskLevel === 2 ? 4 : 5
       const updated: Hsk30ExamDetail = {
         ...prev,
         sections: prev.sections.map((sec) => ({
           ...sec,
-          parts: sec.parts.map((part) =>
-            part.groupId === groupId
-              ? {
-                  ...part,
-                  questions: [
-                    ...part.questions,
-                    {
-                      questionId: tempId,
-                      questionNumber: part.questions.length + 1,
-                      content: '',
-                      audioUrl: undefined,
-                      pinyin: undefined,
-                      points: 5,
-                      options: defaultOptions,
-                      correctKey: '',
-                      explanation: '',
-                    },
-                  ],
-                }
-              : part
-          ),
+          parts: sec.parts.map((part) => {
+            if (part.groupId !== groupId) return part
+            const inheritedPoints =
+              part.questions.length > 0
+                ? Number(part.questions[part.questions.length - 1].points) || fallbackPoints
+                : fallbackPoints
+            return {
+              ...part,
+              questions: [
+                ...part.questions,
+                {
+                  questionId: tempId,
+                  questionNumber: part.questions.length + 1,
+                  content: '',
+                  audioUrl: undefined,
+                  pinyin: undefined,
+                  points: inheritedPoints,
+                  options: defaultOptions,
+                  correctKey: isWriting ? undefined : '',
+                  correctText: isWriting ? '' : undefined,
+                  acceptedAnswers: isWriting ? [] : undefined,
+                  aiFlexibleGrading: isWriting ? true : undefined,
+                  explanation: '',
+                },
+              ],
+            }
+          }),
         })),
       }
       return renumberExam(updated)
@@ -363,12 +424,19 @@ export const Hsk30ExamEditorPage: React.FC = () => {
               }
             })
 
+            const isWritingPart = isWritingFormatCode(part.formatCode)
+            const nextCorrectText = isWritingPart
+              ? keepIfFilled(q.correctText, exRow?.correctText ?? exRow?.correctKey)
+              : q.correctText
+
             return {
               ...q,
               content: keepIfFilled(q.content, exRow?.content) ?? q.content,
               pinyin: keepIfFilled(q.pinyin, exRow?.pinyin),
               audioUrl: keepIfFilled(q.audioUrl, uploadedAudio),
-              correctKey: keepIfFilled(q.correctKey, exRow?.correctKey),
+              correctKey: isWritingPart ? q.correctKey : keepIfFilled(q.correctKey, exRow?.correctKey),
+              correctText: nextCorrectText,
+              acceptedAnswers: isWritingPart ? splitWritingAnswers(nextCorrectText) : q.acceptedAnswers,
               explanation: keepIfFilled(q.explanation, exRow?.explanation),
               points: exRow?.points && exRow.points > 0 ? exRow.points : q.points,
               options: nextOptions,
@@ -426,43 +494,56 @@ export const Hsk30ExamEditorPage: React.FC = () => {
     setSuccessMessage(null)
 
     try {
-      const partsPayload = flatParts.map(({ part }) => ({
-        groupId: part.groupId,
-        title: part.title,
-        instruction: part.instruction,
-        sharedOptions: part.sharedOptions ?? null,
-        passage: part.passage ?? null,
-        questions: part.questions.map((q) => ({
-          questionId: q.questionId > 0 ? q.questionId : null,
-          content: q.content ?? '',
-          pinyin: q.pinyin ?? null,
-          audioUrl: q.audioUrl ?? null,
-          correctKey: q.correctKey ?? null,
-          explanation: q.explanation ?? null,
-          points: Number(q.points) > 0 ? Number(q.points) : 5,
-          options: q.options.map((opt) => ({
-            id: opt.id > 0 ? opt.id : undefined,
-            label: opt.label,
-            content: opt.content ?? '',
-            imageUrl: opt.imageUrl ?? null,
-          })),
-        })),
-      }))
+      const partsPayload = flatParts.map(({ part }) => {
+        const isWritingPart = isWritingFormatCode(part.formatCode)
+        const fallbackPts = isWritingPart ? 10 : exam.hskLevel === 2 ? 4 : 5
+        return {
+          groupId: part.groupId,
+          title: part.title,
+          instruction: part.instruction,
+          sharedOptions: part.sharedOptions ?? null,
+          passage: part.passage ?? null,
+          questions: part.questions.map((q) => {
+            const parsedWritingAnswers = isWritingPart ? splitWritingAnswers(q.correctText) : []
+            return {
+              questionId: q.questionId > 0 ? q.questionId : null,
+              content: q.content ?? '',
+              pinyin: q.pinyin ?? null,
+              audioUrl: isWritingPart ? null : q.audioUrl ?? null,
+              correctKey: isWritingPart ? null : q.correctKey ?? null,
+              correctText: isWritingPart ? (q.correctText?.trim() || null) : null,
+              acceptedAnswers: isWritingPart ? parsedWritingAnswers : null,
+              aiFlexibleGrading: isWritingPart ? q.aiFlexibleGrading !== false : null,
+              explanation: q.explanation ?? null,
+              points: Number(q.points) > 0 ? Number(q.points) : fallbackPts,
+              options: isWritingPart
+                ? []
+                : q.options.map((opt) => ({
+                    id: opt.id > 0 ? opt.id : undefined,
+                    label: opt.label,
+                    content: opt.content ?? '',
+                    imageUrl: opt.imageUrl ?? null,
+                  })),
+            }
+          }),
+        }
+      })
 
       const updated = await updateHsk30Exam(
         exam.id,
         {
           title: exam.title.trim(),
           description: exam.description?.trim() || null,
-          timeLimitMinutes: Number(exam.timeLimitMinutes) || 40,
-          passingScore: Number(exam.passingScore) || 120,
+          timeLimitMinutes: Number(exam.timeLimitMinutes) || (exam.hskLevel === 2 ? 60 : 40),
+          passingScore: Number(exam.passingScore) || (exam.hskLevel === 2 ? 180 : 120),
           status: targetStatus,
+          difficultyLevel: exam.difficultyLevel || 'STANDARD',
           parts: partsPayload,
         },
         user.token
       )
 
-      setExam(updated)
+      setExam(hydrateExamForEditor(updated))
       setHasUnsavedChanges(false)
       const isAdminUser = Boolean(user.roles?.includes('ADMIN'))
       setSuccessMessage(
@@ -579,6 +660,27 @@ export const Hsk30ExamEditorPage: React.FC = () => {
             <span>Nhập nhanh (Thư mục / Excel)</span>
           </button>
 
+          <label
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-600"
+            title="Mức độ khó của đề thi"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <select
+              value={exam.difficultyLevel || 'STANDARD'}
+              onChange={(e) =>
+                updateExamField('difficultyLevel', e.target.value as ExamDifficultyLevel)
+              }
+              aria-label="Mức độ khó của đề thi"
+              className="font-bold text-slate-800 bg-transparent outline-none cursor-pointer"
+            >
+              {EXAM_DIFFICULTY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
           <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-600">
             <Clock className="w-3.5 h-3.5 text-slate-400" />
             <input
@@ -640,12 +742,18 @@ export const Hsk30ExamEditorPage: React.FC = () => {
         {/* CỘT TRÁI: Điều hướng 2 kỹ năng -> 8 phần nhỏ */}
         <aside className="overflow-y-auto p-3 space-y-4 bg-slate-50/50">
           {exam.sections.map((sec) => {
-            const isListening = sec.name.includes('Nghe')
+            const isListening = sec.name.includes('Nghe') || sec.name.includes('听力')
+            const isWriting =
+              sec.name.includes('Viết') ||
+              sec.name.includes('书写') ||
+              sec.parts.some((p) => isWritingFormatCode(p.formatCode))
             return (
               <div key={sec.sectionId} className="space-y-1.5">
                 <div className="px-2 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-600">
                   {isListening ? (
                     <Headphones className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                  ) : isWriting ? (
+                    <PenLine className="w-3.5 h-3.5 text-violet-600 shrink-0" />
                   ) : (
                     <BookOpen className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                   )}
@@ -931,13 +1039,34 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                 </div>
               )}
 
-              {/* DANH SÁCH 5 CÂU HỎI CỦA PHẦN ĐANG CHỌN */}
+              {/* HƯỚNG DẪN ĐỊNH DẠNG PHẦN VIẾT (HSK 2) */}
+              {isWritingFormatCode(activePart.formatCode) && (
+                <div className="p-3.5 rounded-2xl border border-violet-200 bg-violet-50/50 space-y-1.5 text-xs">
+                  <div className="flex items-center gap-1.5 font-extrabold text-violet-900">
+                    <PenLine className="w-4 h-4 text-violet-600 shrink-0" />
+                    <span>
+                      {activePart.formatCode === 'WRITE_HANZI_CONTEXT'
+                        ? 'Định dạng Viết theo Pinyin & ngữ cảnh (Tự chấm 100%)'
+                        : 'Định dạng Điền chữ Hán vào chỗ trống (Tự chấm 100%)'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-violet-800/90 leading-relaxed m-0">
+                    {activePart.formatCode === 'WRITE_HANZI_CONTEXT'
+                      ? 'Nhập câu chữ Hán có chỗ trống （　　　） và đáp án chữ Hán đúng (VD: Pinyin "Nǐ xiǎng hē ( ______ ) háishi hē kāfēi?", Chữ Hán "你想喝（　　　）还是喝咖啡？", Đáp án "茶"). Trường Pinyin là tùy chọn — bỏ trống vẫn xuất bản bình thường.'
+                      : 'Nhập câu chữ Hán có chỗ trống （　　　） và đáp án chữ Hán đúng. Trường Pinyin gợi ý hoàn toàn tùy chọn (không cần gợi ý cũng được). Nếu câu có nhiều đáp án đúng, ngăn cách bằng dấu | (VD: 茶|绿茶).'}
+                  </p>
+                </div>
+              )}
+
+              {/* DANH SÁCH CÂU HỎI CỦA PHẦN ĐANG CHỌN */}
               <div className="space-y-4">
                 {activePart.questions.map((q) => {
                   const done = isQuestionComplete(activePart, q)
                   const isListeningPart = activePart.formatCode.startsWith('LISTEN')
+                  const isWritingPart = isWritingFormatCode(activePart.formatCode)
                   const audioUploadId = `audio-${q.questionId}`
                   const isAudioUploading = uploadingKey === audioUploadId
+                  const parsedWritingAnswers = isWritingPart ? splitWritingAnswers(q.correctText) : []
 
                   return (
                     <div
@@ -1051,13 +1180,31 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                       {/* Nội dung câu hỏi & Pinyin (hỗ trợ Enter xuống dòng cho hội thoại 男/女/问) */}
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                         <div>
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                            {isListeningPart
-                              ? 'Nội dung băng nghe / Câu hỏi (nhấn Enter để xuống dòng)'
-                              : activePart.formatCode === 'READ_WORD_BANK'
-                              ? 'Câu có chỗ trống (dùng ______ cho chỗ trống)'
-                              : 'Nội dung câu (chữ Hán · hỗ trợ xuống dòng)'}
-                          </label>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <label className="block text-[11px] font-bold text-slate-600">
+                              {isListeningPart
+                                ? 'Nội dung băng nghe / Câu hỏi (nhấn Enter để xuống dòng)'
+                                : isWritingPart
+                                ? 'Câu chữ Hán có chỗ trống'
+                                : activePart.formatCode === 'READ_WORD_BANK'
+                                ? 'Câu có chỗ trống (dùng ______ cho chỗ trống)'
+                                : 'Nội dung câu (chữ Hán · hỗ trợ xuống dòng)'}
+                            </label>
+                            {isWritingPart && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                    ...item,
+                                    content: `${item.content || ''}（　　　）`,
+                                  }))
+                                }
+                                className="px-2 py-0.5 rounded-md bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-[10px] font-bold cursor-pointer transition whitespace-nowrap"
+                              >
+                                + Chèn （　　　）
+                              </button>
+                            )}
+                          </div>
                           <textarea
                             rows={
                               activePart.formatCode === 'LISTEN_COMPREHENSION' ||
@@ -1076,6 +1223,10 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                             placeholder={
                               isListeningPart
                                 ? 'VD:\n男：王小姐，你每天几点起床？\n女：我每天早上六点起床。\n问：王小姐每天几点起床？'
+                                : activePart.formatCode === 'WRITE_HANZI_CONTEXT'
+                                ? 'VD: 你想喝（　　　）还是喝咖啡？'
+                                : isWritingPart
+                                ? 'VD: 儿子，（　　　）完手再吃苹果吧。'
                                 : activePart.formatCode === 'READ_WORD_BANK'
                                 ? 'VD: 今天认识你，我非常______。'
                                 : `Nhập nội dung câu ${q.questionNumber}...`
@@ -1085,9 +1236,27 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                            Pinyin (tùy chọn · hỗ trợ xuống dòng)
-                          </label>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <label className="block text-[11px] font-bold text-slate-600">
+                              {isWritingPart
+                                ? 'Pinyin đi kèm (tùy chọn · có thể bỏ trống)'
+                                : 'Pinyin (tùy chọn · hỗ trợ xuống dòng)'}
+                            </label>
+                            {isWritingPart && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                    ...item,
+                                    pinyin: `${item.pinyin || ''}( ______ )`,
+                                  }))
+                                }
+                                className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[10px] font-bold cursor-pointer transition whitespace-nowrap"
+                              >
+                                + Chèn ( ______ )
+                              </button>
+                            )}
+                          </div>
                           <textarea
                             rows={
                               activePart.formatCode === 'LISTEN_COMPREHENSION' ||
@@ -1103,11 +1272,92 @@ export const Hsk30ExamEditorPage: React.FC = () => {
                                 pinyin: e.target.value,
                               }))
                             }
-                            placeholder={'VD:\nNán: Nǐ hǎo!\nNǚ: Nǐ hǎo!'}
+                            placeholder={
+                              activePart.formatCode === 'WRITE_HANZI_CONTEXT'
+                                ? 'VD: Nǐ xiǎng hē ( ______ ) háishi hē kāfēi? (bỏ trống nếu không cần)'
+                                : isWritingPart
+                                ? 'Có thể bỏ trống, hoặc nhập dòng Pinyin gợi ý...'
+                                : 'VD:\nNán: Nǐ hǎo!\nNǚ: Nǐ hǎo!'
+                            }
                             className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-600 resize-y leading-relaxed"
                           />
                         </div>
                       </div>
+
+                      {/* DẠNG 4: PHẦN VIẾT — ĐÁP ÁN CHỮ HÁN ĐÚNG (HỖ TRỢ NHIỀU ĐÁP ÁN NGĂN CÁCH BỞI |) */}
+                      {isWritingPart && (
+                        <div className="p-3 rounded-xl bg-violet-50/50 border border-violet-200/80 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="text-[11px] font-extrabold text-violet-900">
+                              Đáp án chữ Hán đúng <span className="text-rose-500">*</span>
+                            </label>
+                            <span className="text-[11px] text-violet-700">
+                              Nhiều đáp án hợp lệ ngăn cách bằng dấu <code className="px-1 rounded bg-white border border-violet-200 font-bold">|</code> (VD: 茶|绿茶)
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            lang="zh-Hans"
+                            value={q.correctText || ''}
+                            onChange={(e) => {
+                              const rawVal = e.target.value
+                              updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                ...item,
+                                correctText: rawVal,
+                                acceptedAnswers: splitWritingAnswers(rawVal),
+                              }))
+                            }}
+                            placeholder="VD: 茶 (hoặc nhiều đáp án: 茶|绿茶)"
+                            className="w-full px-3 py-2 text-sm sm:text-base font-bold rounded-xl border border-violet-200 bg-white focus:outline-none focus:ring-2 focus:ring-violet-500 text-slate-900"
+                          />
+                          {parsedWritingAnswers.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="text-slate-500 font-semibold">Chấp nhận tự chấm:</span>
+                              {parsedWritingAnswers.map((ans) => (
+                                <span
+                                  key={ans}
+                                  className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold border border-emerald-200"
+                                >
+                                  {ans}
+                                </span>
+                              ))}
+                              <span className="text-slate-400">
+                                (tự bỏ khoảng trắng &amp; dấu câu thừa)
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Tùy chọn AI chấm linh hoạt ngữ cảnh (mặc định BẬT, tự giữ nguyên khi import Excel) */}
+                          <div className="pt-2 border-t border-violet-200/70 flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateQuestion(activePart.groupId, q.questionId, (item) => ({
+                                  ...item,
+                                  aiFlexibleGrading: item.aiFlexibleGrading === false,
+                                }))
+                              }
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
+                                q.aiFlexibleGrading !== false
+                                  ? 'bg-violet-600 text-white border-violet-600 shadow-2xs'
+                                  : 'bg-white text-slate-600 border-slate-300 hover:border-slate-400'
+                              }`}
+                            >
+                              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {q.aiFlexibleGrading !== false
+                                  ? 'AI chấm linh hoạt ngữ cảnh: Bật'
+                                  : 'Chỉ chấm khớp chính xác đáp án mẫu'}
+                              </span>
+                            </button>
+                            <span className="text-[11px] text-slate-500">
+                              {q.aiFlexibleGrading !== false
+                                ? 'Nếu học sinh điền từ khác nhưng vẫn hợp ngữ cảnh (VD: 水, 牛奶), AI sẽ đánh giá & ghi nhận xét.'
+                                : 'Bỏ qua AI — chỉ tính điểm khi khớp chính xác danh sách đáp án ở trên.'}
+                            </span>
+                          </div>
+                        </div>
+                      )}
 
                       {/* DẠNG 1: NGHE PHẦN 1 — 3 TRANH A/B/C */}
                       {activePart.formatCode === 'LISTEN_IMAGE_3' && (

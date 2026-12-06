@@ -45,7 +45,7 @@ export const UnifiedMockExamHubPage: React.FC = () => {
                 activeTab === 'hsk30' ? 'text-emerald-50' : 'text-slate-500'
               }`}
             >
-              Khung mẫu 8 phần · 40 câu · Phòng thi thử chuẩn
+              Khung mẫu HSK 1 (40 câu) &amp; HSK 2 (60 câu · Có Viết) · Phòng thi thử chuẩn
             </div>
           </div>
         </button>

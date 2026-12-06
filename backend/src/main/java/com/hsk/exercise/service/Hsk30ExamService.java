@@ -232,7 +232,7 @@ public class Hsk30ExamService {
 		HskExamTemplateBlueprint.ExamBlueprint blueprint = HskExamTemplateBlueprint.findByLevel(request.hskLevel())
 				.orElseThrow(() -> new ApiException(
 						ApiErrorCode.VALIDATION_FAILED,
-						"Hiện hệ thống mới hỗ trợ khung mẫu chuẩn HSK 1 và HSK 2 (bản 3.0). Các cấp độ khác sẽ sớm được bổ sung."
+						"Hiện hệ thống mới hỗ trợ khung mẫu chuẩn HSK 1, HSK 2 và HSK 3 (bản 3.0). Các cấp độ khác sẽ sớm được bổ sung."
 				));
 
 		int timeLimit = request.timeLimitMinutes() != null ? request.timeLimitMinutes() : blueprint.timeLimitMinutes();
@@ -614,16 +614,17 @@ public class Hsk30ExamService {
 
 			QuestionParsedMetadata meta = parseQuestionMetadata(q);
 
-			// Câu hỏi Phần Viết (WRITE_*): chỉ yêu cầu nội dung đề bài & ít nhất 1 đáp án chữ Hán; Pinyin hoàn toàn tùy chọn
+			// Câu hỏi Phần Viết (WRITE_*): chỉ yêu cầu nội dung đề bài & ít nhất 1 đáp án/câu mẫu chữ Hán; Pinyin hoàn toàn tùy chọn
 			if (HskExamTemplateBlueprint.isWritingFormat(formatCode)) {
+				boolean isSentenceMake = HskExamTemplateBlueprint.isSentenceWritingFormat(formatCode);
 				if (q.getContent() == null || q.getContent().isBlank()) {
-					incompleteIssues.add("Câu " + qNum + " (Viết) chưa có nội dung đề bài");
+					incompleteIssues.add("Câu " + qNum + (isSentenceMake ? " (Đặt câu) chưa nhập từ cho sẵn" : " (Viết) chưa có nội dung đề bài"));
 					continue;
 				}
 				boolean hasWritingAnswer = (meta.correctText() != null && !meta.correctText().isBlank())
 						|| (meta.acceptedAnswers() != null && !meta.acceptedAnswers().isEmpty());
 				if (!hasWritingAnswer) {
-					incompleteIssues.add("Câu " + qNum + " (Viết) chưa nhập đáp án chữ Hán đúng");
+					incompleteIssues.add("Câu " + qNum + (isSentenceMake ? " (Đặt câu) chưa nhập câu mẫu tham khảo" : " (Viết) chưa nhập đáp án chữ Hán đúng"));
 				}
 				continue;
 			}
@@ -1121,16 +1122,26 @@ public class Hsk30ExamService {
 					String studentTextAnswer = ans != null ? trimToNull(ans.textAnswer()) : null;
 
 					boolean isCorrect = false;
+					BigDecimal earned = BigDecimal.ZERO;
 					String gradedBy = null;
 					String aiFeedback = null;
 
 					if (isWritingPart) {
 						if (matchesWritingAnswer(studentTextAnswer, meta.correctText(), meta.acceptedAnswers())) {
 							isCorrect = true;
+							earned = q.points();
 							gradedBy = "EXACT";
 						} else if (studentTextAnswer != null && aiVerdicts.containsKey(q.questionId())) {
 							HskWritingAiGrader.WritingAiVerdict verdict = aiVerdicts.get(q.questionId());
-							isCorrect = verdict.accepted();
+							double ratio = verdict.scoreRatio();
+							isCorrect = verdict.accepted() || ratio >= 0.6;
+							if (ratio <= 0.0) {
+								earned = BigDecimal.ZERO;
+							} else if (ratio >= 1.0) {
+								earned = q.points();
+							} else {
+								earned = q.points().multiply(BigDecimal.valueOf(ratio)).setScale(2, RoundingMode.HALF_UP);
+							}
 							gradedBy = "AI_CONTEXT";
 							aiFeedback = verdict.feedback();
 						} else if (studentTextAnswer != null) {
@@ -1138,11 +1149,12 @@ public class Hsk30ExamService {
 						}
 					} else if (meta.correctKey() != null && selectedKey != null) {
 						isCorrect = meta.correctKey().trim().equalsIgnoreCase(selectedKey.trim());
+						earned = isCorrect ? q.points() : BigDecimal.ZERO;
 					} else if (meta.correctOptionId() != null && selectedOptionId != null) {
 						isCorrect = meta.correctOptionId().equals(selectedOptionId);
+						earned = isCorrect ? q.points() : BigDecimal.ZERO;
 					}
 
-					BigDecimal earned = isCorrect ? q.points() : BigDecimal.ZERO;
 					if (isCorrect) {
 						grpCorrectCount++;
 						secCorrectCount++;
@@ -1222,7 +1234,7 @@ public class Hsk30ExamService {
 			));
 		}
 
-		BigDecimal defaultPassing = Objects.equals(snapshot.hskLevel(), 2)
+		BigDecimal defaultPassing = (snapshot.hskLevel() != null && snapshot.hskLevel() >= 2)
 				? BigDecimal.valueOf(180.0)
 				: BigDecimal.valueOf(120.0);
 		BigDecimal passingScore = snapshot.passingScore() != null ? snapshot.passingScore() : defaultPassing;
@@ -1282,7 +1294,7 @@ public class Hsk30ExamService {
 				totalEarnedScore,
 				snapshot.totalPoints() != null
 						? snapshot.totalPoints()
-						: (Objects.equals(snapshot.hskLevel(), 2) ? BigDecimal.valueOf(300.0) : BigDecimal.valueOf(200.0)),
+						: ((snapshot.hskLevel() != null && snapshot.hskLevel() >= 2) ? BigDecimal.valueOf(300.0) : BigDecimal.valueOf(200.0)),
 				passingScore,
 				passed,
 				listeningScore,
@@ -1728,6 +1740,9 @@ public class Hsk30ExamService {
 	private BigDecimal defaultPointsForPart(Integer hskLevel, boolean isWritingPart) {
 		if (isWritingPart) {
 			return BigDecimal.valueOf(10.00).setScale(2, RoundingMode.HALF_UP);
+		}
+		if (Objects.equals(hskLevel, 3)) {
+			return BigDecimal.valueOf(3.33).setScale(2, RoundingMode.HALF_UP);
 		}
 		if (Objects.equals(hskLevel, 2)) {
 			return BigDecimal.valueOf(4.00).setScale(2, RoundingMode.HALF_UP);

@@ -14,12 +14,17 @@ public final class HskExamTemplateBlueprint {
 
 	public static final String FORMAT_WRITE_HANZI_FILL = "WRITE_HANZI_FILL";
 	public static final String FORMAT_WRITE_HANZI_CONTEXT = "WRITE_HANZI_CONTEXT";
+	public static final String FORMAT_WRITE_SENTENCE_MAKE = "WRITE_SENTENCE_MAKE";
 
 	private HskExamTemplateBlueprint() {
 	}
 
 	public static boolean isWritingFormat(String formatCode) {
 		return formatCode != null && formatCode.toUpperCase().startsWith("WRITE_");
+	}
+
+	public static boolean isSentenceWritingFormat(String formatCode) {
+		return FORMAT_WRITE_SENTENCE_MAKE.equalsIgnoreCase(formatCode);
 	}
 
 	public record ExamBlueprint(
@@ -98,6 +103,8 @@ public final class HskExamTemplateBlueprint {
 
 	private static final BigDecimal PTS_5 = BigDecimal.valueOf(5.00);
 	private static final BigDecimal PTS_4 = BigDecimal.valueOf(4.00);
+	private static final BigDecimal PTS_3_33 = BigDecimal.valueOf(3.33);
+	private static final BigDecimal PTS_3_34 = BigDecimal.valueOf(3.34);
 	private static final BigDecimal PTS_10 = BigDecimal.valueOf(10.00);
 
 	private static final ExamBlueprint HSK_1_BLUEPRINT = new ExamBlueprint(
@@ -305,7 +312,129 @@ public final class HskExamTemplateBlueprint {
 			)
 	);
 
-	private static final List<ExamBlueprint> ALL_BLUEPRINTS = List.of(HSK_1_BLUEPRINT, HSK_2_BLUEPRINT);
+	private static final ExamBlueprint HSK_3_BLUEPRINT = new ExamBlueprint(
+			3,
+			"HSK_3_0",
+			"HSK 3 · Chuẩn 3.0 (70 câu · 73 phút)",
+			"Đề thi thử chuẩn HSK 3 bản 3.0 (Phần thi viết) gồm 3 kỹ năng: Nghe (30 câu · ~23 phút · 100đ), Đọc (30 câu · 30 phút · 100đ) và Viết (10 câu · 20 phút · 100đ, gồm điền chữ theo Pinyin và đặt câu với từ cho sẵn). Tổng 70 câu / 300 điểm, điểm đạt từ 180 điểm.",
+			73,
+			BigDecimal.valueOf(300.00),
+			BigDecimal.valueOf(180.00),
+			false,
+			List.of(
+					new SectionBlueprint(
+							1,
+							"听力 - Phần Nghe",
+							23,
+							List.of(
+									new PartBlueprint(
+											1,
+											"Phần 1A (Câu 1–5)",
+											"听简短对话，从A–F六幅图中选出相符的图片 (Nghe hội thoại ngắn, chọn tranh phù hợp trong 6 tranh A–F)",
+											"Nghe hội thoại ngắn, chọn tranh A–F (Nhóm 1)",
+											"LISTEN_IMAGE_MATCH",
+											1, 5, PTS_3_33, true, 0, false, 6, "IMAGE", false
+									),
+									new PartBlueprint(
+											2,
+											"Phần 1B (Câu 6–10)",
+											"听简短对话，从A–F六幅图中选出相符的图片 (Nghe hội thoại ngắn, chọn tranh phù hợp trong 6 tranh A–F)",
+											"Nghe hội thoại ngắn, chọn tranh A–F (Nhóm 2)",
+											"LISTEN_IMAGE_MATCH",
+											6, 5, PTS_3_33, true, 0, false, 6, "IMAGE", false
+									),
+									new PartBlueprint(
+											3,
+											"Phần 2 (Câu 11–20)",
+											"听两句话对话和问题，选择正确答案 (Nghe hội thoại 2 lượt lời và câu hỏi, chọn 1 trong 3 đáp án A/B/C)",
+											"Nghe hội thoại 2 lượt và câu hỏi, chọn A/B/C (10 câu)",
+											"LISTEN_MCQ_3",
+											11, 10, PTS_3_33, true, 3, false, 0, "NONE", false
+									),
+									new PartBlueprint(
+											4,
+											"Phần 3 (Câu 21–30)",
+											"听短文和问题，选择正确答案 (Nghe đoạn nói ngắn và câu hỏi, chọn 1 trong 3 đáp án A/B/C)",
+											"Nghe đoạn nói ngắn và câu hỏi, chọn A/B/C (10 câu)",
+											"LISTEN_COMPREHENSION",
+											21, 10, PTS_3_34, true, 3, false, 0, "NONE", false
+									)
+							)
+					),
+					new SectionBlueprint(
+							2,
+							"阅读 - Phần Đọc",
+							30,
+							List.of(
+									new PartBlueprint(
+											1,
+											"Phần 1A (Câu 31–35)",
+											"阅读句子，从A–F中选出最恰当的对应句 (Ghép câu với câu đáp phù hợp A–F)",
+											"Ghép câu với câu đáp A–F (Nhóm 1)",
+											"READ_QA_MATCH",
+											31, 5, PTS_3_33, false, 0, false, 6, "TEXT", false
+									),
+									new PartBlueprint(
+											2,
+											"Phần 1B (Câu 36–40)",
+											"阅读句子，从A–F中选出最恰当的对应句 (Ghép câu với câu đáp phù hợp A–F)",
+											"Ghép câu với câu đáp A–F (Nhóm 2)",
+											"READ_QA_MATCH",
+											36, 5, PTS_3_33, false, 0, false, 6, "TEXT", false
+									),
+									new PartBlueprint(
+											3,
+											"Phần 2A (Câu 41–45 · Câu đơn)",
+											"选词填空（单句），从A–F词库中选择合适的词语 (Chọn từ điền chỗ trống cho câu đơn từ kho 6 từ A–F)",
+											"Chọn từ điền chỗ trống câu đơn A–F",
+											"READ_WORD_BANK",
+											41, 5, PTS_3_33, false, 0, false, 6, "WORD", false
+									),
+									new PartBlueprint(
+											4,
+											"Phần 2B (Câu 46–50 · Hội thoại)",
+											"选词填空（对话），从A–F词库中选择合适的词语 (Chọn từ điền chỗ trống cho hội thoại từ kho 6 từ A–F)",
+											"Chọn từ điền chỗ trống hội thoại A–F",
+											"READ_WORD_BANK",
+											46, 5, PTS_3_33, false, 0, false, 6, "WORD", false
+									),
+									new PartBlueprint(
+											5,
+											"Phần 3 (Câu 51–60)",
+											"阅读短文并回答问题，选择正确答案 (Đọc đoạn văn ngắn và trả lời câu hỏi, chọn 1 trong 3 đáp án A/B/C)",
+											"Đọc đoạn văn ngắn, chọn A/B/C (10 câu)",
+											"READ_COMPREHENSION",
+											51, 10, PTS_3_34, false, 3, false, 0, "NONE", true
+									)
+							)
+					),
+					new SectionBlueprint(
+							3,
+							"书写 - Phần Viết",
+							20,
+							List.of(
+									new PartBlueprint(
+											1,
+											"Phần 1 (Câu 61–65)",
+											"根据拼音填写汉字 (Điền chữ Hán theo Pinyin cho sẵn, VD: 咱们一会儿（dǎ）车回家吧 → 打)",
+											"Điền chữ Hán theo Pinyin cho sẵn",
+											FORMAT_WRITE_HANZI_FILL,
+											61, 5, PTS_10, false, 0, false, 0, "NONE", false
+									),
+									new PartBlueprint(
+											2,
+											"Phần 2 (Câu 66–70)",
+											"用所给词语造句 (Đặt một câu tiếng Trung hoàn chỉnh có sử dụng từ cho sẵn; AI chấm điểm thành phần theo ngữ pháp & ngữ cảnh)",
+											"Đặt câu hoàn chỉnh với từ cho sẵn",
+											FORMAT_WRITE_SENTENCE_MAKE,
+											66, 5, PTS_10, false, 0, false, 0, "NONE", false
+									)
+							)
+					)
+			)
+	);
+
+	private static final List<ExamBlueprint> ALL_BLUEPRINTS = List.of(HSK_1_BLUEPRINT, HSK_2_BLUEPRINT, HSK_3_BLUEPRINT);
 
 	public static List<ExamBlueprint> getAllBlueprints() {
 		return ALL_BLUEPRINTS;

@@ -27,7 +27,24 @@ public interface HskWritingAiGrader {
 
 	record WritingAiVerdict(
 			boolean accepted,
+			double scoreRatio,
 			String feedback
-	) {}
+	) {
+		public WritingAiVerdict {
+			if (Double.isNaN(scoreRatio) || Double.isInfinite(scoreRatio)) {
+				scoreRatio = accepted ? 1.0 : 0.0;
+			}
+			scoreRatio = Math.max(0.0, Math.min(1.0, scoreRatio));
+		}
+
+		public WritingAiVerdict(boolean accepted, String feedback) {
+			this(accepted, accepted ? 1.0 : 0.0, feedback);
+		}
+
+		public static WritingAiVerdict partial(double scoreRatio, String feedback) {
+			double clamped = Math.max(0.0, Math.min(1.0, scoreRatio));
+			return new WritingAiVerdict(clamped >= 0.6, clamped, feedback);
+		}
+	}
 }
 

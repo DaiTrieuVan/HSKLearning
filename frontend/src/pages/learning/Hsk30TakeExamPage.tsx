@@ -21,6 +21,7 @@ import {
 import { useAuth } from '../../context/AuthContext'
 import {
   getExamDifficultyMeta,
+  isSentenceWritingFormatCode,
   isWritingFormatCode,
   takeHsk30Exam,
   submitHsk30Exam,
@@ -434,36 +435,49 @@ export const Hsk30TakeExamPage: React.FC = () => {
                   </div>
 
                   <div className="grid grid-cols-1 gap-3">
-                    {p.questions.map((q) => (
+                    {p.questions.map((q) => {
+                      const isSentencePart = isSentenceWritingFormatCode(p.formatCode)
+                      const isPartialCredit =
+                        Number(q.earnedPoints) > 0 && Number(q.earnedPoints) < Number(q.maxPoints)
+                      return (
                       <div
                         key={q.questionId}
                         className={`p-3.5 sm:p-4 rounded-xl border text-xs sm:text-sm transition ${
-                          q.correct
-                            ? 'bg-emerald-50/50 border-emerald-200'
-                            : 'bg-rose-50/50 border-rose-200'
+                          isPartialCredit
+                            ? 'bg-amber-50/50 border-amber-200'
+                            : q.correct
+                              ? 'bg-emerald-50/50 border-emerald-200'
+                              : 'bg-rose-50/50 border-rose-200'
                         }`}
                       >
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                           <div className="space-y-1 min-w-0">
                             <div className="font-bold text-slate-900 break-words whitespace-pre-line">
-                              Câu {q.questionNumber}: {q.content}
+                              Câu {q.questionNumber}: {isSentencePart ? `Đặt câu với từ 「${q.content}」` : q.content}
                             </div>
                             {q.pinyin && <p className="text-xs text-slate-500 italic break-words whitespace-pre-line">{q.pinyin}</p>}
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 self-start shrink-0">
-                            {q.gradedBy === 'AI_CONTEXT' && q.correct && (
+                            {q.gradedBy === 'AI_CONTEXT' && Number(q.earnedPoints) > 0 && (
                               <span className="text-[11px] font-bold px-2 py-1 rounded-md inline-flex items-center gap-1 whitespace-nowrap bg-violet-100 text-violet-800 border border-violet-200">
-                                <Sparkles className="w-3 h-3 shrink-0" /> AI xác nhận hợp ngữ cảnh
+                                <Sparkles className="w-3 h-3 shrink-0" />{' '}
+                                {isSentencePart ? 'AI chấm điểm thành phần' : 'AI xác nhận hợp ngữ cảnh'}
                               </span>
                             )}
                             <span
                               className={`text-xs font-bold px-2.5 py-1 rounded-md inline-flex items-center gap-1 whitespace-nowrap ${
-                                q.correct
-                                  ? 'bg-emerald-100 text-emerald-700'
-                                  : 'bg-rose-100 text-rose-700'
+                                isPartialCredit
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : q.correct
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : 'bg-rose-100 text-rose-700'
                               }`}
                             >
-                              {q.correct ? (
+                              {isPartialCredit ? (
+                                <>
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> Đạt một phần (+{q.earnedPoints}/{q.maxPoints})
+                                </>
+                              ) : q.correct ? (
                                 <>
                                   <CheckCircle2 className="w-3.5 h-3.5" /> Đúng (+{q.earnedPoints})
                                 </>
@@ -481,12 +495,12 @@ export const Hsk30TakeExamPage: React.FC = () => {
                             <>
                               <span className="text-slate-600">
                                 Bài viết của bạn:{' '}
-                                <strong className={`text-sm ${q.correct ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                <strong className={`text-sm ${q.correct ? 'text-emerald-700' : isPartialCredit ? 'text-amber-700' : 'text-rose-600'}`}>
                                   {q.textAnswer || 'Chưa điền'}
                                 </strong>
                               </span>
                               <span className="text-slate-600">
-                                Đáp án đúng:{' '}
+                                {isSentencePart ? 'Câu mẫu tham khảo: ' : 'Đáp án đúng: '}
                                 <strong className="text-sm text-emerald-700">
                                   {q.correctText || q.acceptedAnswers?.[0] || '—'}
                                 </strong>
@@ -529,7 +543,8 @@ export const Hsk30TakeExamPage: React.FC = () => {
                           </div>
                         )}
                       </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 </div>
               ))}
@@ -762,19 +777,32 @@ export const Hsk30TakeExamPage: React.FC = () => {
                               <div className="min-w-0 space-y-1.5 flex-1">
                                 {isWritingPart ? (
                                   <div className="space-y-1.5">
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                       <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-violet-50 text-violet-700 border border-violet-200 shrink-0">
                                         Câu {question.questionNumber}
                                       </span>
+                                      {isSentenceWritingFormatCode(part.formatCode) && (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                          <PenLine className="w-3 h-3 shrink-0" />
+                                          <span>Đặt câu với từ cho sẵn</span>
+                                        </span>
+                                      )}
                                     </div>
                                     {question.pinyin && (
                                       <p className="text-xs sm:text-sm text-slate-500 font-medium break-words whitespace-pre-line m-0">
                                         {question.pinyin}
                                       </p>
                                     )}
-                                    <div className="text-base sm:text-lg font-bold text-slate-900 tracking-wide break-words whitespace-pre-line leading-relaxed">
-                                      {question.content}
-                                    </div>
+                                    {isSentenceWritingFormatCode(part.formatCode) ? (
+                                      <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-violet-50/80 border border-violet-200 text-base sm:text-lg font-extrabold text-violet-950 tracking-wide">
+                                        <span className="text-xs font-bold text-violet-600 uppercase tracking-wider">Từ cho sẵn:</span>
+                                        <span>{question.content}</span>
+                                      </div>
+                                    ) : (
+                                      <div className="text-base sm:text-lg font-bold text-slate-900 tracking-wide break-words whitespace-pre-line leading-relaxed">
+                                        {question.content}
+                                      </div>
+                                    )}
                                   </div>
                                 ) : (
                                   <>
@@ -926,7 +954,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                 </div>
                               </div>
                             )}
-                            {/* Format 4: Writing Hanzi Input (HSK 2 WRITE_HANZI_FILL / WRITE_HANZI_CONTEXT) */}
+                            {/* Format 4: Writing Hanzi Input (HSK 2/3 WRITE_HANZI_* & HSK 3 WRITE_SENTENCE_MAKE) */}
                             {isWritingPart && (
                               <div className="space-y-2 pt-1">
                                 <div className="flex items-center justify-between gap-2">
@@ -934,7 +962,9 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                     htmlFor={`writing-input-${question.questionId}`}
                                     className="text-xs font-semibold text-slate-600"
                                   >
-                                    Gõ chữ Hán điền vào chỗ trống:
+                                    {isSentenceWritingFormatCode(part.formatCode)
+                                      ? 'Đặt một câu tiếng Trung hoàn chỉnh có sử dụng từ cho sẵn:'
+                                      : 'Gõ chữ Hán điền vào chỗ trống:'}
                                   </label>
                                   {currentAnswer?.textAnswer?.trim() && (
                                     <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
@@ -942,29 +972,55 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                     </span>
                                   )}
                                 </div>
-                                <div className="relative flex items-center">
-                                  <input
-                                    id={`writing-input-${question.questionId}`}
-                                    type="text"
-                                    lang="zh-Hans"
-                                    autoComplete="off"
-                                    value={currentAnswer?.textAnswer || ''}
-                                    onChange={(e) => handleTextAnswerChange(question.questionId, e.target.value)}
-                                    placeholder="Nhập chữ Hán giản thể (VD: 茶)..."
-                                    className="w-full px-4 py-2.5 pr-10 rounded-xl border border-slate-300 bg-white focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 outline-none text-base sm:text-lg font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal placeholder:text-sm transition"
-                                  />
-                                  {currentAnswer?.textAnswer && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleTextAnswerChange(question.questionId, '')}
-                                      className="absolute right-2.5 p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                                      title="Xóa nội dung đã nhập"
-                                      aria-label="Xóa nội dung"
-                                    >
-                                      <X className="w-4 h-4" />
-                                    </button>
-                                  )}
-                                </div>
+                                {isSentenceWritingFormatCode(part.formatCode) ? (
+                                  <div className="relative">
+                                    <textarea
+                                      id={`writing-input-${question.questionId}`}
+                                      rows={2}
+                                      lang="zh-Hans"
+                                      autoComplete="off"
+                                      value={currentAnswer?.textAnswer || ''}
+                                      onChange={(e) => handleTextAnswerChange(question.questionId, e.target.value)}
+                                      placeholder={`Nhập câu hoàn chỉnh bằng chữ Hán chứa "${question.content || '...'}" (VD: 我决定明天去北京旅游。)`}
+                                      className="w-full px-4 py-2.5 pr-10 rounded-xl border border-slate-300 bg-white focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 outline-none text-base font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal placeholder:text-sm transition resize-y leading-relaxed"
+                                    />
+                                    {currentAnswer?.textAnswer && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTextAnswerChange(question.questionId, '')}
+                                        className="absolute right-2.5 top-2.5 p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                        title="Xóa nội dung đã nhập"
+                                        aria-label="Xóa nội dung"
+                                      >
+                                        <X className="w-4 h-4" />
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div className="relative flex items-center">
+                                    <input
+                                      id={`writing-input-${question.questionId}`}
+                                      type="text"
+                                      lang="zh-Hans"
+                                      autoComplete="off"
+                                      value={currentAnswer?.textAnswer || ''}
+                                      onChange={(e) => handleTextAnswerChange(question.questionId, e.target.value)}
+                                      placeholder="Nhập chữ Hán giản thể (VD: 茶)..."
+                                      className="w-full px-4 py-2.5 pr-10 rounded-xl border border-slate-300 bg-white focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 outline-none text-base sm:text-lg font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal placeholder:text-sm transition"
+                                    />
+                                    {currentAnswer?.textAnswer && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTextAnswerChange(question.questionId, '')}
+                                        className="absolute right-2.5 p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                        title="Xóa nội dung đã nhập"
+                                        aria-label="Xóa nội dung"
+                                      >
+                                        <X className="w-4 h-4" />
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>

@@ -32,6 +32,7 @@ const FORMAT_LABELS: Record<string, string> = {
   READ_COMPREHENSION: 'Đọc câu/đoạn văn ngắn, chọn đáp án đúng',
   WRITE_HANZI_FILL: 'Điền chữ Hán vào chỗ trống',
   WRITE_HANZI_CONTEXT: 'Viết chữ Hán theo Pinyin và ngữ cảnh',
+  WRITE_SENTENCE_MAKE: 'Đặt câu hoàn chỉnh với từ cho sẵn',
 }
 
 function summarizePartFormats(parts: Hsk30PartItem[]): string {
@@ -114,12 +115,14 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
         (acc, p) => acc + p.questions.reduce((qAcc, q) => qAcc + (Number(q.points) || 0), 0),
         0
       )
-      // HSK 1 (3.0): Nghe ~12p, Đọc 20p; HSK 2 (3.0): Nghe ~17p, Đọc 25p, Viết 10p
+      // HSK 1 (3.0): Nghe ~12p, Đọc 20p; HSK 2 (3.0): Nghe ~17p, Đọc 25p, Viết 10p; HSK 3 (3.0): Nghe ~23p, Đọc 30p, Viết 20p
       let estimatedMinutes = Math.max(1, Math.round((exam.timeLimitMinutes || 40) / Math.max(1, exam.sections.length)))
       if (exam.hskLevel === 1 && exam.sections.length === 2) {
         estimatedMinutes = isListening ? 12 : 20
       } else if (exam.hskLevel === 2 && exam.sections.length === 3) {
         estimatedMinutes = isListening ? 17 : isWriting ? 10 : 25
+      } else if (exam.hskLevel === 3 && exam.sections.length === 3) {
+        estimatedMinutes = isListening ? 23 : isWriting ? 20 : 30
       }
 
       return {

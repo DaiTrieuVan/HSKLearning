@@ -14,9 +14,12 @@ import {
   Check,
   FileText,
   LayoutGrid,
+  PenLine,
+  X,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import {
+  isWritingFormatCode,
   takeHsk30Exam,
   submitHsk30Exam,
   type Hsk30ExamDetail,
@@ -43,7 +46,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
 
   const [exam, setExam] = useState<Hsk30ExamDetail | null>(null)
   const [answers, setAnswers] = useState<
-    Record<number, { selectedOptionId?: number | null; selectedKey?: string | null }>
+    Record<number, { selectedOptionId?: number | null; selectedKey?: string | null; textAnswer?: string | null }>
   >({})
   const [timeLeft, setTimeLeft] = useState<number>(2400) // 40 phút = 2400s
   const [activeSectionId, setActiveSectionId] = useState<number | null>(null)
@@ -117,9 +120,9 @@ export const Hsk30TakeExamPage: React.FC = () => {
   }
 
   const answeredCount = Object.values(answers).filter(
-    (a) => a.selectedKey || a.selectedOptionId
+    (a) => Boolean(a.selectedKey || a.selectedOptionId || a.textAnswer?.trim())
   ).length
-  const totalQuestionsCount = allQuestions.length || 40
+  const totalQuestionsCount = allQuestions.length || (exam?.hskLevel === 2 ? 60 : 40)
 
   const handleSelectOptionId = (questionId: number, optionId: number, labelKey?: string) => {
     if (result) return
@@ -139,6 +142,17 @@ export const Hsk30TakeExamPage: React.FC = () => {
       [questionId]: {
         ...prev[questionId],
         selectedKey: prev[questionId]?.selectedKey === key ? null : key,
+      },
+    }))
+  }
+
+  const handleTextAnswerChange = (questionId: number, text: string) => {
+    if (result) return
+    setAnswers((prev) => ({
+      ...prev,
+      [questionId]: {
+        ...prev[questionId],
+        textAnswer: text,
       },
     }))
   }
@@ -174,6 +188,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
       questionId: parseInt(qIdStr, 10),
       selectedOptionId: ans.selectedOptionId || null,
       selectedKey: ans.selectedKey || null,
+      textAnswer: ans.textAnswer?.trim() || null,
     }))
 
     const initialSeconds = (exam?.timeLimitMinutes || 40) * 60
@@ -241,7 +256,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
               <span>{classIdParam ? 'Quay lại lớp học' : 'Về danh sách đề thi'}</span>
             </button>
             <span className="text-xs px-3 py-1 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-              Chuẩn HSK 3.0 • Cấp 1
+              Chuẩn HSK 3.0 • Cấp {result.hskLevel || exam?.hskLevel || 1}
             </span>
           </div>
         </header>
@@ -291,46 +306,57 @@ export const Hsk30TakeExamPage: React.FC = () => {
                   </>
                 ) : (
                   <>
-                    <XCircle className="w-4 h-4 shrink-0" /> CHƯA ĐẠT (≥ 120 điểm)
+                    <XCircle className="w-4 h-4 shrink-0" /> CHƯA ĐẠT (≥ {result.passingScore} điểm)
                   </>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Skills Breakdown Grid */}
-          <div className="mt-6 pt-5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5 sm:gap-4">
-            <div className="bg-slate-50 p-3.5 sm:p-4 rounded-xl border border-slate-200">
-              <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-                <span className="flex items-center gap-1.5 font-semibold text-slate-700">
-                  <Headphones className="w-4 h-4 text-sky-600 shrink-0" /> 听力 - Phần Nghe
-                </span>
-                <span className="font-bold text-sky-700">{result.listeningScore} / 100</span>
-              </div>
-              <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden mt-2">
-                <div
-                  className="bg-sky-500 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${Math.min(100, result.listeningScore)}%` }}
-                />
-              </div>
-            </div>
+          {/* Skills Breakdown Grid (động cho 2 kỹ năng HSK 1 hoặc 3 kỹ năng HSK 2) */}
+          <div
+            className={`mt-6 pt-5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 ${
+              result.sections.length >= 3 ? 'lg:grid-cols-4' : 'md:grid-cols-3'
+            } gap-3.5 sm:gap-4`}
+          >
+            {result.sections.map((sec) => {
+              const isListening = sec.skillType === 'LISTENING'
+              const isWriting = sec.skillType === 'WRITING'
+              const pct = sec.maxScore > 0 ? Math.min(100, Math.round((sec.score / sec.maxScore) * 100)) : 0
+              return (
+                <div key={sec.sectionId} className="bg-slate-50 p-3.5 sm:p-4 rounded-xl border border-slate-200">
+                  <div className="flex items-center justify-between text-xs text-slate-500 mb-1 gap-2">
+                    <span className="flex items-center gap-1.5 font-semibold text-slate-700 truncate">
+                      {isListening ? (
+                        <Headphones className="w-4 h-4 text-sky-600 shrink-0" />
+                      ) : isWriting ? (
+                        <PenLine className="w-4 h-4 text-violet-600 shrink-0" />
+                      ) : (
+                        <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
+                      )}
+                      <span className="truncate">{sec.name}</span>
+                    </span>
+                    <span
+                      className={`font-bold whitespace-nowrap tabular-nums ${
+                        isListening ? 'text-sky-700' : isWriting ? 'text-violet-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {sec.score} / {sec.maxScore}
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden mt-2">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        isListening ? 'bg-sky-500' : isWriting ? 'bg-violet-500' : 'bg-emerald-500'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              )
+            })}
 
             <div className="bg-slate-50 p-3.5 sm:p-4 rounded-xl border border-slate-200">
-              <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-                <span className="flex items-center gap-1.5 font-semibold text-slate-700">
-                  <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" /> 阅读 - Phần Đọc
-                </span>
-                <span className="font-bold text-emerald-700">{result.readingScore} / 100</span>
-              </div>
-              <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden mt-2">
-                <div
-                  className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${Math.min(100, result.readingScore)}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="bg-slate-50 p-3.5 sm:p-4 rounded-xl border border-slate-200 sm:col-span-2 md:col-span-1">
               <div className="text-xs mb-1 font-semibold text-slate-700 flex items-center gap-1.5">
                 <Check className="w-4 h-4 text-emerald-600 shrink-0" /> Tỉ lệ câu đúng
               </div>
@@ -339,7 +365,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                 <span className="text-xs font-normal text-slate-500">/ {result.totalQuestions} câu</span>
               </p>
               <p className="text-xs text-slate-500 mt-1">
-                {Math.round((result.totalCorrect / result.totalQuestions) * 100)}% chính xác
+                {result.totalQuestions > 0 ? Math.round((result.totalCorrect / result.totalQuestions) * 100) : 0}% chính xác
               </p>
             </div>
           </div>
@@ -370,7 +396,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
         {/* Detailed Question Review Breakdown */}
         <div className="space-y-5 sm:space-y-6">
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
-            <FileText className="w-5 h-5 text-emerald-600 shrink-0" /> Chi tiết đáp án và lời giải (40 câu)
+            <FileText className="w-5 h-5 text-emerald-600 shrink-0" /> Chi tiết đáp án và lời giải ({result.totalQuestions} câu)
           </h2>
 
           {result.sections.map((sec) => (
@@ -428,15 +454,39 @@ export const Hsk30TakeExamPage: React.FC = () => {
                         </div>
 
                         <div className="mt-3 pt-2 border-t border-slate-200/80 flex flex-wrap gap-3 sm:gap-4 text-xs">
-                          <span className="text-slate-600">
-                            Đáp án của bạn:{' '}
-                            <strong className={q.correct ? 'text-emerald-700' : 'text-rose-600'}>
-                              {q.selectedKey || 'Chưa chọn'}
-                            </strong>
-                          </span>
-                          <span className="text-slate-600">
-                            Đáp án đúng: <strong className="text-emerald-700">{q.correctKey}</strong>
-                          </span>
+                          {isWritingFormatCode(p.formatCode) ? (
+                            <>
+                              <span className="text-slate-600">
+                                Bài viết của bạn:{' '}
+                                <strong className={`text-sm ${q.correct ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                  {q.textAnswer || 'Chưa điền'}
+                                </strong>
+                              </span>
+                              <span className="text-slate-600">
+                                Đáp án đúng:{' '}
+                                <strong className="text-sm text-emerald-700">
+                                  {q.correctText || q.acceptedAnswers?.[0] || '—'}
+                                </strong>
+                                {q.acceptedAnswers && q.acceptedAnswers.length > 1 && (
+                                  <span className="text-slate-500 ml-1">
+                                    (Chấp nhận: {q.acceptedAnswers.join(' / ')})
+                                  </span>
+                                )}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="text-slate-600">
+                                Đáp án của bạn:{' '}
+                                <strong className={q.correct ? 'text-emerald-700' : 'text-rose-600'}>
+                                  {q.selectedKey || 'Chưa chọn'}
+                                </strong>
+                              </span>
+                              <span className="text-slate-600">
+                                Đáp án đúng: <strong className="text-emerald-700">{q.correctKey}</strong>
+                              </span>
+                            </>
+                          )}
                         </div>
 
                         {q.explanation && (
@@ -531,25 +581,34 @@ export const Hsk30TakeExamPage: React.FC = () => {
         <div className="space-y-5 sm:space-y-6 min-w-0">
           {/* Section Navigation Tabs */}
           <div className="flex flex-col sm:flex-row gap-1.5 p-1.5 bg-white rounded-2xl border border-slate-200 shadow-xs">
-            {exam?.sections.map((sec) => (
-              <button
-                key={sec.sectionId}
-                type="button"
-                onClick={() => setActiveSectionId(sec.sectionId)}
-                className={`flex-1 py-2.5 sm:py-3 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition whitespace-nowrap ${
-                  activeSectionId === sec.sectionId
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-              >
-                {sec.name.includes('Nghe') ? (
-                  <Headphones className="w-4 h-4 shrink-0" />
-                ) : (
-                  <BookOpen className="w-4 h-4 shrink-0" />
-                )}
-                <span>{sec.name}</span>
-              </button>
-            ))}
+            {exam?.sections.map((sec) => {
+              const isListeningSec = sec.name.includes('Nghe') || sec.name.includes('听力')
+              const isWritingSec =
+                sec.name.includes('Viết') ||
+                sec.name.includes('书写') ||
+                sec.parts.some((p) => isWritingFormatCode(p.formatCode))
+              return (
+                <button
+                  key={sec.sectionId}
+                  type="button"
+                  onClick={() => setActiveSectionId(sec.sectionId)}
+                  className={`flex-1 py-2.5 sm:py-3 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition whitespace-nowrap cursor-pointer ${
+                    activeSectionId === sec.sectionId
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  {isListeningSec ? (
+                    <Headphones className="w-4 h-4 shrink-0" />
+                  ) : isWritingSec ? (
+                    <PenLine className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <BookOpen className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{sec.name}</span>
+                </button>
+              )
+            })}
           </div>
 
           {/* Active Section Content */}
@@ -634,8 +693,13 @@ export const Hsk30TakeExamPage: React.FC = () => {
                     {/* Questions in this Part */}
                     <div className="space-y-4">
                       {part.questions.map((question) => {
+                        const isWritingPart = isWritingFormatCode(part.formatCode)
                         const currentAnswer = answers[question.questionId]
-                        const hasAnswer = Boolean(currentAnswer?.selectedKey || currentAnswer?.selectedOptionId)
+                        const hasAnswer = Boolean(
+                          currentAnswer?.selectedKey ||
+                            currentAnswer?.selectedOptionId ||
+                            currentAnswer?.textAnswer?.trim()
+                        )
 
                         return (
                           <div
@@ -648,21 +712,41 @@ export const Hsk30TakeExamPage: React.FC = () => {
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2.5 mb-3">
-                              <div className="min-w-0 space-y-1">
-                                <div className="flex items-start gap-2">
-                                  <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-white text-slate-700 border border-slate-200 shrink-0 mt-0.5">
-                                    Câu {question.questionNumber}
-                                  </span>
-                                  <span className="text-sm sm:text-base font-semibold text-slate-900 break-words whitespace-pre-line leading-relaxed">
-                                    {question.content}
-                                  </span>
-                                </div>
-                                {question.pinyin && (
-                                  <p className="text-xs text-slate-500 italic mt-0.5 break-words whitespace-pre-line">{question.pinyin}</p>
+                              <div className="min-w-0 space-y-1.5 flex-1">
+                                {isWritingPart ? (
+                                  <div className="space-y-1.5">
+                                    <div className="flex items-center gap-2">
+                                      <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-violet-50 text-violet-700 border border-violet-200 shrink-0">
+                                        Câu {question.questionNumber}
+                                      </span>
+                                    </div>
+                                    {question.pinyin && (
+                                      <p className="text-xs sm:text-sm text-slate-500 font-medium break-words whitespace-pre-line m-0">
+                                        {question.pinyin}
+                                      </p>
+                                    )}
+                                    <div className="text-base sm:text-lg font-bold text-slate-900 tracking-wide break-words whitespace-pre-line leading-relaxed">
+                                      {question.content}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="flex items-start gap-2">
+                                      <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-white text-slate-700 border border-slate-200 shrink-0 mt-0.5">
+                                        Câu {question.questionNumber}
+                                      </span>
+                                      <span className="text-sm sm:text-base font-semibold text-slate-900 break-words whitespace-pre-line leading-relaxed">
+                                        {question.content}
+                                      </span>
+                                    </div>
+                                    {question.pinyin && (
+                                      <p className="text-xs text-slate-500 italic mt-0.5 break-words whitespace-pre-line">{question.pinyin}</p>
+                                    )}
+                                  </>
                                 )}
                               </div>
                               <span className="shrink-0 text-xs text-slate-500 font-mono whitespace-nowrap">
-                                5.0 điểm
+                                {Number(question.points).toFixed(1)} điểm
                               </span>
                             </div>
 
@@ -795,6 +879,47 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                 </div>
                               </div>
                             )}
+                            {/* Format 4: Writing Hanzi Input (HSK 2 WRITE_HANZI_FILL / WRITE_HANZI_CONTEXT) */}
+                            {isWritingPart && (
+                              <div className="space-y-2 pt-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <label
+                                    htmlFor={`writing-input-${question.questionId}`}
+                                    className="text-xs font-semibold text-slate-600"
+                                  >
+                                    Gõ chữ Hán điền vào chỗ trống:
+                                  </label>
+                                  {currentAnswer?.textAnswer?.trim() && (
+                                    <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                                      {currentAnswer.textAnswer.trim().length} ký tự
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="relative flex items-center">
+                                  <input
+                                    id={`writing-input-${question.questionId}`}
+                                    type="text"
+                                    lang="zh-Hans"
+                                    autoComplete="off"
+                                    value={currentAnswer?.textAnswer || ''}
+                                    onChange={(e) => handleTextAnswerChange(question.questionId, e.target.value)}
+                                    placeholder="Nhập chữ Hán giản thể (VD: 茶)..."
+                                    className="w-full px-4 py-2.5 pr-10 rounded-xl border border-slate-300 bg-white focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 outline-none text-base sm:text-lg font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal placeholder:text-sm transition"
+                                  />
+                                  {currentAnswer?.textAnswer && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleTextAnswerChange(question.questionId, '')}
+                                      className="absolute right-2.5 p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                      title="Xóa nội dung đã nhập"
+                                      aria-label="Xóa nội dung"
+                                    >
+                                      <X className="w-4 h-4" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            )}
                           </div>
                         )
                       })}
@@ -827,13 +952,17 @@ export const Hsk30TakeExamPage: React.FC = () => {
                 />
               </div>
 
-              {/* Dynamic Section Palettes (hỗ trợ đề 40 câu chuẩn lẫn đề GV thêm/bớt câu) */}
+              {/* Dynamic Section Palettes (hỗ trợ HSK 1, HSK 2 & đề GV thêm/bớt câu) */}
               {exam?.sections.map((sec, secIdx) => {
                 const secQuestions = sec.parts.flatMap((p) => p.questions)
                 if (secQuestions.length === 0) return null
                 const firstNum = secQuestions[0].questionNumber
                 const lastNum = secQuestions[secQuestions.length - 1].questionNumber
                 const isListeningSec = sec.name.toLowerCase().includes('nghe') || sec.name.includes('听力')
+                const isWritingSec =
+                  sec.name.toLowerCase().includes('viết') ||
+                  sec.name.includes('书写') ||
+                  sec.parts.some((p) => isWritingFormatCode(p.formatCode))
                 return (
                   <div
                     key={sec.sectionId}
@@ -841,11 +970,17 @@ export const Hsk30TakeExamPage: React.FC = () => {
                   >
                     <span
                       className={`text-xs font-semibold flex items-center gap-1 whitespace-nowrap ${
-                        isListeningSec ? 'text-sky-700' : 'text-emerald-700'
+                        isListeningSec
+                          ? 'text-sky-700'
+                          : isWritingSec
+                          ? 'text-violet-700'
+                          : 'text-emerald-700'
                       }`}
                     >
                       {isListeningSec ? (
                         <Headphones className="w-3.5 h-3.5 shrink-0" />
+                      ) : isWritingSec ? (
+                        <PenLine className="w-3.5 h-3.5 shrink-0" />
                       ) : (
                         <BookOpen className="w-3.5 h-3.5 shrink-0" />
                       )}
@@ -856,7 +991,9 @@ export const Hsk30TakeExamPage: React.FC = () => {
                     <div className="grid grid-cols-5 sm:grid-cols-10 lg:grid-cols-5 gap-1.5">
                       {secQuestions.map((q) => {
                         const ans = answers[q.questionId]
-                        const isAnswered = Boolean(ans?.selectedKey || ans?.selectedOptionId)
+                        const isAnswered = Boolean(
+                          ans?.selectedKey || ans?.selectedOptionId || ans?.textAnswer?.trim()
+                        )
                         return (
                           <button
                             key={q.questionId}

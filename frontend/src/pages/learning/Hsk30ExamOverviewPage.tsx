@@ -9,9 +9,15 @@ import {
   BookOpen,
   CheckCircle2,
   Loader2,
+  PenLine,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
-import { takeHsk30Exam, type Hsk30ExamDetail, type Hsk30PartItem } from '../../api/hsk30'
+import {
+  isWritingFormatCode,
+  takeHsk30Exam,
+  type Hsk30ExamDetail,
+  type Hsk30PartItem,
+} from '../../api/hsk30'
 
 const FORMAT_LABELS: Record<string, string> = {
   LISTEN_IMAGE_3: 'Nghe câu, chọn 1 trong 3 tranh',
@@ -20,8 +26,11 @@ const FORMAT_LABELS: Record<string, string> = {
   LISTEN_COMPREHENSION: 'Nghe đoạn ngắn, trả lời câu hỏi',
   READ_IMAGE_MATCH: 'Đọc câu, ghép tranh (A–F)',
   READ_QA_MATCH: 'Ghép câu hỏi với câu trả lời (A–F)',
+  READ_WORD_BANK: 'Chọn từ điền vào chỗ trống (A–F)',
   READ_FILL_BLANK: 'Chọn từ điền vào chỗ trống (A–F)',
-  READ_COMPREHENSION: 'Đọc 1–2 câu, chọn đáp án đúng',
+  READ_COMPREHENSION: 'Đọc câu/đoạn văn ngắn, chọn đáp án đúng',
+  WRITE_HANZI_FILL: 'Điền chữ Hán vào chỗ trống',
+  WRITE_HANZI_CONTEXT: 'Viết chữ Hán theo Pinyin và ngữ cảnh',
 }
 
 function summarizePartFormats(parts: Hsk30PartItem[]): string {
@@ -95,21 +104,28 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
     if (!exam) return []
     return exam.sections.map((sec) => {
       const isListening = sec.name.toLowerCase().includes('nghe') || sec.name.includes('听力')
+      const isWriting =
+        sec.name.toLowerCase().includes('viết') ||
+        sec.name.includes('书写') ||
+        sec.parts.some((p) => isWritingFormatCode(p.formatCode))
       const questionCount = sec.parts.reduce((acc, p) => acc + p.questions.length, 0)
       const totalSectionPoints = sec.parts.reduce(
         (acc, p) => acc + p.questions.reduce((qAcc, q) => qAcc + (Number(q.points) || 0), 0),
         0
       )
-      // HSK 1 (3.0) standard timing: Listening ~12m, Reading 20m; otherwise proportional
+      // HSK 1 (3.0): Nghe ~12p, Đọc 20p; HSK 2 (3.0): Nghe ~17p, Đọc 25p, Viết 10p
       let estimatedMinutes = Math.max(1, Math.round((exam.timeLimitMinutes || 40) / Math.max(1, exam.sections.length)))
       if (exam.hskLevel === 1 && exam.sections.length === 2) {
         estimatedMinutes = isListening ? 12 : 20
+      } else if (exam.hskLevel === 2 && exam.sections.length === 3) {
+        estimatedMinutes = isListening ? 17 : isWriting ? 10 : 25
       }
 
       return {
         sectionId: sec.sectionId,
-        shortLabel: isListening ? 'Nghe' : 'Đọc',
+        shortLabel: isListening ? 'Nghe' : isWriting ? 'Viết' : 'Đọc',
         isListening,
+        isWriting,
         formatsText: summarizePartFormats(sec.parts),
         questionCount,
         estimatedMinutes,
@@ -294,11 +310,17 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
                     <span className="inline-flex items-center gap-2">
                       <span
                         className={`w-2 h-2 rounded-full shrink-0 ${
-                          sec.isListening ? 'bg-sky-500' : 'bg-amber-500'
+                          sec.isListening
+                            ? 'bg-sky-500'
+                            : sec.isWriting
+                            ? 'bg-violet-500'
+                            : 'bg-amber-500'
                         }`}
                       />
                       {sec.isListening ? (
                         <Headphones className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                      ) : sec.isWriting ? (
+                        <PenLine className="w-3.5 h-3.5 text-violet-600 shrink-0" />
                       ) : (
                         <BookOpen className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                       )}

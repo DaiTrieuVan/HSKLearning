@@ -68,6 +68,22 @@ class ConfiguredHskSpeakingAiGraderTest {
 		assertEquals(45.0, verdicts.get(202L).contentScore());
 		assertEquals(80.0, verdicts.get(203L).contentScore());
 		assertEquals(45.0, verdicts.get(204L).contentScore());
+
+		// Kiểm tra thêm dạng SPEAK_RETELL (HSK 4 Nghe & kể lại)
+		Map<Long, SpeakingAiVerdict> retellVerdicts = grader.gradeBatch(List.of(
+				new SpeakingGradingCandidate(
+						205L, 71, 4, HskExamTemplateBlueprint.FORMAT_SPEAK_RETELL,
+						null, List.of("王经理因为航班延误，所以会议改到了明天上午九点。"),
+						"王经理本来今天下午要开会，但是因为飞机晚点了，所以会议改到明天上午九点举行。", 84.0
+				),
+				new SpeakingGradingCandidate(
+						206L, 72, 4, HskExamTemplateBlueprint.FORMAT_SPEAK_RETELL,
+						null, List.of("这段话介绍了线上购物的优点。"),
+						"网上买东西。", 70.0
+				)
+		));
+		assertEquals(80.0, retellVerdicts.get(205L).contentScore());
+		assertEquals(45.0, retellVerdicts.get(206L).contentScore());
 	}
 
 	@Test

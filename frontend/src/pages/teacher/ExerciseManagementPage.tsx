@@ -56,21 +56,23 @@ import {
   HskLevelFolderGrid,
   HSK_LEVEL_FOLDERS,
   type HskLevelFolderCount,
+  type SupportedHskLevel,
 } from '../../components/hsk/HskLevelFolderGrid'
 
-type ExerciseFolderKey = 'hsk1' | 'hsk2' | 'hsk3' | 'custom'
+type ExerciseFolderKey = 'hsk1' | 'hsk2' | 'hsk3' | 'hsk4' | 'custom'
 
 const parseFolderParam = (raw: string | null): ExerciseFolderKey | null => {
-  if (raw === 'hsk1' || raw === 'hsk2' || raw === 'hsk3' || raw === 'custom') {
+  if (raw === 'hsk1' || raw === 'hsk2' || raw === 'hsk3' || raw === 'hsk4' || raw === 'custom') {
     return raw
   }
   return null
 }
 
-const folderKeyToHskLevel = (folder: ExerciseFolderKey | null): 1 | 2 | 3 | null => {
+const folderKeyToHskLevel = (folder: ExerciseFolderKey | null): SupportedHskLevel | null => {
   if (folder === 'hsk1') return 1
   if (folder === 'hsk2') return 2
   if (folder === 'hsk3') return 3
+  if (folder === 'hsk4') return 4
   return null
 }
 
@@ -179,7 +181,7 @@ export const ExerciseManagementPage: React.FC = () => {
   }
 
   // --- Handlers for Create & Edit Exercise Builder ---
-  const handleOpenCreateDrawer = (opts?: { mode?: 'BANK' | 'HSK_TEMPLATE'; level?: 1 | 2 | 3 }) => {
+  const handleOpenCreateDrawer = (opts?: { mode?: 'BANK' | 'HSK_TEMPLATE'; level?: SupportedHskLevel }) => {
     const activeHskLevel = folderKeyToHskLevel(activeFolder)
     const targetMode =
       opts?.mode ??
@@ -629,8 +631,10 @@ export const ExerciseManagementPage: React.FC = () => {
     setCreatingTemplate(true)
     setErrorMessage(null)
     try {
+      const isHsk4Full = templateLevel === 4 && templateIncludeSpeaking
       const isHsk3Full = templateLevel === 3 && templateIncludeSpeaking
-      const timeLimitMinutes = isHsk3Full ? 98 : templateLevel === 3 ? 73 : templateLevel === 2 ? 60 : 40
+      const timeLimitMinutes =
+        isHsk4Full ? 105 : templateLevel === 4 ? 85 : isHsk3Full ? 98 : templateLevel === 3 ? 73 : templateLevel === 2 ? 60 : 40
       const passingScore = templateLevel >= 2 ? 180 : 120
       const created = await createHsk30ExamFromTemplate(
         {
@@ -640,7 +644,7 @@ export const ExerciseManagementPage: React.FC = () => {
           passingScore,
           prefillSampleContent: templateLevel === 1 ? templatePrefillSample : false,
           difficultyLevel: templateDifficulty,
-          includeSpeaking: templateLevel === 3 ? templateIncludeSpeaking : false,
+          includeSpeaking: templateLevel >= 3 ? templateIncludeSpeaking : false,
         },
         user.token
       )
@@ -681,6 +685,7 @@ export const ExerciseManagementPage: React.FC = () => {
       1: { total: 0, draftCount: 0, readyCount: 0 },
       2: { total: 0, draftCount: 0, readyCount: 0 },
       3: { total: 0, draftCount: 0, readyCount: 0 },
+      4: { total: 0, draftCount: 0, readyCount: 0 },
     }
     const custom: HskLevelFolderCount = { total: 0, draftCount: 0, readyCount: 0 }
 
@@ -688,7 +693,7 @@ export const ExerciseManagementPage: React.FC = () => {
       const isHsk30 = ex.hskStandard === 'HSK_3_0'
       const isDraft = ex.status === 'DRAFT'
       if (isHsk30) {
-        const lvl = ex.hskLevel === 2 || ex.hskLevel === 3 ? ex.hskLevel : 1
+        const lvl = ex.hskLevel === 2 || ex.hskLevel === 3 || ex.hskLevel === 4 ? ex.hskLevel : 1
         byLvl[lvl].total += 1
         if (isDraft) byLvl[lvl].draftCount = (byLvl[lvl].draftCount ?? 0) + 1
         else byLvl[lvl].readyCount = (byLvl[lvl].readyCount ?? 0) + 1
@@ -708,7 +713,7 @@ export const ExerciseManagementPage: React.FC = () => {
     const q = searchTerm.toLowerCase().trim()
     return exercises.filter((ex) => {
       const isHsk30 = ex.hskStandard === 'HSK_3_0'
-      const exLevel = ex.hskLevel === 2 || ex.hskLevel === 3 ? ex.hskLevel : 1
+      const exLevel = ex.hskLevel === 2 || ex.hskLevel === 3 || ex.hskLevel === 4 ? ex.hskLevel : 1
 
       if (activeHskLevel !== null) {
         if (!isHsk30 || exLevel !== activeHskLevel) return false
@@ -879,7 +884,7 @@ export const ExerciseManagementPage: React.FC = () => {
                         createMode === 'HSK_TEMPLATE' ? 'text-emerald-50' : 'text-slate-500'
                       }`}
                     >
-                      Sẵn khung chuẩn HSK 1, HSK 2 &amp; HSK 3 (3.0) · tự do thêm/bớt câu tùy chỉnh
+                      Sẵn khung chuẩn HSK 1, 2, 3 &amp; 4 (3.0) · tự do thêm/bớt câu tùy chỉnh
                     </div>
                   </div>
                 </button>
@@ -927,13 +932,17 @@ export const ExerciseManagementPage: React.FC = () => {
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
                         Đề tạo ra ở chế độ riêng tư của bạn và chỉ hiển thị cho học sinh khi bạn giao vào lớp. Bạn có thể giữ nguyên khung chuẩn (
-                        {templateLevel === 3
+                        {templateLevel === 4
                           ? templateIncludeSpeaking
-                            ? '85 câu · 4 kỹ năng gồm Bài Nói'
+                            ? '75 câu · 4 kỹ năng gồm Bài Nói cấp 4'
                             : '70 câu · 3 kỹ năng Thi viết'
-                          : templateLevel === 2
-                            ? '60 câu · 3 kỹ năng'
-                            : '40 câu · 2 kỹ năng'}
+                          : templateLevel === 3
+                            ? templateIncludeSpeaking
+                              ? '85 câu · 4 kỹ năng gồm Bài Nói'
+                              : '70 câu · 3 kỹ năng Thi viết'
+                            : templateLevel === 2
+                              ? '60 câu · 3 kỹ năng'
+                              : '40 câu · 2 kỹ năng'}
                         ) hoặc tự do thêm/xóa câu hỏi trong trình biên tập.
                       </p>
                     </div>
@@ -953,27 +962,21 @@ export const ExerciseManagementPage: React.FC = () => {
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
                       Chọn cấp độ mẫu HSK
                     </label>
-                    <div className="flex items-center gap-2">
-                      {[1, 2, 3].map((lvl) => {
-                        const supported = lvl === 1 || lvl === 2 || lvl === 3
-                        return (
-                          <button
-                            key={lvl}
-                            type="button"
-                            disabled={!supported}
-                            onClick={() => handleSelectTemplateLevel(lvl)}
-                            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition ${
-                              templateLevel === lvl
-                                ? 'bg-emerald-600 text-white border-emerald-600'
-                                : supported
-                                  ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 cursor-pointer'
-                                  : 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed'
-                            }`}
-                          >
-                            HSK {lvl} {!supported && '(Sắp có)'}
-                          </button>
-                        )
-                      })}
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[1, 2, 3, 4].map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => handleSelectTemplateLevel(lvl)}
+                          className={`py-2 px-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                            templateLevel === lvl
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          HSK {lvl}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
@@ -986,11 +989,13 @@ export const ExerciseManagementPage: React.FC = () => {
                       value={templateTitle}
                       onChange={(e) => setTemplateTitle(e.target.value)}
                       placeholder={
-                        templateLevel === 3
-                          ? 'VD: Kiểm tra giữa kỳ HSK 3 - Lớp K12'
-                          : templateLevel === 2
-                            ? 'VD: Kiểm tra giữa kỳ HSK 2 - Lớp K12'
-                            : 'VD: Kiểm tra giữa kỳ HSK 1 - Lớp K12'
+                        templateLevel === 4
+                          ? 'VD: Kiểm tra giữa kỳ HSK 4 - Lớp K12'
+                          : templateLevel === 3
+                            ? 'VD: Kiểm tra giữa kỳ HSK 3 - Lớp K12'
+                            : templateLevel === 2
+                              ? 'VD: Kiểm tra giữa kỳ HSK 2 - Lớp K12'
+                              : 'VD: Kiểm tra giữa kỳ HSK 1 - Lớp K12'
                       }
                       className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
@@ -1102,7 +1107,7 @@ export const ExerciseManagementPage: React.FC = () => {
                       </div>
                     </div>
                   </div>
-                ) : (
+                ) : templateLevel === 3 ? (
                   <div className="space-y-3">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                       <button
@@ -1169,6 +1174,77 @@ export const ExerciseManagementPage: React.FC = () => {
                             <span>Nói (口语)</span>
                           </div>
                           <div className="text-slate-600 font-semibold mt-0.5">15 câu · 100đ</div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      <button
+                        type="button"
+                        onClick={() => setTemplateIncludeSpeaking(true)}
+                        className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                          templateIncludeSpeaking
+                            ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold text-slate-900">
+                          HSK 4 Đầy đủ 4 kỹ năng — 75 câu / 105 phút (Khuyên dùng)
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                          Gồm Thi viết 70 câu (4 đáp án A–D, chọn câu điền đoạn, 5 nhìn tranh đặt câu &amp; 1 đoạn văn ≥ 80 chữ · 300đ) + Bài Nói cấp 4 gồm 5 câu (2 nghe kể lại, 1 nhìn tranh, 2 trả lời mở · 100đ · Đạt ≥ 60).
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setTemplateIncludeSpeaking(false)}
+                        className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                          !templateIncludeSpeaking
+                            ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold text-slate-900">
+                          HSK 4 Chỉ Thi viết 3 kỹ năng — 70 câu / 85 phút
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                          Nghe 32 câu (A–D) + Đọc 32 câu (gồm chọn câu điền đoạn) + Viết 6 câu (5 nhìn tranh đặt câu + 1 đoạn văn ≥ 80 chữ AI Rubric · 300đ · Đạt ≥ 180).
+                        </p>
+                      </button>
+                    </div>
+
+                    <div className={`grid grid-cols-2 ${templateIncludeSpeaking ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2 text-[11px]`}>
+                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+                        <div className="flex items-center gap-1 font-bold text-sky-700">
+                          <Headphones className="w-3.5 h-3.5 shrink-0" />
+                          <span>Nghe</span>
+                        </div>
+                        <div className="text-slate-600 font-semibold mt-0.5">32 câu (A–D) · 100đ</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+                        <div className="flex items-center gap-1 font-bold text-emerald-700">
+                          <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                          <span>Đọc</span>
+                        </div>
+                        <div className="text-slate-600 font-semibold mt-0.5">32 câu · 100đ</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+                        <div className="flex items-center gap-1 font-bold text-violet-700">
+                          <PenLine className="w-3.5 h-3.5 shrink-0" />
+                          <span>Viết</span>
+                        </div>
+                        <div className="text-slate-600 font-semibold mt-0.5">6 câu (50+50đ) · 100đ</div>
+                      </div>
+                      {templateIncludeSpeaking && (
+                        <div className="p-2 rounded-lg bg-rose-50/60 border border-rose-200/80">
+                          <div className="flex items-center gap-1 font-bold text-rose-700">
+                            <Mic className="w-3.5 h-3.5 shrink-0" />
+                            <span>Nói (口语)</span>
+                          </div>
+                          <div className="text-slate-600 font-semibold mt-0.5">5 câu · 100đ</div>
                         </div>
                       )}
                     </div>

@@ -16,8 +16,10 @@ export interface HskLevelSkillChip {
   chipClass: string
 }
 
+export type SupportedHskLevel = 1 | 2 | 3 | 4
+
 export interface HskLevelFolderMeta {
-  level: 1 | 2 | 3
+  level: SupportedHskLevel
   title: string
   subtitle: string
   gradientClass: string
@@ -78,6 +80,23 @@ export const HSK_LEVEL_FOLDERS: HskLevelFolderMeta[] = [
       { label: 'Nói · 15', icon: 'speaking', chipClass: 'bg-rose-50 text-rose-700 border-rose-200/80' },
     ],
   },
+  {
+    level: 4,
+    title: 'HSK 4',
+    subtitle: 'Chuẩn 3.0 · Trung cấp 4',
+    gradientClass: 'from-amber-400 via-orange-500 to-rose-500',
+    borderHoverClass: 'hover:border-orange-400',
+    accentTextClass: 'text-orange-700',
+    questionLabel: '75 / 70',
+    durationLabel: "105' / 85'",
+    passingLabel: '180 & 60',
+    skills: [
+      { label: 'Nghe · 32', icon: 'listening', chipClass: 'bg-sky-50 text-sky-700 border-sky-200/80' },
+      { label: 'Đọc · 32', icon: 'reading', chipClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80' },
+      { label: 'Viết · 6', icon: 'writing', chipClass: 'bg-violet-50 text-violet-700 border-violet-200/80' },
+      { label: 'Nói · 5', icon: 'speaking', chipClass: 'bg-rose-50 text-rose-700 border-rose-200/80' },
+    ],
+  },
 ]
 
 export interface HskLevelFolderCount {
@@ -89,8 +108,8 @@ export interface HskLevelFolderCount {
 interface HskLevelFolderGridProps {
   countsByLevel: Record<number, HskLevelFolderCount>
   loading?: boolean
-  onSelectLevel: (level: 1 | 2 | 3) => void
-  onQuickCreateLevel?: (level: 1 | 2 | 3) => void
+  onSelectLevel: (level: SupportedHskLevel) => void
+  onQuickCreateLevel?: (level: SupportedHskLevel) => void
   showCustomFolder?: boolean
   customFolderCount?: HskLevelFolderCount
   onSelectCustomFolder?: () => void
@@ -122,8 +141,8 @@ export const HskLevelFolderGrid: React.FC<HskLevelFolderGridProps> = ({
 }) => {
   if (loading) {
     return (
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {[1, 2, 3].map((k) => (
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
+        {[1, 2, 3, 4].map((k) => (
           <div
             key={k}
             className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs animate-pulse"
@@ -146,7 +165,7 @@ export const HskLevelFolderGrid: React.FC<HskLevelFolderGridProps> = ({
   return (
     <div className="space-y-5">
       {/* Main HSK Level Folders */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
         {HSK_LEVEL_FOLDERS.map((meta) => {
           const stats = countsByLevel[meta.level] || { total: 0, draftCount: 0, readyCount: 0 }
           return (

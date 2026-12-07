@@ -100,6 +100,7 @@ export function buildSlotOptions(exam: Hsk30ExamDetail): MediaSlotTarget[] {
           isListeningSec ||
           part.formatCode.startsWith('LISTEN') ||
           part.formatCode === 'SPEAK_REPEAT' ||
+          part.formatCode === 'SPEAK_RETELL' ||
           part.formatCode === 'SPEAK_OPEN_RESPONSE'
         ) {
           slots.push({
@@ -109,11 +110,14 @@ export function buildSlotOptions(exam: Hsk30ExamDetail): MediaSlotTarget[] {
             slotKey: `AUDIO:${q.questionNumber}`,
           })
         }
-        if (part.formatCode === 'SPEAK_PICTURE_DESC') {
+        if (part.formatCode === 'SPEAK_PICTURE_DESC' || part.formatCode === 'WRITE_PICTURE_SENTENCE') {
           slots.push({
             kind: 'QUESTION_IMAGE',
             questionNumber: q.questionNumber,
-            label: `Ảnh đề Nói Câu ${q.questionNumber}`,
+            label:
+              part.formatCode === 'WRITE_PICTURE_SENTENCE'
+                ? `Ảnh đề Viết Câu ${q.questionNumber}`
+                : `Ảnh đề Nói Câu ${q.questionNumber}`,
             slotKey: `QIMG:${q.questionNumber}`,
           })
         }

@@ -25,6 +25,7 @@ import {
 const FORMAT_LABELS: Record<string, string> = {
   LISTEN_IMAGE_3: 'Nghe câu, chọn 1 trong 3 tranh',
   LISTEN_MCQ_3: 'Nghe câu hỏi, chọn câu đáp phù hợp',
+  LISTEN_MCQ_4: 'Nghe hội thoại, chọn 1 trong 4 đáp án (A–D)',
   LISTEN_IMAGE_MATCH: 'Nghe hội thoại, ghép tranh (A–F)',
   LISTEN_COMPREHENSION: 'Nghe đoạn ngắn, trả lời câu hỏi',
   READ_IMAGE_MATCH: 'Đọc câu, ghép tranh (A–F)',
@@ -32,12 +33,16 @@ const FORMAT_LABELS: Record<string, string> = {
   READ_WORD_BANK: 'Chọn từ điền vào chỗ trống (A–F)',
   READ_FILL_BLANK: 'Chọn từ điền vào chỗ trống (A–F)',
   READ_COMPREHENSION: 'Đọc câu/đoạn văn ngắn, chọn đáp án đúng',
+  READ_SENTENCE_INSERT: 'Chọn câu điền vào đoạn văn (A–D)',
   WRITE_HANZI_FILL: 'Điền chữ Hán vào chỗ trống',
   WRITE_HANZI_CONTEXT: 'Viết chữ Hán theo Pinyin và ngữ cảnh',
   WRITE_SENTENCE_MAKE: 'Đặt câu hoàn chỉnh với từ cho sẵn',
-  SPEAK_REPEAT: 'Nghe và nhắc lại nguyên văn (10s)',
-  SPEAK_PICTURE_DESC: 'Nhìn tranh mô tả ngắn (15s)',
-  SPEAK_OPEN_RESPONSE: 'Trả lời câu hỏi mở (90s)',
+  WRITE_PICTURE_SENTENCE: 'Nhìn tranh, dùng từ cho sẵn đặt câu',
+  WRITE_SHORT_ESSAY: 'Viết đoạn văn tối thiểu 80 chữ Hán',
+  SPEAK_REPEAT: 'Nghe và nhắc lại nguyên văn',
+  SPEAK_RETELL: 'Nghe đoạn ngắn và kể lại nội dung',
+  SPEAK_PICTURE_DESC: 'Nhìn tranh mô tả / kể chuyện',
+  SPEAK_OPEN_RESPONSE: 'Trả lời câu hỏi mở',
 }
 
 function summarizePartFormats(parts: Hsk30PartItem[]): string {
@@ -132,6 +137,8 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
         estimatedMinutes = isListening ? 17 : isWriting ? 10 : 25
       } else if (exam.hskLevel === 3) {
         estimatedMinutes = isListening ? 23 : isSpeaking ? 15 : isWriting ? 20 : 30
+      } else if (exam.hskLevel === 4) {
+        estimatedMinutes = isListening ? 20 : isSpeaking ? 20 : isWriting ? 25 : 30
       }
 
       return {

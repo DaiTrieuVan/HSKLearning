@@ -12,6 +12,7 @@ import com.hsk.exercise.dto.hsk30.Hsk30ExamDetailResponse;
 import com.hsk.exercise.dto.hsk30.Hsk30ExamListItemDto;
 import com.hsk.exercise.dto.hsk30.Hsk30ExamResultResponse;
 import com.hsk.exercise.dto.hsk30.Hsk30ExcelImportPreviewDto;
+import com.hsk.exercise.dto.hsk30.Hsk30SpeakingTranscribeResponse;
 import com.hsk.exercise.dto.hsk30.Hsk30SubmitExamRequest;
 import com.hsk.exercise.dto.hsk30.Hsk30TemplateSummaryDto;
 import com.hsk.exercise.dto.hsk30.UpdateHsk30ExamRequest;
@@ -85,8 +86,11 @@ public class Hsk30ExamController {
 	@GetMapping("/templates/{hskLevel}/excel")
 	@PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
 	@Operation(summary = "Tải file mẫu Excel (.xlsx) nhập nhanh đề thi HSK 3.0")
-	public ResponseEntity<byte[]> downloadExcelTemplate(@PathVariable int hskLevel) {
-		byte[] bytes = hsk30ExcelImportService.generateExcelTemplate(hskLevel);
+	public ResponseEntity<byte[]> downloadExcelTemplate(
+			@PathVariable int hskLevel,
+			@RequestParam(required = false, defaultValue = "true") boolean includeSpeaking
+	) {
+		byte[] bytes = hsk30ExcelImportService.generateExcelTemplate(hskLevel, includeSpeaking);
 		return ResponseEntity.ok()
 				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"HSK" + hskLevel + "_3.0_Mau_Nhap_Nhanh.xlsx\"")
 				.contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
@@ -188,6 +192,31 @@ public class Hsk30ExamController {
 		UserEntity viewer = requireUser(principal);
 		Hsk30ExamDetailResponse exam = hsk30ExamService.getExamDetail(id, true, viewer.getId());
 		return ResponseEntity.ok(exam);
+	}
+
+	@PostMapping(value = "/{id}/speaking-transcribe", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	@Operation(
+			summary = "Phiên âm & chấm âm học tức thì 1 câu Bài Nói HSK 3.0",
+			description = "Tiếp nhận 1 bản ghi âm trong bộ nhớ (không lưu file lên server), gọi Speech AI phiên âm & đánh giá phát âm, trả về transcript + điểm âm học kèm chữ ký HMAC xác thực."
+	)
+	public ResponseEntity<Hsk30SpeakingTranscribeResponse> transcribeSpeakingAnswer(
+			@PathVariable Long id,
+			@RequestParam("questionId") Long questionId,
+			@RequestParam("audio") MultipartFile audio,
+			@RequestParam(value = "durationSeconds", required = false) Double durationSeconds,
+			@RequestParam(value = "clientRecognizedText", required = false) String clientRecognizedText,
+			Principal principal
+	) {
+		UserEntity student = requireUser(principal);
+		Hsk30SpeakingTranscribeResponse response = hsk30ExamService.transcribeSpeakingAnswer(
+				student.getId(),
+				id,
+				questionId,
+				audio,
+				durationSeconds,
+				clientRecognizedText
+		);
+		return ResponseEntity.ok(response);
 	}
 
 	@PostMapping("/{id}/submit")

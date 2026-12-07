@@ -76,5 +76,59 @@ class ConfiguredHskWritingAiGraderTest {
 		Map<Long, WritingAiVerdict> invalid = fakeGrader.parseVerdictsJson("not a json response at all");
 		assertTrue(invalid.isEmpty());
 	}
+
+	@Test
+	@DisplayName("HSK 3 Đặt câu (WRITE_SENTENCE_MAKE): chặn câu thiếu từ cho sẵn, câu lặp từ khóa và parse scoreRatio điểm thành phần")
+	void sentenceMake_preGuardAndPartialScoreRatioParsing() {
+		WritingGradingCandidate missingKeyword = new WritingGradingCandidate(
+				201L, 66, 3, "WRITE_SENTENCE_MAKE",
+				"决定", "juédìng", List.of("我决定明天去北京。"), "我明天去北京旅游。"
+		);
+		WritingGradingCandidate pairedMissingSecond = new WritingGradingCandidate(
+				202L, 67, 3, "WRITE_SENTENCE_MAKE",
+				"虽然……但是……", null, List.of("虽然下雨了，但是他还是来了。"), "虽然下雨了，我去了。"
+		);
+		WritingGradingCandidate tooShortRepeat = new WritingGradingCandidate(
+				203L, 68, 3, "WRITE_SENTENCE_MAKE",
+				"决定", null, List.of("我决定学汉语。"), "决定。"
+		);
+		WritingGradingCandidate validSentence = new WritingGradingCandidate(
+				204L, 69, 3, "WRITE_SENTENCE_MAKE",
+				"决定", null, List.of("我决定明天去北京。"), "他决定明年去中国留学。"
+		);
+
+		Map<Long, WritingAiVerdict> verdicts = fakeGrader.gradeBatch(
+				List.of(missingKeyword, pairedMissingSecond, tooShortRepeat, validSentence)
+		);
+
+		assertNotNull(verdicts.get(201L));
+		assertFalse(verdicts.get(201L).accepted());
+		assertEquals(0.0, verdicts.get(201L).scoreRatio());
+		assertTrue(verdicts.get(201L).feedback().contains("决定"));
+
+		assertNotNull(verdicts.get(202L));
+		assertFalse(verdicts.get(202L).accepted());
+		assertTrue(verdicts.get(202L).feedback().contains("但是"));
+
+		assertNotNull(verdicts.get(203L));
+		assertFalse(verdicts.get(203L).accepted());
+		assertEquals(0.0, verdicts.get(203L).scoreRatio());
+
+		// Câu hợp lệ vượt qua tiền lọc (chế độ fake không gọi LLM)
+		assertFalse(verdicts.containsKey(204L));
+
+		String partialJson = """
+				[
+				  {"questionId": 301, "accepted": true, "scoreRatio": 0.75, "feedback": "Dùng đúng từ '决定', câu rõ nghĩa nhưng thiếu trợ từ cuối câu."},
+				  {"questionId": 302, "accepted": false, "scoreRatio": 0.4, "feedback": "Có dùng từ cho sẵn nhưng trật tự ngữ pháp chưa tự nhiên."}
+				]
+				""";
+		Map<Long, WritingAiVerdict> parsed = fakeGrader.parseVerdictsJson(partialJson);
+		assertEquals(2, parsed.size());
+		assertTrue(parsed.get(301L).accepted());
+		assertEquals(0.75, parsed.get(301L).scoreRatio());
+		assertFalse(parsed.get(302L).accepted());
+		assertEquals(0.4, parsed.get(302L).scoreRatio());
+	}
 }
 

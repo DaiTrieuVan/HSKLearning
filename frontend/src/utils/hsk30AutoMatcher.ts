@@ -8,6 +8,12 @@ export type MediaSlotTarget =
       slotKey: string
     }
   | {
+      kind: 'QUESTION_IMAGE'
+      questionNumber: number
+      label: string
+      slotKey: string
+    }
+  | {
       kind: 'OPTION_IMAGE'
       questionNumber: number
       optionLabel: 'A' | 'B' | 'C'
@@ -17,6 +23,7 @@ export type MediaSlotTarget =
   | {
       kind: 'SHARED_POOL_IMAGE'
       formatCode: 'LISTEN_IMAGE_MATCH' | 'READ_IMAGE_MATCH'
+      poolKey: string
       optionKey: 'A' | 'B' | 'C' | 'D' | 'E' | 'F'
       label: string
       slotKey: string
@@ -56,29 +63,58 @@ function normalizeForLookup(name: string): string {
 
 export function buildSlotOptions(exam: Hsk30ExamDetail): MediaSlotTarget[] {
   const slots: MediaSlotTarget[] = []
+  const poolFormatCounts = new Map<string, number>()
+  for (const sec of exam.sections) {
+    for (const part of sec.parts) {
+      if (part.formatCode === 'LISTEN_IMAGE_MATCH' || part.formatCode === 'READ_IMAGE_MATCH') {
+        poolFormatCounts.set(part.formatCode, (poolFormatCounts.get(part.formatCode) || 0) + 1)
+      }
+    }
+  }
+
   for (const sec of exam.sections) {
     const isListeningSec = sec.name.toLowerCase().includes('nghe') || sec.name.includes('听力')
     for (const part of sec.parts) {
       if (part.formatCode === 'LISTEN_IMAGE_MATCH' || part.formatCode === 'READ_IMAGE_MATCH') {
-        const poolName = part.formatCode === 'LISTEN_IMAGE_MATCH' ? 'Nghe P3 (Tranh A–F)' : 'Đọc P1 (Tranh A–F)'
+        const hasMultiple = (poolFormatCounts.get(part.formatCode) || 0) > 1
+        const poolKey = hasMultiple ? `${part.formatCode}#${part.partNumber}` : part.formatCode
+        const poolName = hasMultiple
+          ? `${isListeningSec ? 'Nghe' : 'Đọc'} ${part.title}`
+          : part.formatCode === 'LISTEN_IMAGE_MATCH'
+            ? 'Nghe P3 (Tranh A–F)'
+            : 'Đọc P1 (Tranh A–F)'
         ;(['A', 'B', 'C', 'D', 'E', 'F'] as const).forEach((k) => {
           slots.push({
             kind: 'SHARED_POOL_IMAGE',
             formatCode: part.formatCode as 'LISTEN_IMAGE_MATCH' | 'READ_IMAGE_MATCH',
+            poolKey,
             optionKey: k,
             label: `${poolName} · Tranh ${k}`,
-            slotKey: `POOL:${part.formatCode}:${k}`,
+            slotKey: `POOL:${poolKey}:${k}`,
           })
         })
       }
 
       for (const q of part.questions) {
-        if (isListeningSec || part.formatCode.startsWith('LISTEN')) {
+        if (
+          isListeningSec ||
+          part.formatCode.startsWith('LISTEN') ||
+          part.formatCode === 'SPEAK_REPEAT' ||
+          part.formatCode === 'SPEAK_OPEN_RESPONSE'
+        ) {
           slots.push({
             kind: 'QUESTION_AUDIO',
             questionNumber: q.questionNumber,
             label: `Audio Câu ${q.questionNumber}`,
             slotKey: `AUDIO:${q.questionNumber}`,
+          })
+        }
+        if (part.formatCode === 'SPEAK_PICTURE_DESC') {
+          slots.push({
+            kind: 'QUESTION_IMAGE',
+            questionNumber: q.questionNumber,
+            label: `Ảnh đề Nói Câu ${q.questionNumber}`,
+            slotKey: `QIMG:${q.questionNumber}`,
           })
         }
         if (part.formatCode === 'LISTEN_IMAGE_3') {
@@ -119,7 +155,11 @@ export function autoMatchExamFiles(
         excelFilenameToSlot.set(normalizeForLookup(q.audioFileName), `AUDIO:${q.questionNumber}`)
       }
       if (q.imageAFileName) {
-        excelFilenameToSlot.set(normalizeForLookup(q.imageAFileName), `OPT:${q.questionNumber}:A`)
+        const qImgKey = `QIMG:${q.questionNumber}`
+        excelFilenameToSlot.set(
+          normalizeForLookup(q.imageAFileName),
+          slotByKey.has(qImgKey) ? qImgKey : `OPT:${q.questionNumber}:A`
+        )
       }
       if (q.imageBFileName) {
         excelFilenameToSlot.set(normalizeForLookup(q.imageBFileName), `OPT:${q.questionNumber}:B`)
@@ -128,13 +168,14 @@ export function autoMatchExamFiles(
         excelFilenameToSlot.set(normalizeForLookup(q.imageCFileName), `OPT:${q.questionNumber}:C`)
       }
     }
-    for (const [formatCode, items] of Object.entries(excelPreview.sharedPools || {})) {
-      if (formatCode !== 'LISTEN_IMAGE_MATCH' && formatCode !== 'READ_IMAGE_MATCH') continue
+    for (const [poolCode, items] of Object.entries(excelPreview.sharedPools || {})) {
+      const baseCode = poolCode.includes('#') ? poolCode.split('#')[0] : poolCode
+      if (baseCode !== 'LISTEN_IMAGE_MATCH' && baseCode !== 'READ_IMAGE_MATCH') continue
       for (const item of items) {
         if (item.imageFileName && item.key) {
           excelFilenameToSlot.set(
             normalizeForLookup(item.imageFileName),
-            `POOL:${formatCode}:${item.key.toUpperCase()}`
+            `POOL:${poolCode}:${item.key.toUpperCase()}`
           )
         }
       }
@@ -238,6 +279,16 @@ function inferSlotKeyFromPath(
   }
 
   // ==================== IMAGE MATCHING ====================
+  // 0) HSK 3 Multi-pool Listening Part 1A & 1B (nghe1a_A..F / nghe1b_A..F / l1a_A..F / l1b_A..F)
+  const l1aMatch = base.match(/^(?:l1a|nghe[_\-\s]?p?1a|listen(?:ing)?[_\-\s]?p?1a|p1a)[_\-\s]*([a-f])$/i)
+  if (l1aMatch) {
+    return `POOL:LISTEN_IMAGE_MATCH#1:${l1aMatch[1].toUpperCase()}`
+  }
+  const l1bMatch = base.match(/^(?:l1b|nghe[_\-\s]?p?1b|listen(?:ing)?[_\-\s]?p?1b|p1b)[_\-\s]*([a-f])$/i)
+  if (l1bMatch) {
+    return `POOL:LISTEN_IMAGE_MATCH#2:${l1bMatch[1].toUpperCase()}`
+  }
+
   // 1) Shared Pool Listening Part 3 (Nghe P3, A-F):
   //    Filename: l3_a, nghe3_a, listen3_a, p3_a, nghe_p3_a
   const l3FileMatch = base.match(/^(?:l3|nghe[_\-\s]?p?3|listen(?:ing)?[_\-\s]?p?3|p3)[_\-\s]*([a-f])$/i)
@@ -252,10 +303,16 @@ function inferSlotKeyFromPath(
     return `POOL:READ_IMAGE_MATCH:${r1FileMatch[1].toUpperCase()}`
   }
 
-  // 3) Subfolder-based pool matching: e.g. nghe3/A.jpg, listen3/b.png, p3/C.webp, doc1/A.jpg, read1/f.png
+  // 3) Subfolder-based pool matching: e.g. nghe1a/A.jpg, nghe1b/A.jpg, nghe3/A.jpg, doc1/A.jpg
   const singleKeyMatch = base.match(/^(?:img[_\-\s]?|tranh[_\-\s]?|pic[_\-\s]?)?([a-f])$/i)
   if (singleKeyMatch) {
     const key = singleKeyMatch[1].toUpperCase()
+    if (/(?:^|\/)(?:l1a|nghe[_\-\s]?p?1a|listen(?:ing)?[_\-\s]?p?1a|p1a)(?:\/|$)/i.test(pathSegments)) {
+      return `POOL:LISTEN_IMAGE_MATCH#1:${key}`
+    }
+    if (/(?:^|\/)(?:l1b|nghe[_\-\s]?p?1b|listen(?:ing)?[_\-\s]?p?1b|p1b)(?:\/|$)/i.test(pathSegments)) {
+      return `POOL:LISTEN_IMAGE_MATCH#2:${key}`
+    }
     if (/(?:^|\/)(?:l3|nghe[_\-\s]?p?3|listen(?:ing)?[_\-\s]?p?3|p3)(?:\/|$)/i.test(pathSegments)) {
       return `POOL:LISTEN_IMAGE_MATCH:${key}`
     }
@@ -271,6 +328,15 @@ function inferSlotKeyFromPath(
     const optLabel = optMatch[2].toUpperCase()
     if (qNum >= 1) {
       return `OPT:${qNum}:${optLabel}`
+    }
+  }
+
+  // 5) Single prompt image for Speaking Picture Description (e.g. 79.jpg, q79.png, cau79.webp, noi79.jpg)
+  const qImgMatch = base.match(/^(?:(?:q|cau|img|tranh|noi|speak)[_\-\s]*)?0*(\d{1,3})$/i)
+  if (qImgMatch) {
+    const qNum = parseInt(qImgMatch[1], 10)
+    if (qNum >= 1) {
+      return `QIMG:${qNum}`
     }
   }
 

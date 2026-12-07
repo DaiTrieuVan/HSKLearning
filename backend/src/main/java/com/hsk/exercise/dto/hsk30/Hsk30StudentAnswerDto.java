@@ -4,9 +4,20 @@ public record Hsk30StudentAnswerDto(
 		Long questionId,
 		Long selectedOptionId,
 		String selectedKey,
-		String textAnswer
+		String textAnswer,
+		String speakingTranscript,
+		Double speakingPronunciationScore,
+		Double speakingAccuracyScore,
+		Double speakingFluencyScore,
+		Double speakingCompletenessScore,
+		String speakingFeedback,
+		String speakingVerificationToken
 ) {
 	public Hsk30StudentAnswerDto(Long questionId, Long selectedOptionId, String selectedKey) {
-		this(questionId, selectedOptionId, selectedKey, null);
+		this(questionId, selectedOptionId, selectedKey, null, null, null, null, null, null, null, null);
+	}
+
+	public Hsk30StudentAnswerDto(Long questionId, Long selectedOptionId, String selectedKey, String textAnswer) {
+		this(questionId, selectedOptionId, selectedKey, textAnswer, null, null, null, null, null, null, null);
 	}
 }

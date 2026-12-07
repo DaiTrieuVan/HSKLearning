@@ -40,6 +40,8 @@ public class Hsk30ExcelImportService {
 	private static final long MAX_EXCEL_BYTES = 10L * 1024 * 1024; // 10 MB
 	private static final String SHEET_QUESTIONS_HSK1 = "CauHoi_1_40";
 	private static final String SHEET_QUESTIONS_HSK2 = "CauHoi_1_60";
+	private static final String SHEET_QUESTIONS_HSK3 = "CauHoi_1_70";
+	private static final String SHEET_QUESTIONS_HSK3_FULL = "CauHoi_1_85";
 	private static final String SHEET_SHARED_POOLS = "KhoChung_AF";
 	private static final String SHEET_GUIDE = "HuongDan";
 
@@ -57,16 +59,23 @@ public class Hsk30ExcelImportService {
 	 * 3. HuongDan (quy ước đặt tên file ảnh, audio & cách nhập phần Viết)
 	 */
 	public byte[] generateExcelTemplate(int hskLevel) {
-		HskExamTemplateBlueprint.ExamBlueprint blueprint = HskExamTemplateBlueprint.findByLevel(hskLevel)
+		return generateExcelTemplate(hskLevel, true);
+	}
+
+	public byte[] generateExcelTemplate(int hskLevel, boolean includeSpeaking) {
+		HskExamTemplateBlueprint.ExamBlueprint blueprint = HskExamTemplateBlueprint.findByLevel(hskLevel, includeSpeaking)
 				.orElseThrow(() -> new ApiException(
 						ApiErrorCode.VALIDATION_FAILED,
-						"Hiện hệ thống mới hỗ trợ file mẫu Excel chuẩn HSK 1 và HSK 2 (Bản 3.0)."
+						"Hiện hệ thống mới hỗ trợ file mẫu Excel chuẩn HSK 1, HSK 2 và HSK 3 (Bản 3.0)."
 				));
 
 		int totalQuestions = blueprint.totalQuestions();
 		boolean hasWriting = blueprint.sections().stream()
 				.flatMap(sec -> sec.parts().stream())
 				.anyMatch(p -> HskExamTemplateBlueprint.isWritingFormat(p.formatCode()));
+		boolean hasSpeaking = blueprint.sections().stream()
+				.flatMap(sec -> sec.parts().stream())
+				.anyMatch(p -> HskExamTemplateBlueprint.isSpeakingFormat(p.formatCode()));
 
 		try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
 			CellStyle headerStyle = buildHeaderStyle(wb);
@@ -158,19 +167,31 @@ public class Hsk30ExcelImportService {
 				c.setCellStyle(headerStyle);
 			}
 
+			Map<String, Integer> poolFormatCounts = new LinkedHashMap<>();
+			for (HskExamTemplateBlueprint.SectionBlueprint secBp : blueprint.sections()) {
+				for (HskExamTemplateBlueprint.PartBlueprint partBp : secBp.parts()) {
+					if (partBp.sharedPoolSize() > 0) {
+						poolFormatCounts.merge(partBp.formatCode(), 1, Integer::sum);
+					}
+				}
+			}
+
 			String[] keys = {"A", "B", "C", "D", "E", "F"};
 			int pRowIdx = 1;
 			for (HskExamTemplateBlueprint.SectionBlueprint secBp : blueprint.sections()) {
 				for (HskExamTemplateBlueprint.PartBlueprint partBp : secBp.parts()) {
 					if (partBp.sharedPoolSize() <= 0) continue;
 					String poolLabel = resolvePoolDisplayName(secBp, partBp);
+					String poolCode = poolFormatCounts.getOrDefault(partBp.formatCode(), 1) > 1
+							? partBp.formatCode() + "#" + partBp.partNumber()
+							: partBp.formatCode();
 					int poolCount = Math.min(partBp.sharedPoolSize(), keys.length);
 					for (int k = 0; k < poolCount; k++) {
 						Row r = poolSheet.createRow(pRowIdx++);
 						r.setHeightInPoints(22);
 
 						Cell c0 = r.createCell(0);
-						c0.setCellValue(partBp.formatCode());
+						c0.setCellValue(poolCode);
 						c0.setCellStyle(subRowStyle);
 
 						Cell c1 = r.createCell(1);
@@ -212,32 +233,57 @@ public class Hsk30ExcelImportService {
 					"1. Đặt tên file Audio (Câu 1–" + listeningCount + ")",
 					"Đặt tên: 1.mp3 .. " + listeningCount + ".mp3 (hoặc q1.mp3, cau1.mp3, audio/1.mp3). Hỗ trợ .mp3, .wav, .ogg, .m4a."
 			});
-			guideRows.add(new String[]{
-					"2. Đặt tên Ảnh đáp án Nghe Phần 1 (Câu 1–5)",
-					"Đặt tên: 1A.jpg, 1B.jpg, 1C.jpg .. 5C.png (hoặc q1_a.jpg, p1/1A.png)."
-			});
-			guideRows.add(new String[]{
-					"3. Đặt tên Kho 6 tranh Nghe Phần 3 (A–F)",
-					"Đặt tên: nghe3_A.jpg .. nghe3_F.jpg (hoặc l3_A.png, thư mục con nghe3/A.jpg)."
-			});
-			guideRows.add(new String[]{
-					"4. Đặt tên Kho 6 tranh Đọc Phần 1 (A–F)",
-					"Đặt tên: doc1_A.jpg .. doc1_F.jpg (hoặc r1_A.png, thư mục con doc1/A.jpg)."
-			});
-			if (hasWriting) {
+			if (hskLevel == 3) {
 				guideRows.add(new String[]{
-						"5. Nhập câu hỏi Phần Viết (Câu 51–60)",
-						"Cột 'Nội dung' nhập câu chữ Hán có chỗ trống （　　　）. Cột 'Pinyin' là tùy chọn (có thể nhập VD: Nǐ xiǎng hē ( ______ ) háishi hē kāfēi? hoặc bỏ trống). Cột 'Đáp án đúng' nhập chữ Hán (VD: 茶; nhiều đáp án ngăn cách bởi | như 茶|绿茶). Để trống cột Đáp án A/B/C."
+						"2. Đặt tên Kho 6 tranh Nghe Phần 1A (Câu 1–5) & 1B (Câu 6–10)",
+						"Nhóm 1A: nghe1a_A.jpg .. nghe1a_F.jpg (hoặc l1a_A.png). Nhóm 1B: nghe1b_A.jpg .. nghe1b_F.jpg (hoặc l1b_A.png). Hoặc điền thẳng tên file vào cột 'File Ảnh' ở sheet KhoChung_AF."
+				});
+				guideRows.add(new String[]{
+						"3. Nhập Phần Viết HSK 3 (Câu 61–70)",
+						"Câu 61–65 (Điền chữ theo Pinyin): cột 'Nội dung' nhập câu có Pinyin gợi ý VD: 咱们一会儿（dǎ）车回家吧。, cột 'Đáp án đúng' nhập chữ Hán (VD: 打). Câu 66–70 (Đặt câu với từ cho sẵn): cột 'Nội dung' nhập từ cho sẵn (VD: 决定), cột 'Đáp án đúng' nhập câu mẫu tham khảo cho AI chấm điểm thành phần (VD: 我决定明天去北京旅游。)."
+				});
+				if (hasSpeaking) {
+					guideRows.add(new String[]{
+							"4. Nhập Bài Nói cấp 3 (Câu 71–85)",
+							"Câu 71–78 (Nghe & nhắc lại): điền audio 71.mp3..78.mp3 và nhập câu mẫu chữ Hán vào cột 'Đáp án đúng'. Câu 79–83 (Nhìn tranh nói): điền tên ảnh vào cột 'Ảnh A' (hoặc đặt tên 79.jpg..83.jpg) và nhập mô tả cảnh tranh / câu mẫu vào cột 'Đáp án đúng' để AI chấm. Câu 84–85 (Trả lời câu hỏi mở): nhập câu hỏi vào cột 'Nội dung' và gợi ý đáp án vào cột 'Đáp án đúng'."
+					});
+				}
+				guideRows.add(new String[]{
+						(hasSpeaking ? "5" : "4") + ". Nhập cả bộ trong 1 lần bấm",
+						"Đặt file Excel này CÙNG THƯ MỤC với các file ảnh & audio, sau đó bấm 'Nhập nhanh (Thư mục / Excel)' trong Studio và chọn thư mục đó!"
+				});
+				guideRows.add(new String[]{
+						(hasSpeaking ? "6" : "5") + ". Xuống dòng cho hội thoại",
+						"Trong ô Nội dung, nhấn Alt + Enter để xuống dòng giữa các lượt thoại 男 / 女 / 问."
+				});
+			} else {
+				guideRows.add(new String[]{
+						"2. Đặt tên Ảnh đáp án Nghe Phần 1 (Câu 1–5)",
+						"Đặt tên: 1A.jpg, 1B.jpg, 1C.jpg .. 5C.png (hoặc q1_a.jpg, p1/1A.png)."
+				});
+				guideRows.add(new String[]{
+						"3. Đặt tên Kho 6 tranh Nghe Phần 3 (A–F)",
+						"Đặt tên: nghe3_A.jpg .. nghe3_F.jpg (hoặc l3_A.png, thư mục con nghe3/A.jpg)."
+				});
+				guideRows.add(new String[]{
+						"4. Đặt tên Kho 6 tranh Đọc Phần 1 (A–F)",
+						"Đặt tên: doc1_A.jpg .. doc1_F.jpg (hoặc r1_A.png, thư mục con doc1/A.jpg)."
+				});
+				if (hasWriting) {
+					guideRows.add(new String[]{
+							"5. Nhập câu hỏi Phần Viết (Câu 51–60)",
+							"Cột 'Nội dung' nhập câu chữ Hán có chỗ trống （　　　）. Cột 'Pinyin' là tùy chọn (có thể nhập VD: Nǐ xiǎng hē ( ______ ) háishi hē kāfēi? hoặc bỏ trống). Cột 'Đáp án đúng' nhập chữ Hán (VD: 茶; nhiều đáp án ngăn cách bởi | như 茶|绿茶). Để trống cột Đáp án A/B/C."
+					});
+				}
+				guideRows.add(new String[]{
+						(hasWriting ? "6" : "5") + ". Nhập cả bộ trong 1 lần bấm",
+						"Đặt file Excel này CÙNG THƯ MỤC với các file ảnh & audio, sau đó bấm 'Nhập nhanh (Thư mục / Excel)' trong Studio và chọn thư mục đó!"
+				});
+				guideRows.add(new String[]{
+						(hasWriting ? "7" : "6") + ". Xuống dòng cho hội thoại",
+						"Trong ô Nội dung, nhấn Alt + Enter để xuống dòng giữa các lượt thoại 男 / 女 / 问."
 				});
 			}
-			guideRows.add(new String[]{
-					(hasWriting ? "6" : "5") + ". Nhập cả bộ trong 1 lần bấm",
-					"Đặt file Excel này CÙNG THƯ MỤC với các file ảnh & audio, sau đó bấm 'Nhập nhanh (Thư mục / Excel)' trong Studio và chọn thư mục đó!"
-			});
-			guideRows.add(new String[]{
-					(hasWriting ? "7" : "6") + ". Xuống dòng cho hội thoại",
-					"Trong ô Nội dung, nhấn Alt + Enter để xuống dòng giữa các lượt thoại 男 / 女 / 问."
-			});
 
 			for (int i = 0; i < guideRows.size(); i++) {
 				Row r = guideSheet.createRow(i);
@@ -281,8 +327,14 @@ public class Hsk30ExcelImportService {
 		List<String> warnings = new ArrayList<>();
 
 		try (InputStream is = file.getInputStream(); XSSFWorkbook wb = new XSSFWorkbook(is)) {
-			// 1. Parse Sheet Câu hỏi (tìm theo tên HSK 2 / HSK 1 hoặc sheet đầu tiên)
-			Sheet qSheet = wb.getSheet(SHEET_QUESTIONS_HSK2);
+			// 1. Parse Sheet Câu hỏi (tìm theo tên HSK 3 Full / HSK 3 / HSK 2 / HSK 1 hoặc sheet đầu tiên)
+			Sheet qSheet = wb.getSheet(SHEET_QUESTIONS_HSK3_FULL);
+			if (qSheet == null) {
+				qSheet = wb.getSheet(SHEET_QUESTIONS_HSK3);
+			}
+			if (qSheet == null) {
+				qSheet = wb.getSheet(SHEET_QUESTIONS_HSK2);
+			}
 			if (qSheet == null) {
 				qSheet = wb.getSheet(SHEET_QUESTIONS_HSK1);
 			}
@@ -362,10 +414,13 @@ public class Hsk30ExcelImportService {
 						continue;
 					}
 
-					String formatCode = readCell(row, 0, formatter).toUpperCase(Locale.ROOT);
-					if (!VALID_POOL_FORMATS.contains(formatCode)) {
-						if (!formatCode.isBlank()) {
-							warnings.add("Sheet KhoChung_AF dòng " + (rowIdx + 1) + ": Mã phần không hợp lệ ('" + formatCode + "').");
+					String rawPoolCode = readCell(row, 0, formatter).toUpperCase(Locale.ROOT);
+					String baseFormatCode = rawPoolCode.contains("#")
+							? rawPoolCode.substring(0, rawPoolCode.indexOf('#')).trim()
+							: rawPoolCode;
+					if (!VALID_POOL_FORMATS.contains(baseFormatCode)) {
+						if (!rawPoolCode.isBlank()) {
+							warnings.add("Sheet KhoChung_AF dòng " + (rowIdx + 1) + ": Mã phần không hợp lệ ('" + rawPoolCode + "').");
 						}
 						continue;
 					}
@@ -384,9 +439,9 @@ public class Hsk30ExcelImportService {
 					}
 
 					sharedPools
-							.computeIfAbsent(formatCode, k -> new ArrayList<>())
+							.computeIfAbsent(rawPoolCode, k -> new ArrayList<>())
 							.add(new ParsedSharedOptionRow(
-									formatCode,
+									rawPoolCode,
 									key,
 									trimToNull(content),
 									trimToNull(pinyin),
@@ -418,6 +473,10 @@ public class Hsk30ExcelImportService {
 			case "READ_COMPREHENSION" -> "Đọc P4 (Đọc hiểu A/B/C)";
 			case HskExamTemplateBlueprint.FORMAT_WRITE_HANZI_FILL -> "Viết P1 (Điền chữ Hán)";
 			case HskExamTemplateBlueprint.FORMAT_WRITE_HANZI_CONTEXT -> "Viết P2 (Chữ Hán theo Pinyin & ngữ cảnh)";
+			case HskExamTemplateBlueprint.FORMAT_WRITE_SENTENCE_MAKE -> "Viết P2 (Đặt câu với từ cho sẵn)";
+			case HskExamTemplateBlueprint.FORMAT_SPEAK_REPEAT -> "Nói P1 (Nghe & nhắc lại)";
+			case HskExamTemplateBlueprint.FORMAT_SPEAK_PICTURE_DESC -> "Nói P2 (Nhìn tranh nói)";
+			case HskExamTemplateBlueprint.FORMAT_SPEAK_OPEN_RESPONSE -> "Nói P3 (Trả lời câu hỏi mở)";
 			default -> secBp.name() + " P" + partBp.partNumber();
 		};
 	}

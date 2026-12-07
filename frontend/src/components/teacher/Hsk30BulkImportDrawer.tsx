@@ -31,6 +31,7 @@ import {
 
 export interface AppliedBulkImportData {
   audioByQuestionNumber: Record<number, string>
+  questionImageByNumber: Record<number, string>
   optionImageByQuestionAndLabel: Record<string, string> // `${qNum}:${label}` -> url
   sharedPoolImageByFormatAndKey: Record<string, string> // `${formatCode}:${key}` -> url
   excelPreview: Hsk30ExcelImportPreview | null
@@ -90,6 +91,16 @@ export const Hsk30BulkImportDrawer: React.FC<Hsk30BulkImportDrawerProps> = ({
           s.name.toLowerCase().includes('viết') ||
           s.name.includes('书写') ||
           s.parts.some((p) => p.formatCode.toUpperCase().startsWith('WRITE_'))
+      ),
+    [exam]
+  )
+  const hasSpeakingSection = useMemo(
+    () =>
+      exam.sections.some(
+        (s) =>
+          s.name.toLowerCase().includes('nói') ||
+          s.name.includes('口语') ||
+          s.parts.some((p) => p.formatCode.toUpperCase().startsWith('SPEAK_'))
       ),
     [exam]
   )
@@ -173,7 +184,7 @@ export const Hsk30BulkImportDrawer: React.FC<Hsk30BulkImportDrawerProps> = ({
     setIsDownloadingTemplate(true)
     setError(null)
     try {
-      await downloadHsk30ExcelTemplate(exam.hskLevel || 1, token)
+      await downloadHsk30ExcelTemplate(exam.hskLevel || 1, token, hasSpeakingSection)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Không thể tải file mẫu Excel')
     } finally {
@@ -228,6 +239,7 @@ export const Hsk30BulkImportDrawer: React.FC<Hsk30BulkImportDrawerProps> = ({
     setUploadProgress({ done: 0, total: matchedEntries.length })
 
     const audioByQuestionNumber: Record<number, string> = {}
+    const questionImageByNumber: Record<number, string> = {}
     const optionImageByQuestionAndLabel: Record<string, string> = {}
     const sharedPoolImageByFormatAndKey: Record<string, string> = {}
     const failures: string[] = []
@@ -244,10 +256,12 @@ export const Hsk30BulkImportDrawer: React.FC<Hsk30BulkImportDrawerProps> = ({
           const uploadedUrl = await uploadQuestionMedia(entry.file, token)
           if (target.kind === 'QUESTION_AUDIO') {
             audioByQuestionNumber[target.questionNumber] = uploadedUrl
+          } else if (target.kind === 'QUESTION_IMAGE') {
+            questionImageByNumber[target.questionNumber] = uploadedUrl
           } else if (target.kind === 'OPTION_IMAGE') {
             optionImageByQuestionAndLabel[`${target.questionNumber}:${target.optionLabel}`] = uploadedUrl
           } else {
-            sharedPoolImageByFormatAndKey[`${target.formatCode}:${target.optionKey}`] = uploadedUrl
+            sharedPoolImageByFormatAndKey[`${target.poolKey}:${target.optionKey}`] = uploadedUrl
           }
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : 'Lỗi tải tệp'
@@ -269,6 +283,7 @@ export const Hsk30BulkImportDrawer: React.FC<Hsk30BulkImportDrawerProps> = ({
 
     onApply({
       audioByQuestionNumber,
+      questionImageByNumber,
       optionImageByQuestionAndLabel,
       sharedPoolImageByFormatAndKey,
       excelPreview,

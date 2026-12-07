@@ -8,7 +8,10 @@ public record Hsk30QuestionItemDto(
 		int questionNumber,
 		String content,
 		String audioUrl,
+		String imageUrl,
 		String pinyin,
+		Integer prepSeconds,
+		Integer speakSeconds,
 		BigDecimal points,
 		List<Hsk30QuestionOptionDto> options,
 		// Các trường đáp án & cấu hình chấm (chỉ trả về khi biên tập)
@@ -25,7 +28,10 @@ public record Hsk30QuestionItemDto(
 			int questionNumber,
 			String content,
 			String audioUrl,
+			String imageUrl,
 			String pinyin,
+			Integer prepSeconds,
+			Integer speakSeconds,
 			BigDecimal points,
 			List<Hsk30QuestionOptionDto> options
 	) {
@@ -34,7 +40,10 @@ public record Hsk30QuestionItemDto(
 				questionNumber,
 				content,
 				audioUrl,
+				imageUrl,
 				pinyin,
+				prepSeconds,
+				speakSeconds,
 				points,
 				options,
 				null,
@@ -44,5 +53,17 @@ public record Hsk30QuestionItemDto(
 				null,
 				null
 		);
+	}
+
+	public static Hsk30QuestionItemDto forTake(
+			Long questionId,
+			int questionNumber,
+			String content,
+			String audioUrl,
+			String pinyin,
+			BigDecimal points,
+			List<Hsk30QuestionOptionDto> options
+	) {
+		return forTake(questionId, questionNumber, content, audioUrl, null, pinyin, null, null, points, options);
 	}
 }

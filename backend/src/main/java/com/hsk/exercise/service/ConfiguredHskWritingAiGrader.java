@@ -38,24 +38,32 @@ public class ConfiguredHskWritingAiGrader implements HskWritingAiGrader {
 	private static final Logger log = LoggerFactory.getLogger(ConfiguredHskWritingAiGrader.class);
 
 	private static final Pattern HANZI_PATTERN = Pattern.compile("[\\u4e00-\\u9fff]");
+	private static final Pattern HANZI_SEGMENT_PATTERN = Pattern.compile("[\\u4e00-\\u9fff]+");
+	private static final Pattern QUOTED_HANZI_PATTERN = Pattern.compile("[「“\"『]([^」”\"』]+)[」”\"』]");
 	private static final int MAX_STUDENT_ANSWER_LENGTH = 80;
+	private static final int MAX_SENTENCE_ANSWER_LENGTH = 200;
 	private static final int MAX_FEEDBACK_LENGTH = 260;
 
 	private static final String SYSTEM_PROMPT = """
 			Bạn là giám khảo chấm thi chứng chỉ tiếng Trung HSK chuẩn 3.0.
-			Nhiệm vụ: Đánh giá câu trả lời chữ Hán của thí sinh cho các câu hỏi điền từ / viết chữ Hán khi câu trả lời KHÔNG trùng khớp chuỗi với đáp án tham khảo của giáo viên.
+			Nhiệm vụ: Đánh giá câu trả lời chữ Hán của thí sinh cho các câu hỏi Viết HSK (gồm điền từ/chữ Hán và đặt câu với từ cho sẵn).
 
-			QUY TẮC CHẤM CHẶT CHẼ:
+			QUY TẮC CHẤM THEO TỪNG DẠNG BÀI (formatCode):
+			A. Dạng điền chữ Hán (WRITE_HANZI_FILL, WRITE_HANZI_CONTEXT):
 			1. Kiểm tra ràng buộc Pinyin tại chỗ trống:
-			   - Nếu tại chính vị trí chỗ trống trong câu chữ Hán hoặc dòng Pinyin có ghi phiên âm cụ thể bắt buộc cho từ bị khuyết (ví dụ: 儿子，（xǐ）完手再吃苹果吧。), thì chữ Hán thí sinh điền BẮT BUỘC phải đọc đúng phiên âm đó VÀ đúng nghĩa trong câu. Nếu khác phiên âm hoặc đồng âm khác nghĩa -> accepted = false.
+			   - Nếu tại chính vị trí chỗ trống trong câu chữ Hán hoặc dòng Pinyin có ghi phiên âm cụ thể bắt buộc cho từ bị khuyết (ví dụ: 咱们一会儿（dǎ）车回家吧。), thì chữ Hán thí sinh điền BẮT BUỘC phải đọc đúng phiên âm đó VÀ đúng nghĩa trong câu. Nếu khác phiên âm hoặc đồng âm khác nghĩa -> accepted = false, scoreRatio = 0.0.
 			2. Ngữ cảnh mở (không có Pinyin cụ thể tại chỗ trống):
-			   - Ví dụ: 你想喝（　　　）还是喝咖啡？ / Nǐ xiǎng hē ( ______ ) háishi hē kāfēi? (đáp án mẫu: 茶).
-			   - Nếu thí sinh điền một từ/cụm chữ Hán giản thể KHÁC đáp án mẫu nhưng ĐÚNG ngữ pháp, ĐÚNG kết hợp từ (collocation), tự nhiên và hoàn toàn hợp lý với ngữ cảnh (ví dụ: 水, 牛奶, 果汁, 红茶, 绿茶, 奶茶, 可乐) -> accepted = true.
-			3. CÁC TRƯỜNG HỢP BẮT BUỘC CHẤM accepted = false:
-			   - Không phải chữ Hán giản thể hợp lệ, viết sai chính tả hoặc dùng từ không tồn tại.
-			   - Trùng lặp vô nghĩa trong câu hỏi lựa chọn "...还是..." (ví dụ điền 咖啡 vào 你想喝（　　　）还是喝咖啡？).
-			   - Sai ngữ pháp, sai từ loại, sai kết hợp động từ - tân ngữ (ví dụ: 喝苹果), hoặc vô nghĩa trong ngữ cảnh.
-			   - Bỏ qua dấu câu thừa hoặc khoảng trắng nếu phần chữ Hán chính xác.
+			   - Nếu thí sinh điền từ/cụm chữ Hán giản thể KHÁC đáp án mẫu nhưng ĐÚNG ngữ pháp, ĐÚNG kết hợp từ (collocation), tự nhiên và hợp lý -> accepted = true, scoreRatio = 1.0.
+			3. Các trường hợp sai (không phải chữ Hán hợp lệ, trùng lặp vô nghĩa "...还是...", sai ngữ pháp/collocation) -> accepted = false, scoreRatio = 0.0.
+
+			B. Dạng đặt câu với từ cho sẵn (WRITE_SENTENCE_MAKE — chấm điểm thành phần theo rubric HSK 3):
+			- Trường 'content' chứa từ/cấu trúc cho sẵn (VD: 决定 hoặc 虽然……但是……), 'referenceAnswers' là câu mẫu tham khảo.
+			- Thí sinh được phép tự do đặt bất kỳ câu tiếng Trung giản thể nào miễn là dùng đúng từ cho sẵn!
+			- Thang điểm thành phần 'scoreRatio' từ 0.0 đến 1.0:
+			  * 1.0 (accepted = true): Dùng đúng từ cho sẵn (đúng nghĩa & từ loại), ngữ pháp chuẩn, câu hoàn chỉnh tự nhiên, chữ Hán chính xác.
+			  * 0.7 đến 0.9 (accepted = true): Dùng đúng từ cho sẵn và truyền đạt rõ ý, chỉ có lỗi nhỏ về dấu câu, trợ từ hoặc diễn đạt hơi cứng.
+			  * 0.4 đến 0.6 (accepted = true nếu >= 0.6, ngược lại false): Có dùng từ cho sẵn nhưng sai ngữ pháp khá rõ, thiếu thành phần câu hoặc gượng gạo.
+			  * 0.0 đến 0.3 (accepted = false): Dùng sai hoàn toàn nghĩa/từ loại của từ cho sẵn, chưa thành câu hoàn chỉnh, hoặc vô nghĩa.
 
 			ĐỊNH DẠNG TRẢ VỀ:
 			Trả về DUY NHẤT một mảng JSON hợp lệ (KHÔNG markdown, KHÔNG giải thích ngoài JSON):
@@ -63,7 +71,8 @@ public class ConfiguredHskWritingAiGrader implements HskWritingAiGrader {
 			  {
 			    "questionId": 123,
 			    "accepted": true,
-			    "feedback": "Nhận xét ngắn gọn 1 câu bằng tiếng Việt giải thích vì sao hợp ngữ cảnh hoặc chưa chính xác."
+			    "scoreRatio": 0.85,
+			    "feedback": "Nhận xét ngắn gọn 1-2 câu bằng tiếng Việt nêu rõ điểm đúng và lỗi cần sửa (nếu có)."
 			  }
 			]
 			""";
@@ -146,25 +155,63 @@ public class ConfiguredHskWritingAiGrader implements HskWritingAiGrader {
 		Map<Long, WritingAiVerdict> results = new LinkedHashMap<>();
 		List<WritingGradingCandidate> toSendToLlm = new ArrayList<>();
 
-		// Tiền lọc tất định: chặn câu trả lời không có chữ Hán (VD: gõ Pinyin/tiếng Việt) hoặc quá dài
+		// Tiền lọc tất định: chặn câu trả lời không có chữ Hán, quá dài, hoặc câu đặt câu thiếu từ cho sẵn
 		for (WritingGradingCandidate item : candidates) {
 			if (item == null || item.questionId() == null) continue;
 			String ans = item.studentAnswer() != null ? item.studentAnswer().trim() : "";
 			if (ans.isEmpty()) continue;
 
+			boolean isSentenceMake = HskExamTemplateBlueprint.isSentenceWritingFormat(item.formatCode());
 			if (!HANZI_PATTERN.matcher(ans).find()) {
 				results.put(item.questionId(), new WritingAiVerdict(
 						false,
-						"Bài thi yêu cầu điền chữ Hán giản thể, không nhập phiên âm Pinyin hay chữ Latin."
+						0.0,
+						isSentenceMake
+								? "Bài thi yêu cầu đặt câu bằng chữ Hán giản thể, không nhập Pinyin hay chữ Latin."
+								: "Bài thi yêu cầu điền chữ Hán giản thể, không nhập phiên âm Pinyin hay chữ Latin."
 				));
 				continue;
 			}
-			if (ans.length() > MAX_STUDENT_ANSWER_LENGTH) {
+			int maxLen = isSentenceMake ? MAX_SENTENCE_ANSWER_LENGTH : MAX_STUDENT_ANSWER_LENGTH;
+			if (ans.length() > maxLen) {
 				results.put(item.questionId(), new WritingAiVerdict(
 						false,
-						"Nội dung điền quá dài so với một chỗ trống trong câu HSK."
+						0.0,
+						isSentenceMake
+								? "Câu viết quá dài (tối đa 200 ký tự cho một câu HSK)."
+								: "Nội dung điền quá dài so với một chỗ trống trong câu HSK."
 				));
 				continue;
+			}
+			if (isSentenceMake) {
+				List<String> requiredTokens = extractRequiredTargetWords(item.content());
+				if (!requiredTokens.isEmpty()) {
+					List<String> missing = new ArrayList<>();
+					int totalRequiredLen = 0;
+					for (String tok : requiredTokens) {
+						totalRequiredLen += tok.length();
+						if (!ans.contains(tok)) {
+							missing.add(tok);
+						}
+					}
+					if (!missing.isEmpty()) {
+						results.put(item.questionId(), new WritingAiVerdict(
+								false,
+								0.0,
+								"Câu của bạn chưa sử dụng từ cho sẵn: " + String.join(" / ", missing) + "."
+						));
+						continue;
+					}
+					String hanziOnlyAns = ans.replaceAll("[^\\u4e00-\\u9fff]", "");
+					if (hanziOnlyAns.length() <= totalRequiredLen + 1) {
+						results.put(item.questionId(), new WritingAiVerdict(
+								false,
+								0.0,
+								"Vui lòng đặt một câu hoàn chỉnh với từ cho sẵn thay vì chỉ lặp lại từ khóa."
+						));
+						continue;
+					}
+				}
 			}
 			toSendToLlm.add(item);
 		}
@@ -337,7 +384,14 @@ public class ConfiguredHskWritingAiGrader implements HskWritingAiGrader {
 				if (!item.hasNonNull("questionId")) continue;
 				long qId = item.get("questionId").asLong(-1L);
 				if (qId <= 0) continue;
+				boolean hasRatio = item.hasNonNull("scoreRatio") && item.get("scoreRatio").isNumber();
 				boolean accepted = item.path("accepted").asBoolean(false);
+				double scoreRatio = hasRatio
+						? Math.max(0.0, Math.min(1.0, item.get("scoreRatio").asDouble(accepted ? 1.0 : 0.0)))
+						: (accepted ? 1.0 : 0.0);
+				if (hasRatio && !item.hasNonNull("accepted")) {
+					accepted = scoreRatio >= 0.6;
+				}
 				String feedback = item.hasNonNull("feedback") ? item.get("feedback").asText("").trim() : null;
 				if (feedback != null && feedback.isEmpty()) {
 					feedback = null;
@@ -345,13 +399,47 @@ public class ConfiguredHskWritingAiGrader implements HskWritingAiGrader {
 				if (feedback != null && feedback.length() > MAX_FEEDBACK_LENGTH) {
 					feedback = feedback.substring(0, MAX_FEEDBACK_LENGTH - 1) + "…";
 				}
-				map.put(qId, new WritingAiVerdict(accepted, feedback));
+				map.put(qId, new WritingAiVerdict(accepted, scoreRatio, feedback));
 			}
 			return map;
 		} catch (Exception ex) {
 			log.warn("Could not parse AI writing grading JSON response: {}", ex.getMessage());
 			return Collections.emptyMap();
 		}
+	}
+
+	/**
+	 * Trích xuất các từ/cụm chữ Hán bắt buộc phải xuất hiện trong câu đặt (WRITE_SENTENCE_MAKE).
+	 * Hỗ trợ cả định dạng ghi trực tiếp từ (VD: "决定", "虽然……但是……") lẫn đề có trích dẫn (VD: "用「决定」造句").
+	 */
+	List<String> extractRequiredTargetWords(String promptContent) {
+		if (promptContent == null || promptContent.isBlank()) {
+			return List.of();
+		}
+		String trimmed = promptContent.trim();
+		List<String> extracted = new ArrayList<>();
+
+		// 1. Ưu tiên trích các cụm chữ Hán nằm trong dấu ngoặc trích dẫn (「...」, “...”, "...")
+		var quotedMatcher = QUOTED_HANZI_PATTERN.matcher(trimmed);
+		while (quotedMatcher.find()) {
+			String inside = quotedMatcher.group(1);
+			var segMatcher = HANZI_SEGMENT_PATTERN.matcher(inside);
+			while (segMatcher.find()) {
+				extracted.add(segMatcher.group());
+			}
+		}
+		if (!extracted.isEmpty()) {
+			return extracted;
+		}
+
+		// 2. Nếu nội dung ngắn kiểu trực tiếp từ/cấu trúc (<= 24 ký tự, VD: "决定" hoặc "虽然……但是……")
+		if (trimmed.length() <= 24) {
+			var segMatcher = HANZI_SEGMENT_PATTERN.matcher(trimmed);
+			while (segMatcher.find()) {
+				extracted.add(segMatcher.group());
+			}
+		}
+		return extracted;
 	}
 }
 

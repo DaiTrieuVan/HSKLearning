@@ -19,12 +19,23 @@ export function isWritingFormatCode(formatCode?: string | null): boolean {
   return Boolean(formatCode && formatCode.toUpperCase().startsWith('WRITE_'))
 }
 
+export function isSentenceWritingFormatCode(formatCode?: string | null): boolean {
+  return Boolean(formatCode && formatCode.toUpperCase() === 'WRITE_SENTENCE_MAKE')
+}
+
+export function isSpeakingFormatCode(formatCode?: string | null): boolean {
+  return Boolean(formatCode && formatCode.toUpperCase().startsWith('SPEAK_'))
+}
+
 export interface Hsk30QuestionItem {
   questionId: number
   questionNumber: number
   content: string
   audioUrl?: string
+  imageUrl?: string
   pinyin?: string
+  prepSeconds?: number
+  speakSeconds?: number
   points: number
   options: Hsk30QuestionOptionItem[]
   correctKey?: string
@@ -176,6 +187,7 @@ export interface CreateHsk30ExamFromTemplatePayload {
   passingScore?: number
   prefillSampleContent?: boolean
   difficultyLevel?: ExamDifficultyLevel
+  includeSpeaking?: boolean
 }
 
 export interface UpdateHsk30OptionPayload {
@@ -190,6 +202,9 @@ export interface UpdateHsk30QuestionPayload {
   content: string
   pinyin?: string | null
   audioUrl?: string | null
+  imageUrl?: string | null
+  prepSeconds?: number | null
+  speakSeconds?: number | null
   correctKey?: string | null
   correctText?: string | null
   acceptedAnswers?: string[] | null
@@ -223,6 +238,25 @@ export interface Hsk30StudentAnswerItem {
   selectedOptionId?: number | null
   selectedKey?: string | null
   textAnswer?: string | null
+  speakingTranscript?: string | null
+  speakingPronunciationScore?: number | null
+  speakingAccuracyScore?: number | null
+  speakingFluencyScore?: number | null
+  speakingCompletenessScore?: number | null
+  speakingFeedback?: string | null
+  speakingVerificationToken?: string | null
+}
+
+export interface Hsk30SpeakingTranscribeResponse {
+  questionId: number
+  transcript: string
+  overallScore: number
+  accuracyScore: number
+  fluencyScore: number
+  completenessScore: number
+  feedbackCode: string
+  feedback: string
+  verificationToken: string
 }
 
 export interface Hsk30SubmitExamPayload {
@@ -236,6 +270,7 @@ export interface Hsk30GradedQuestion {
   questionNumber: number
   content: string
   audioUrl?: string
+  imageUrl?: string
   pinyin?: string
   selectedKey?: string
   correctKey?: string
@@ -246,6 +281,10 @@ export interface Hsk30GradedQuestion {
   acceptedAnswers?: string[]
   gradedBy?: string
   aiFeedback?: string
+  pronunciationScore?: number | null
+  accuracyScore?: number | null
+  fluencyScore?: number | null
+  completenessScore?: number | null
   correct: boolean
   earnedPoints: number
   maxPoints: number
@@ -292,6 +331,13 @@ export interface Hsk30ExamResult {
   listeningScore: number
   readingScore: number
   writingScore?: number | null
+  speakingScore?: number | null
+  speakingMaxScore?: number | null
+  speakingPassingScore?: number | null
+  speakingPassed?: boolean | null
+  writtenTotalScore?: number | null
+  writtenMaxScore?: number | null
+  writtenPassed?: boolean | null
   totalCorrect: number
   totalQuestions: number
   timeSpentSeconds?: number
@@ -454,6 +500,49 @@ export async function takeHsk30Exam(examId: number, token: string): Promise<Hsk3
   return data as Hsk30ExamDetail
 }
 
+export async function transcribeHsk30SpeakingAnswer(
+  examId: number,
+  questionId: number,
+  audioBlob: Blob,
+  token: string,
+  durationSeconds?: number,
+  clientRecognizedText?: string
+): Promise<Hsk30SpeakingTranscribeResponse> {
+  const formData = new FormData()
+  formData.append('questionId', String(questionId))
+  const ext = audioBlob.type.includes('wav')
+    ? 'wav'
+    : audioBlob.type.includes('ogg')
+      ? 'ogg'
+      : audioBlob.type.includes('mp4')
+        ? 'm4a'
+        : 'webm'
+  formData.append('audio', audioBlob, `speaking_q${questionId}.${ext}`)
+  if (typeof durationSeconds === 'number' && !Number.isNaN(durationSeconds)) {
+    formData.append('durationSeconds', durationSeconds.toFixed(2))
+  }
+  if (clientRecognizedText && clientRecognizedText.trim()) {
+    formData.append('clientRecognizedText', clientRecognizedText.trim())
+  }
+  const response = await fetch(`${API_BASE}/${examId}/speaking-transcribe`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      data?.code || 'UNKNOWN_ERROR',
+      data?.message || 'Không thể phiên âm và đánh giá bản ghi âm bài nói'
+    )
+  }
+  return data as Hsk30SpeakingTranscribeResponse
+}
+
 export async function submitHsk30Exam(
   examId: number,
   token: string,
@@ -511,8 +600,13 @@ export interface Hsk30ExcelImportPreview {
   warnings: string[]
 }
 
-export async function downloadHsk30ExcelTemplate(hskLevel: number, token: string): Promise<void> {
-  const response = await fetch(`${API_BASE}/templates/${hskLevel}/excel`, {
+export async function downloadHsk30ExcelTemplate(
+  hskLevel: number,
+  token: string,
+  includeSpeaking = true
+): Promise<void> {
+  const query = hskLevel === 3 ? `?includeSpeaking=${includeSpeaking ? 'true' : 'false'}` : ''
+  const response = await fetch(`${API_BASE}/templates/${hskLevel}/excel${query}`, {
     headers: {
       Authorization: `Bearer ${token}`,
     },

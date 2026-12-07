@@ -260,9 +260,11 @@ export const SpeakingQuestionRecorder: React.FC<SpeakingQuestionRecorderProps> =
           <span>
             {formatCode === 'SPEAK_REPEAT'
               ? `Ghi âm nhắc lại Câu ${questionNumber}`
-              : formatCode === 'SPEAK_PICTURE_DESC'
-                ? `Ghi âm mô tả tranh Câu ${questionNumber}`
-                : `Ghi âm trả lời Câu ${questionNumber}`}
+              : formatCode === 'SPEAK_RETELL'
+                ? `Ghi âm kể lại nội dung Câu ${questionNumber}`
+                : formatCode === 'SPEAK_PICTURE_DESC'
+                  ? `Ghi âm mô tả tranh Câu ${questionNumber}`
+                  : `Ghi âm trả lời Câu ${questionNumber}`}
           </span>
         </div>
 

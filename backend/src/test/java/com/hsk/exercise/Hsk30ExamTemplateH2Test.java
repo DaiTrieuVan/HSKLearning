@@ -186,11 +186,11 @@ class Hsk30ExamTemplateH2Test {
 	@Test
 	@DisplayName("Khởi tạo khung đề HSK 1 (8 phần, 40 câu) -> Lưu nháp -> Xuất bản -> Học sinh thi & chấm 200/200 kèm imageUrl")
 	void fullTemplateExamLifecycle_createEditPublishTakeSubmit() throws Exception {
-		// 1. Lấy danh sách khung mẫu HSK (HSK 1 & HSK 2)
+		// 1. Lấy danh sách khung mẫu HSK (HSK 1, HSK 2, HSK 3 & HSK 4)
 		mockMvc.perform(get(HSK30_URL + "/templates")
 						.header("Authorization", "Bearer " + teacher1Token))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(3)))
+				.andExpect(jsonPath("$", hasSize(4)))
 				.andExpect(jsonPath("$[0].hskLevel", is(1)))
 				.andExpect(jsonPath("$[0].totalQuestions", is(40)))
 				.andExpect(jsonPath("$[0].hasSampleContent", is(true)))
@@ -1044,16 +1044,20 @@ class Hsk30ExamTemplateH2Test {
 	@Test
 	@DisplayName("Toàn trình HSK 3 (3.0 Phase 1 - Chỉ Thi viết 70 câu): khởi tạo 70 câu / 300.00đ (11 phần), xuất bản, chấm điểm thành phần AI cho Viết P2 Đặt câu")
 	void hsk3TemplateLifecycle_creates70QuestionsAndSupportsPartialCreditSentenceGrading() throws Exception {
-		// 1. Kiểm tra GET /templates có đủ HSK 1, HSK 2 và HSK 3 (mặc định 4 kỹ năng 85 câu / 98 phút / 400đ)
+		// 1. Kiểm tra GET /templates có đủ HSK 1, HSK 2, HSK 3 và HSK 4
 		mockMvc.perform(get(HSK30_URL + "/templates")
 						.header("Authorization", "Bearer " + teacher1Token))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(3)))
+				.andExpect(jsonPath("$", hasSize(4)))
 				.andExpect(jsonPath("$[2].hskLevel", is(3)))
 				.andExpect(jsonPath("$[2].totalQuestions", is(85)))
 				.andExpect(jsonPath("$[2].timeLimitMinutes", is(98)))
 				.andExpect(jsonPath("$[2].totalPoints", is(400.0)))
-				.andExpect(jsonPath("$[2].passingScore", is(180.0)));
+				.andExpect(jsonPath("$[2].passingScore", is(180.0)))
+				.andExpect(jsonPath("$[3].hskLevel", is(4)))
+				.andExpect(jsonPath("$[3].totalQuestions", is(75)))
+				.andExpect(jsonPath("$[3].timeLimitMinutes", is(105)))
+				.andExpect(jsonPath("$[3].totalPoints", is(400.0)));
 
 		// 2. Khởi tạo khung đề trống HSK 3 Chỉ Thi viết (includeSpeaking = false -> 70 câu / 73 phút / 300đ)
 		CreateHsk30ExamFromTemplateRequest createReq = new CreateHsk30ExamFromTemplateRequest(
@@ -1392,6 +1396,217 @@ class Hsk30ExamTemplateH2Test {
 		double speakingScore = submitJson.get("speakingScore").asDouble();
 		assertTrue(speakingScore >= 60.0 && speakingScore <= 95.0,
 				"Expected speakingScore between 60.0 and 95.0 (Q72 tampered=0đ), got " + speakingScore);
+	}
+
+	@Test
+	@DisplayName("Toàn trình HSK 4 (3.0): 75 câu 4 kỹ năng (4 đáp án A-D, Chọn câu điền đoạn, Nhìn tranh đặt câu, Đoạn văn ≥ 80 chữ, Nghe kể lại SPEAK_RETELL) + bản 70 câu chỉ Thi viết")
+	void hsk4Full4SkillExam_75Questions4OptionsPictureWritingEssayAndRetellSpeaking() throws Exception {
+		// 1. Xác minh tạo bản HSK 4 Chỉ Thi viết (includeSpeaking = false -> 70 câu / 85 phút / 300.00đ)
+		CreateHsk30ExamFromTemplateRequest writtenOnlyReq = new CreateHsk30ExamFromTemplateRequest(
+				4, "Đề HSK 4 Chỉ Thi viết", null, 85, BigDecimal.valueOf(180), false, ExamDifficultyLevel.STANDARD, false
+		);
+		mockMvc.perform(post(HSK30_URL + "/from-template")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(writtenOnlyReq)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.hskLevel", is(4)))
+				.andExpect(jsonPath("$.totalQuestions", is(70)))
+				.andExpect(jsonPath("$.timeLimitMinutes", is(85)))
+				.andExpect(jsonPath("$.totalPoints", is(300.0)))
+				.andExpect(jsonPath("$.sections", hasSize(3)));
+
+		// 2. Tạo bản HSK 4 Đầy đủ 4 kỹ năng (includeSpeaking = true -> 75 câu / 105 phút / 400.00đ)
+		CreateHsk30ExamFromTemplateRequest fullReq = new CreateHsk30ExamFromTemplateRequest(
+				4, "Đề thi thử HSK 4 Đầy đủ 4 kỹ năng", "Chuẩn HSK 4 bản 3.0", 105, BigDecimal.valueOf(180), false, ExamDifficultyLevel.STANDARD, true
+		);
+		MvcResult createdRes = mockMvc.perform(post(HSK30_URL + "/from-template")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(fullReq)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.hskLevel", is(4)))
+				.andExpect(jsonPath("$.totalQuestions", is(75)))
+				.andExpect(jsonPath("$.timeLimitMinutes", is(105)))
+				.andExpect(jsonPath("$.totalPoints", is(400.0)))
+				.andExpect(jsonPath("$.sections", hasSize(4)))
+				.andExpect(jsonPath("$.sections[0].parts[0].formatCode", is("LISTEN_MCQ_4")))
+				.andExpect(jsonPath("$.sections[0].parts[0].questions[0].options", hasSize(4)))
+				.andExpect(jsonPath("$.sections[1].parts[3].formatCode", is("READ_SENTENCE_INSERT")))
+				.andExpect(jsonPath("$.sections[2].parts[0].formatCode", is("WRITE_PICTURE_SENTENCE")))
+				.andExpect(jsonPath("$.sections[2].parts[1].formatCode", is("WRITE_SHORT_ESSAY")))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[0].minChars", is(80)))
+				.andExpect(jsonPath("$.sections[3].parts[0].formatCode", is("SPEAK_RETELL")))
+				.andReturn();
+
+		JsonNode examJson = objectMapper.readTree(createdRes.getResponse().getContentAsString());
+		long examId = examJson.get("id").asLong();
+
+		// 3. Điền đầy đủ 75 câu và xuất bản READY
+		List<UpdateHsk30PartRequest> partUpdates = new ArrayList<>();
+		List<Hsk30StudentAnswerDto> baseAnswers = new ArrayList<>();
+		Map<Integer, Long> qIdByNum = new LinkedHashMap<>();
+
+		for (JsonNode section : examJson.get("sections")) {
+			for (JsonNode part : section.get("parts")) {
+				long groupId = part.get("groupId").asLong();
+				String formatCode = part.get("formatCode").asText();
+				boolean isWriting = formatCode.startsWith("WRITE_");
+				boolean isSpeaking = formatCode.startsWith("SPEAK_");
+				List<UpdateHsk30QuestionRequest> qUpdates = new ArrayList<>();
+				int idxInPart = 0;
+
+				for (JsonNode qNode : part.get("questions")) {
+					long qId = qNode.get("questionId").asLong();
+					int qNum = qNode.get("questionNumber").asInt();
+					BigDecimal pts = BigDecimal.valueOf(qNode.get("points").asDouble());
+					qIdByNum.put(qNum, qId);
+
+					if (isSpeaking) {
+						if ("SPEAK_RETELL".equals(formatCode)) {
+							String script = "王经理本来今天下午要开会，但是因为航班延误，所以会议改到明天上午九点举行。";
+							qUpdates.add(new UpdateHsk30QuestionRequest(
+									qId, script, null, "/uploads/hsk4_retell_" + qNum + ".mp3",
+									null, "Kể lại đầy đủ nhân vật, lý do và thời gian mới", pts, List.of(),
+									script, null, true, null, 15, 60, null
+							));
+						} else if ("SPEAK_PICTURE_DESC".equals(formatCode)) {
+							qUpdates.add(new UpdateHsk30QuestionRequest(
+									qId, "请根据图片内容进行2分钟的看图说话。", null, null,
+									null, "Nêu bối cảnh, diễn biến và cảm xúc", pts, List.of(),
+									"一家人正在周末一起准备晚饭，气氛非常温馨。", null, true,
+									"/uploads/hsk4_speak_73.jpg", 60, 120, null
+							));
+						} else {
+							qUpdates.add(new UpdateHsk30QuestionRequest(
+									qId, "如果给你七天假，你打算怎么安排？", null, null,
+									null, "Trình bày kế hoạch cụ thể và lý do", pts, List.of(),
+									"如果我有七天假，我会先在家休息两天，然后和朋友去南方旅游。", null, true,
+									null, 60, 120, null
+							));
+						}
+					} else if ("WRITE_PICTURE_SENTENCE".equals(formatCode)) {
+						String sample = "虽然下雨了，他仍然坚持跑步。";
+						qUpdates.add(new UpdateHsk30QuestionRequest(
+								qId, "坚持", "jiānchí", null, null, "Dùng đúng từ 坚持 mô tả tranh", pts,
+								List.of(), sample, null, true, "/uploads/hsk4_pic_" + qNum + ".jpg", null, null, null
+						));
+						String typed = (qNum == 65) ? "他每天早上都坚持去公园跑步锻炼。" : sample;
+						baseAnswers.add(new Hsk30StudentAnswerDto(qId, null, null, typed));
+					} else if ("WRITE_SHORT_ESSAY".equals(formatCode)) {
+						qUpdates.add(new UpdateHsk30QuestionRequest(
+								qId, "请以“一次难忘的旅行”为题，写一段不少于80字的短文。", null, null, null,
+								"Đảm bảo tối thiểu 80 chữ Hán", pts, List.of(),
+								"去年夏天我和朋友一起去桂林旅行，风景优美，令人难忘。", null, true,
+								null, null, null, 80
+						));
+						String essayAns = "去年夏天，我和两位好朋友一起去桂林旅行，那真是一次非常难忘的经历。出发前我们认真做好了计划，先坐高铁到达桂林，然后乘船欣赏了美丽的山水风景。虽然路上有一天下了大雨，大家有点儿累，但是我们一边聊天一边拍照，非常开心。通过这次旅行，我不仅放松了心情，而且更加珍惜和朋友在一起的时光。";
+						baseAnswers.add(new Hsk30StudentAnswerDto(qId, null, null, essayAns));
+					} else {
+						String correctKey = "READ_WORD_BANK".equals(formatCode)
+								? String.valueOf((char) ('A' + (idxInPart % 6)))
+								: "D";
+						List<UpdateHsk30OptionRequest> optUpdates = null;
+						if (qNode.has("options") && qNode.get("options").isArray() && !qNode.get("options").isEmpty()) {
+							optUpdates = new ArrayList<>();
+							for (JsonNode optNode : qNode.get("options")) {
+								String lbl = optNode.get("label").asText();
+								optUpdates.add(new UpdateHsk30OptionRequest(
+										optNode.get("id").asLong(), lbl, "Phương án " + lbl + " câu " + qNum, null
+								));
+							}
+						}
+						qUpdates.add(new UpdateHsk30QuestionRequest(
+								qId, "Nội dung HSK 4 câu " + qNum, null,
+								formatCode.startsWith("LISTEN") ? "/uploads/hsk4_" + qNum + ".mp3" : null,
+								correctKey, null, pts, optUpdates
+						));
+						baseAnswers.add(new Hsk30StudentAnswerDto(qId, null, correctKey));
+					}
+					idxInPart++;
+				}
+				String passage = "READ_SENTENCE_INSERT".equals(formatCode)
+						? "如今越来越多的人喜欢在网购前看评价。【58】其实，合理的评价能够帮助消费者节省很多时间。"
+						: null;
+				partUpdates.add(new UpdateHsk30PartRequest(
+						groupId, part.get("title").asText(), part.get("instruction").asText(), null, passage, qUpdates
+				));
+			}
+		}
+
+		UpdateHsk30ExamRequest publishReq = new UpdateHsk30ExamRequest(
+				"Đề thi thử HSK 4 Đầy đủ 4 kỹ năng", "Chuẩn HSK 4 bản 3.0", 105, BigDecimal.valueOf(180),
+				ExerciseStatus.READY, partUpdates, ExamDifficultyLevel.STANDARD
+		);
+		mockMvc.perform(put(HSK30_URL + "/" + examId)
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(publishReq)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status", is("READY")))
+				.andExpect(jsonPath("$.totalPoints", is(400.0)));
+
+		// 4. Kiểm tra GET /take: ẩn kịch bản SPEAK_RETELL, hiện imageUrl câu 65 & minChars=80 câu 70
+		mockMvc.perform(get(HSK30_URL + "/" + examId + "/take")
+						.header("Authorization", "Bearer " + teacher1Token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sections[2].parts[0].questions[0].imageUrl", is("/uploads/hsk4_pic_65.jpg")))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[0].minChars", is(80)))
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[0].content", is("")))
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[0].prepSeconds", is(15)))
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[0].speakSeconds", is(60)));
+
+		// 5. Gọi /speaking-transcribe cho Q71–75 (kiểm tra cả duration 118.5s của HSK 4)
+		List<Hsk30StudentAnswerDto> allAnswers = new ArrayList<>(baseAnswers);
+		byte[] fakeWebm = "RIFF-HSK4-SPEAKING-AUDIO-BYTES-1234567890".getBytes(StandardCharsets.UTF_8);
+		Map<Long, SpeakingAiVerdict> speakingVerdicts = new LinkedHashMap<>();
+		for (int qNum = 71; qNum <= 75; qNum++) {
+			long qId = qIdByNum.get(qNum);
+			String dur = qNum == 73 ? "118.5" : "45.0";
+			MockMultipartFile audioFile = new MockMultipartFile(
+					"audio", "hsk4_s_" + qNum + ".webm", "audio/webm", fakeWebm
+			);
+			MvcResult trRes = mockMvc.perform(multipart(HSK30_URL + "/" + examId + "/speaking-transcribe")
+							.file(audioFile)
+							.param("questionId", String.valueOf(qId))
+							.param("durationSeconds", dur)
+							.param("clientRecognizedText", "王经理因为航班延误，所以把会议改到了明天上午九点举行。")
+							.header("Authorization", "Bearer " + teacher1Token))
+					.andExpect(status().isOk())
+					.andReturn();
+			JsonNode tr = objectMapper.readTree(trRes.getResponse().getContentAsString());
+			allAnswers.add(toVerifiedSpeakingAnswer(qId, tr));
+			speakingVerdicts.put(qId, new SpeakingAiVerdict(85.0, "Trình bày đầy đủ ý chính, diễn đạt trôi chảy."));
+		}
+
+		// 6. Mock AI Viết cho Câu 65 (0.80 -> 8.00đ) và Câu 70 Đoạn văn (0.85 -> 42.50đ)
+		long q65Id = qIdByNum.get(65);
+		long q70Id = qIdByNum.get(70);
+		when(writingAiGrader.gradeBatch(anyList())).thenReturn(Map.of(
+				q65Id, WritingAiVerdict.partial(0.80, "Dùng đúng từ 坚持 và phù hợp tranh."),
+				q70Id, WritingAiVerdict.partial(0.85, "Đạt đủ số chữ Hán (≥ 80 chữ), bố cục rõ ràng, dùng câu phức tự nhiên.")
+		));
+		when(speakingAiGrader.gradeBatch(anyList())).thenReturn(speakingVerdicts);
+
+		// 7. Nộp bài 75 câu -> Nghe 100.0 + Đọc 100.0 + Viết 90.5 (8 + 40 + 42.5) = 290.5 PASS & Nói >= 60 PASS
+		mockMvc.perform(post(HSK30_URL + "/" + examId + "/submit")
+						.header("Authorization", "Bearer " + teacher1Token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(new Hsk30SubmitExamRequest(allAnswers, 5100))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.hskLevel", is(4)))
+				.andExpect(jsonPath("$.listeningScore", is(100.0)))
+				.andExpect(jsonPath("$.readingScore", is(100.0)))
+				.andExpect(jsonPath("$.writingScore", is(90.5)))
+				.andExpect(jsonPath("$.writtenTotalScore", is(290.5)))
+				.andExpect(jsonPath("$.writtenPassed", is(true)))
+				.andExpect(jsonPath("$.speakingMaxScore", is(100.0)))
+				.andExpect(jsonPath("$.speakingPassingScore", is(60.0)))
+				.andExpect(jsonPath("$.speakingPassed", is(true)))
+				.andExpect(jsonPath("$.passed", is(true)))
+				.andExpect(jsonPath("$.sections[2].parts[0].questions[0].earnedPoints", is(8.0)))
+				.andExpect(jsonPath("$.sections[2].parts[1].questions[0].earnedPoints", is(42.5)))
+				.andExpect(jsonPath("$.sections[3].parts[0].questions[0].gradedBy", is("AI_SPEAKING")));
 	}
 
 	private JsonNode callSpeakingTranscribe(long examId, long questionId, byte[] audioBytes, String clientText) throws Exception {

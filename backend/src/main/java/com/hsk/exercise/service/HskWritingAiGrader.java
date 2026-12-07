@@ -22,8 +22,22 @@ public interface HskWritingAiGrader {
 			String content,
 			String pinyin,
 			List<String> referenceAnswers,
-			String studentAnswer
-	) {}
+			String studentAnswer,
+			Integer minChars
+	) {
+		public WritingGradingCandidate(
+				Long questionId,
+				int questionNumber,
+				int hskLevel,
+				String formatCode,
+				String content,
+				String pinyin,
+				List<String> referenceAnswers,
+				String studentAnswer
+		) {
+			this(questionId, questionNumber, hskLevel, formatCode, content, pinyin, referenceAnswers, studentAnswer, null);
+		}
+	}
 
 	record WritingAiVerdict(
 			boolean accepted,

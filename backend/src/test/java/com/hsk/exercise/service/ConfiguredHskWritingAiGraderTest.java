@@ -130,5 +130,47 @@ class ConfiguredHskWritingAiGraderTest {
 		assertFalse(parsed.get(302L).accepted());
 		assertEquals(0.4, parsed.get(302L).scoreRatio());
 	}
+
+	@Test
+	@DisplayName("HSK 4 Nhìn tranh đặt câu (WRITE_PICTURE_SENTENCE) & Đoạn văn ≥ 80 chữ (WRITE_SHORT_ESSAY): tiền lọc từ khóa, ngưỡng ngắn và giới hạn 1200 ký tự")
+	void hsk4PictureSentenceAndShortEssay_preGuardChecks() {
+		WritingGradingCandidate picMissingWord = new WritingGradingCandidate(
+				401L, 65, 4, "WRITE_PICTURE_SENTENCE",
+				"坚持", "jiānchí", List.of("虽然下雨了，他仍然坚持跑步。"), "虽然下雨了，他还在跑步。"
+		);
+		WritingGradingCandidate picValid = new WritingGradingCandidate(
+				402L, 66, 4, "WRITE_PICTURE_SENTENCE",
+				"坚持", "jiānchí", List.of("虽然下雨了，他仍然坚持跑步。"), "他每天早上都坚持去公园锻炼身体。"
+		);
+		WritingGradingCandidate essayTooShort = new WritingGradingCandidate(
+				403L, 70, 4, "WRITE_SHORT_ESSAY",
+				"请以“一次难忘的旅行”为题，写一段不少于80字的短文。", null,
+				List.of("去年夏天我和朋友去了桂林。"), "去年我去了桂林。", 80
+		);
+		String validEssayText = "去年夏天，我和两位好朋友一起去桂林旅行，那真是一次非常难忘的经历。出发前我们认真做好了计划，先坐高铁到达桂林，然后乘船欣赏了美丽的山水风景。虽然路上有一天下了大雨，大家有点儿累，但是我们一边聊天一边拍照，拍了很多漂亮的照片。晚上我们还品尝了当地最有名的桂林米粉。通过这次旅行，我不仅放松了心情，而且更加珍惜和朋友在一起的时光。";
+		WritingGradingCandidate essayValid = new WritingGradingCandidate(
+				404L, 70, 4, "WRITE_SHORT_ESSAY",
+				"请以“一次难忘的旅行”为题，写一段不少于80字的短文。", null,
+				List.of("范文参考"), validEssayText, 80
+		);
+
+		assertTrue(ConfiguredHskWritingAiGrader.countHanzi(validEssayText) >= 80);
+
+		Map<Long, WritingAiVerdict> verdicts = fakeGrader.gradeBatch(
+				List.of(picMissingWord, picValid, essayTooShort, essayValid)
+		);
+
+		assertNotNull(verdicts.get(401L));
+		assertFalse(verdicts.get(401L).accepted());
+		assertTrue(verdicts.get(401L).feedback().contains("坚持"));
+
+		assertNotNull(verdicts.get(403L));
+		assertFalse(verdicts.get(403L).accepted());
+		assertTrue(verdicts.get(403L).feedback().contains("80"));
+
+		// Câu nhìn tranh & bài luận >= 80 chữ hợp lệ vượt qua tiền lọc (chế độ fake không gọi LLM)
+		assertFalse(verdicts.containsKey(402L));
+		assertFalse(verdicts.containsKey(404L));
+	}
 }
 

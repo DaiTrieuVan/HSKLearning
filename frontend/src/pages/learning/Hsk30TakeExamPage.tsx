@@ -22,6 +22,9 @@ import {
 import { useAuth } from '../../context/AuthContext'
 import {
   getExamDifficultyMeta,
+  isEssayWritingFormatCode,
+  isPictureWritingFormatCode,
+  isSentenceInsertFormatCode,
   isSentenceWritingFormatCode,
   isSpeakingFormatCode,
   isWritingFormatCode,
@@ -31,6 +34,18 @@ import {
   type Hsk30ExamResult,
   type Hsk30QuestionItem,
 } from '../../api/hsk30'
+
+function countHanziChars(text?: string | null): number {
+  if (!text) return 0
+  let count = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code >= 0x4e00 && code <= 0x9fff) {
+      count++
+    }
+  }
+  return count
+}
 import { AudioPlayer } from '../../components/learning/AudioPlayer'
 import {
   SpeakingQuestionRecorder,
@@ -952,17 +967,36 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                       <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-violet-50 text-violet-700 border border-violet-200 shrink-0">
                                         Câu {question.questionNumber}
                                       </span>
-                                      {isSentenceWritingFormatCode(part.formatCode) && (
+                                      {isEssayWritingFormatCode(part.formatCode) ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-violet-100 text-violet-800 border border-violet-200">
+                                          <PenLine className="w-3 h-3 shrink-0" />
+                                          <span>Đoạn văn ≥ {question.minChars || 80} chữ Hán</span>
+                                        </span>
+                                      ) : isPictureWritingFormatCode(part.formatCode) ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                          <PenLine className="w-3 h-3 shrink-0" />
+                                          <span>Nhìn tranh · Đặt câu với từ cho sẵn</span>
+                                        </span>
+                                      ) : isSentenceWritingFormatCode(part.formatCode) ? (
                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
                                           <PenLine className="w-3 h-3 shrink-0" />
                                           <span>Đặt câu với từ cho sẵn</span>
                                         </span>
-                                      )}
+                                      ) : null}
                                     </div>
                                     {question.pinyin && (
                                       <p className="text-xs sm:text-sm text-slate-500 font-medium break-words whitespace-pre-line m-0">
                                         {question.pinyin}
                                       </p>
+                                    )}
+                                    {isPictureWritingFormatCode(part.formatCode) && question.imageUrl && (
+                                      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-2 flex items-center justify-center overflow-hidden">
+                                        <img
+                                          src={question.imageUrl}
+                                          alt={`Tranh đề bài Câu ${question.questionNumber}`}
+                                          className="max-h-56 w-auto object-contain rounded-lg"
+                                        />
+                                      </div>
                                     )}
                                     {isSentenceWritingFormatCode(part.formatCode) ? (
                                       <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-violet-50/80 border border-violet-200 text-base sm:text-lg font-extrabold text-violet-950 tracking-wide">
@@ -1052,13 +1086,23 @@ export const Hsk30TakeExamPage: React.FC = () => {
                               </div>
                             )}
 
-                            {/* Format 2, 4 & Reading MCQ: Text options A/B/C */}
+                            {/* Format 2, 4 & Reading MCQ: Text options A/B/C hoặc A/B/C/D & READ_SENTENCE_INSERT */}
                             {(part.formatCode === 'LISTEN_MCQ_3' ||
+                              part.formatCode === 'LISTEN_MCQ_4' ||
                               part.formatCode === 'LISTEN_COMPREHENSION' ||
-                              part.formatCode === 'READ_COMPREHENSION') &&
+                              part.formatCode === 'READ_COMPREHENSION' ||
+                              isSentenceInsertFormatCode(part.formatCode)) &&
                               question.options &&
                               question.options.length > 0 && (
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                                <div
+                                  className={`grid gap-2.5 sm:gap-3 ${
+                                    isSentenceInsertFormatCode(part.formatCode)
+                                      ? 'grid-cols-1'
+                                      : question.options.length >= 4
+                                        ? 'grid-cols-1 sm:grid-cols-2'
+                                        : 'grid-cols-1 sm:grid-cols-3'
+                                  }`}
+                                >
                                   {question.options.map((opt) => {
                                     const isSelected =
                                       currentAnswer?.selectedOptionId === opt.id ||
@@ -1125,25 +1169,71 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                 </div>
                               </div>
                             )}
-                            {/* Format 4: Writing Hanzi Input (HSK 2/3 WRITE_HANZI_* & HSK 3 WRITE_SENTENCE_MAKE) */}
-                            {isWritingPart && (
+                            {/* Format 4: Writing Hanzi Input (Fill / Sentence Make / Picture Sentence / 80-char Essay) */}
+                            {isWritingPart && (() => {
+                              const isEssay = isEssayWritingFormatCode(part.formatCode)
+                              const isSentence = isSentenceWritingFormatCode(part.formatCode)
+                              const requiredMinChars = question.minChars || 80
+                              const currentHanziCount = isEssay ? countHanziChars(currentAnswer?.textAnswer) : 0
+                              const meetsMinChars = currentHanziCount >= requiredMinChars
+                              return (
                               <div className="space-y-2 pt-1">
-                                <div className="flex items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
                                   <label
                                     htmlFor={`writing-input-${question.questionId}`}
                                     className="text-xs font-semibold text-slate-600"
                                   >
-                                    {isSentenceWritingFormatCode(part.formatCode)
-                                      ? 'Đặt một câu tiếng Trung hoàn chỉnh có sử dụng từ cho sẵn:'
-                                      : 'Gõ chữ Hán điền vào chỗ trống:'}
+                                    {isEssay
+                                      ? `Viết đoạn văn tiếng Trung giản thể theo chủ đề (tối thiểu ${requiredMinChars} chữ Hán):`
+                                      : isPictureWritingFormatCode(part.formatCode)
+                                        ? 'Quan sát tranh và đặt một câu tiếng Trung hoàn chỉnh có dùng từ cho sẵn:'
+                                        : isSentence
+                                          ? 'Đặt một câu tiếng Trung hoàn chỉnh có sử dụng từ cho sẵn:'
+                                          : 'Gõ chữ Hán điền vào chỗ trống:'}
                                   </label>
-                                  {currentAnswer?.textAnswer?.trim() && (
+                                  {isEssay ? (
+                                    <span
+                                      className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${
+                                        meetsMinChars
+                                          ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                                          : currentHanziCount > 0
+                                            ? 'text-amber-700 bg-amber-50 border-amber-200'
+                                            : 'text-slate-500 bg-slate-100 border-slate-200'
+                                      }`}
+                                    >
+                                      {currentHanziCount} / ≥ {requiredMinChars} chữ Hán
+                                    </span>
+                                  ) : currentAnswer?.textAnswer?.trim() ? (
                                     <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
                                       {currentAnswer.textAnswer.trim().length} ký tự
                                     </span>
-                                  )}
+                                  ) : null}
                                 </div>
-                                {isSentenceWritingFormatCode(part.formatCode) ? (
+                                {isEssay ? (
+                                  <div className="relative">
+                                    <textarea
+                                      id={`writing-input-${question.questionId}`}
+                                      rows={7}
+                                      lang="zh-Hans"
+                                      autoComplete="off"
+                                      value={currentAnswer?.textAnswer || ''}
+                                      onChange={(e) => handleTextAnswerChange(question.questionId, e.target.value)}
+                                      placeholder={`Viết đoạn văn ít nhất ${requiredMinChars} chữ Hán giản thể (nên triển khai mở đầu, diễn biến và cảm nghĩ/kết luận)...`}
+                                      className="w-full px-4 py-3 pr-10 rounded-xl border border-slate-300 bg-white focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 outline-none text-base font-medium text-slate-900 placeholder:text-slate-400 placeholder:text-sm transition resize-y leading-relaxed"
+                                    />
+                                    {currentAnswer?.textAnswer && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTextAnswerChange(question.questionId, '')}
+                                        className="absolute right-2.5 top-2.5 p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                        title="Xóa nội dung đã nhập"
+                                        aria-label="Xóa nội dung"
+                                      >
+                                        <X className="w-4 h-4" />
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : isSentence ? (
                                   <div className="relative">
                                     <textarea
                                       id={`writing-input-${question.questionId}`}
@@ -1152,7 +1242,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                       autoComplete="off"
                                       value={currentAnswer?.textAnswer || ''}
                                       onChange={(e) => handleTextAnswerChange(question.questionId, e.target.value)}
-                                      placeholder={`Nhập câu hoàn chỉnh bằng chữ Hán chứa "${question.content || '...'}" (VD: 我决定明天去北京旅游。)`}
+                                      placeholder={`Nhập câu hoàn chỉnh bằng chữ Hán chứa "${question.content || '...'}"`}
                                       className="w-full px-4 py-2.5 pr-10 rounded-xl border border-slate-300 bg-white focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 outline-none text-base font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal placeholder:text-sm transition resize-y leading-relaxed"
                                     />
                                     {currentAnswer?.textAnswer && (
@@ -1193,7 +1283,8 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                   </div>
                                 )}
                               </div>
-                            )}
+                              )
+                            })()}
                             {/* Format 5: Speaking Recorder (HSK 3 SPEAK_REPEAT / SPEAK_PICTURE_DESC / SPEAK_OPEN_RESPONSE) */}
                             {isSpeakingPart && user && (
                               <div className="space-y-3 pt-1">

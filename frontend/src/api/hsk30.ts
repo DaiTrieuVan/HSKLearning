@@ -20,11 +20,33 @@ export function isWritingFormatCode(formatCode?: string | null): boolean {
 }
 
 export function isSentenceWritingFormatCode(formatCode?: string | null): boolean {
-  return Boolean(formatCode && formatCode.toUpperCase() === 'WRITE_SENTENCE_MAKE')
+  const upper = formatCode?.toUpperCase()
+  return upper === 'WRITE_SENTENCE_MAKE' || upper === 'WRITE_PICTURE_SENTENCE'
+}
+
+export function isPictureWritingFormatCode(formatCode?: string | null): boolean {
+  return Boolean(formatCode && formatCode.toUpperCase() === 'WRITE_PICTURE_SENTENCE')
+}
+
+export function isEssayWritingFormatCode(formatCode?: string | null): boolean {
+  return Boolean(formatCode && formatCode.toUpperCase() === 'WRITE_SHORT_ESSAY')
 }
 
 export function isSpeakingFormatCode(formatCode?: string | null): boolean {
   return Boolean(formatCode && formatCode.toUpperCase().startsWith('SPEAK_'))
+}
+
+export function isSpeakingAudioFormatCode(formatCode?: string | null): boolean {
+  const upper = formatCode?.toUpperCase()
+  return upper === 'SPEAK_REPEAT' || upper === 'SPEAK_RETELL'
+}
+
+export function isSpeakingRetellFormatCode(formatCode?: string | null): boolean {
+  return Boolean(formatCode && formatCode.toUpperCase() === 'SPEAK_RETELL')
+}
+
+export function isSentenceInsertFormatCode(formatCode?: string | null): boolean {
+  return Boolean(formatCode && formatCode.toUpperCase() === 'READ_SENTENCE_INSERT')
 }
 
 export interface Hsk30QuestionItem {
@@ -36,6 +58,7 @@ export interface Hsk30QuestionItem {
   pinyin?: string
   prepSeconds?: number
   speakSeconds?: number
+  minChars?: number
   points: number
   options: Hsk30QuestionOptionItem[]
   correctKey?: string
@@ -205,6 +228,7 @@ export interface UpdateHsk30QuestionPayload {
   imageUrl?: string | null
   prepSeconds?: number | null
   speakSeconds?: number | null
+  minChars?: number | null
   correctKey?: string | null
   correctText?: string | null
   acceptedAnswers?: string[] | null
@@ -576,6 +600,7 @@ export interface Hsk30ExcelParsedQuestion {
   optionA?: string | null
   optionB?: string | null
   optionC?: string | null
+  optionD?: string | null
   correctKey?: string | null
   correctText?: string | null
   explanation?: string | null
@@ -605,7 +630,7 @@ export async function downloadHsk30ExcelTemplate(
   token: string,
   includeSpeaking = true
 ): Promise<void> {
-  const query = hskLevel === 3 ? `?includeSpeaking=${includeSpeaking ? 'true' : 'false'}` : ''
+  const query = hskLevel >= 3 ? `?includeSpeaking=${includeSpeaking ? 'true' : 'false'}` : ''
   const response = await fetch(`${API_BASE}/templates/${hskLevel}/excel${query}`, {
     headers: {
       Authorization: `Bearer ${token}`,

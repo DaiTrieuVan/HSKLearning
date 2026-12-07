@@ -20,6 +20,7 @@ public record Hsk30ExcelImportPreviewDto(
 			String optionA,
 			String optionB,
 			String optionC,
+			String optionD,
 			String correctKey,
 			String correctText,
 			String explanation,
@@ -38,6 +39,7 @@ public record Hsk30ExcelImportPreviewDto(
 				String optionB,
 				String optionC,
 				String correctKey,
+				String correctText,
 				String explanation,
 				BigDecimal points,
 				String audioFileName,
@@ -45,7 +47,26 @@ public record Hsk30ExcelImportPreviewDto(
 				String imageBFileName,
 				String imageCFileName
 		) {
-			this(questionNumber, partLabel, content, pinyin, optionA, optionB, optionC, correctKey, null, explanation, points, audioFileName, imageAFileName, imageBFileName, imageCFileName);
+			this(questionNumber, partLabel, content, pinyin, optionA, optionB, optionC, null, correctKey, correctText, explanation, points, audioFileName, imageAFileName, imageBFileName, imageCFileName);
+		}
+
+		public ParsedQuestionRow(
+				int questionNumber,
+				String partLabel,
+				String content,
+				String pinyin,
+				String optionA,
+				String optionB,
+				String optionC,
+				String correctKey,
+				String explanation,
+				BigDecimal points,
+				String audioFileName,
+				String imageAFileName,
+				String imageBFileName,
+				String imageCFileName
+		) {
+			this(questionNumber, partLabel, content, pinyin, optionA, optionB, optionC, null, correctKey, null, explanation, points, audioFileName, imageAFileName, imageBFileName, imageCFileName);
 		}
 	}
 

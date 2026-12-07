@@ -37,6 +37,7 @@ import {
   HskLevelFolderGrid,
   HSK_LEVEL_FOLDERS,
   type HskLevelFolderCount,
+  type SupportedHskLevel,
 } from '../../components/hsk/HskLevelFolderGrid'
 
 const PAGE_SIZE = 12
@@ -45,12 +46,14 @@ const LEVEL_BANNER_STYLES: Record<number, { gradient: string; accent: string }> 
   1: { gradient: 'from-lime-500 via-emerald-500 to-emerald-600', accent: 'text-emerald-600' },
   2: { gradient: 'from-sky-400 via-sky-500 to-blue-600', accent: 'text-sky-600' },
   3: { gradient: 'from-violet-400 via-purple-500 to-indigo-600', accent: 'text-violet-600' },
+  4: { gradient: 'from-amber-400 via-orange-500 to-rose-500', accent: 'text-orange-600' },
 }
 
-const parseLevelParam = (raw: string | null): 1 | 2 | 3 | null => {
+const parseLevelParam = (raw: string | null): SupportedHskLevel | null => {
   if (raw === '1') return 1
   if (raw === '2') return 2
   if (raw === '3') return 3
+  if (raw === '4') return 4
   return null
 }
 
@@ -64,6 +67,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
     1: [],
     2: [],
     3: [],
+    4: [],
   })
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'READY' | 'DRAFT'>('ALL')
@@ -92,7 +96,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
   const isAdmin = Boolean(user?.roles?.includes('ADMIN'))
   const isTeacherOrAdmin = isAdmin
 
-  const handleSelectLevelFolder = (lvl: 1 | 2 | 3 | null) => {
+  const handleSelectLevelFolder = (lvl: SupportedHskLevel | null) => {
     setSearchQuery('')
     setStatusFilter('ALL')
     setDifficultyFilter('ALL')
@@ -112,12 +116,13 @@ export const Hsk30ExamManagementPage: React.FC = () => {
     setIsLoading(true)
     setError(null)
     try {
-      const [lvl1, lvl2, lvl3] = await Promise.all([
+      const [lvl1, lvl2, lvl3, lvl4] = await Promise.all([
         getHsk30Exams(user.token, 1, isTeacherOrAdmin, 'ALL'),
         getHsk30Exams(user.token, 2, isTeacherOrAdmin, 'ALL'),
         getHsk30Exams(user.token, 3, isTeacherOrAdmin, 'ALL'),
+        getHsk30Exams(user.token, 4, isTeacherOrAdmin, 'ALL'),
       ])
-      setExamsByLevel({ 1: lvl1, 2: lvl2, 3: lvl3 })
+      setExamsByLevel({ 1: lvl1, 2: lvl2, 3: lvl3, 4: lvl4 })
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Không thể tải danh sách đề thi HSK 3.0'
       setError(msg)
@@ -136,7 +141,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
 
   const countsByLevel = useMemo<Record<number, HskLevelFolderCount>>(() => {
     const out: Record<number, HskLevelFolderCount> = {}
-    for (const lvl of [1, 2, 3]) {
+    for (const lvl of [1, 2, 3, 4]) {
       const list = examsByLevel[lvl] || []
       const draftCount = isTeacherOrAdmin ? list.filter((e) => e.status === 'DRAFT').length : 0
       out[lvl] = {
@@ -149,7 +154,11 @@ export const Hsk30ExamManagementPage: React.FC = () => {
   }, [examsByLevel, isTeacherOrAdmin])
 
   const totalAllExams = useMemo(
-    () => (examsByLevel[1]?.length || 0) + (examsByLevel[2]?.length || 0) + (examsByLevel[3]?.length || 0),
+    () =>
+      (examsByLevel[1]?.length || 0) +
+      (examsByLevel[2]?.length || 0) +
+      (examsByLevel[3]?.length || 0) +
+      (examsByLevel[4]?.length || 0),
     [examsByLevel]
   )
 
@@ -159,7 +168,12 @@ export const Hsk30ExamManagementPage: React.FC = () => {
     const source =
       selectedLevel !== null
         ? examsByLevel[selectedLevel] || []
-        : [...(examsByLevel[1] || []), ...(examsByLevel[2] || []), ...(examsByLevel[3] || [])]
+        : [
+            ...(examsByLevel[1] || []),
+            ...(examsByLevel[2] || []),
+            ...(examsByLevel[3] || []),
+            ...(examsByLevel[4] || []),
+          ]
 
     const q = searchQuery.trim().toLowerCase()
     return source.filter((exam) => {
@@ -230,8 +244,10 @@ export const Hsk30ExamManagementPage: React.FC = () => {
     setError(null)
     setSuccessMessage(null)
     try {
+      const isHsk4Full = createLevel === 4 && createIncludeSpeaking
       const isHsk3Full = createLevel === 3 && createIncludeSpeaking
-      const timeLimitMinutes = isHsk3Full ? 98 : createLevel === 3 ? 73 : createLevel === 2 ? 60 : 40
+      const timeLimitMinutes =
+        isHsk4Full ? 105 : createLevel === 4 ? 85 : isHsk3Full ? 98 : createLevel === 3 ? 73 : createLevel === 2 ? 60 : 40
       const passingScore = createLevel >= 2 ? 180 : 120
       const created = await createHsk30ExamFromTemplate(
         {
@@ -241,7 +257,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
           passingScore,
           prefillSampleContent: createLevel === 1 ? prefillSample : false,
           difficultyLevel: createDifficulty,
-          includeSpeaking: createLevel === 3 ? createIncludeSpeaking : false,
+          includeSpeaking: createLevel >= 3 ? createIncludeSpeaking : false,
         },
         user.token
       )
@@ -301,7 +317,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
                     Kho đề thi chuẩn HSK 3.0
                   </h1>
                   <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
-                    HSK 1 · 2 · 3
+                    HSK 1 · 2 · 3 · 4
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -465,13 +481,17 @@ export const Hsk30ExamManagementPage: React.FC = () => {
                   Khởi tạo khung đề thi chuẩn HSK {createLevel} (Bản 3.0)
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {createLevel === 3
+                  {createLevel === 4
                     ? createIncludeSpeaking
-                      ? 'Tạo sẵn 4 kỹ năng đầy đủ (Nghe 30 + Đọc 30 + Viết 10 + Bài Nói 15 câu), 14 nhóm phần và 85 khung câu hỏi.'
-                      : 'Tạo sẵn 3 kỹ năng Thi viết (Nghe 30 câu + Đọc 30 câu + Viết 10 câu gồm Đặt câu AI), 11 nhóm phần và 70 khung câu hỏi.'
-                    : createLevel === 2
-                      ? 'Tạo sẵn 3 kỹ năng (Nghe 25 câu + Đọc 25 câu + Viết 10 câu), 10 phần nhỏ và 60 khung câu hỏi — bạn chỉ cần thêm ảnh, audio và nội dung.'
-                      : 'Tạo sẵn 2 kỹ năng (Nghe 20 câu + Đọc 20 câu), 8 phần nhỏ và 40 khung câu hỏi — bạn chỉ cần thêm ảnh, audio và hoàn thiện nội dung.'}
+                      ? 'Tạo sẵn 4 kỹ năng đầy đủ (Nghe 32 câu A–D + Đọc 32 câu + Viết 6 câu gồm Đoạn văn ≥ 80 chữ + Bài Nói cấp 4 gồm 5 câu), 75 khung câu hỏi.'
+                      : 'Tạo sẵn 3 kỹ năng Thi viết (Nghe 32 câu A–D + Đọc 32 câu gồm Chọn câu điền đoạn + Viết 6 câu gồm Đoạn văn ≥ 80 chữ), 70 khung câu hỏi.'
+                    : createLevel === 3
+                      ? createIncludeSpeaking
+                        ? 'Tạo sẵn 4 kỹ năng đầy đủ (Nghe 30 + Đọc 30 + Viết 10 + Bài Nói 15 câu), 14 nhóm phần và 85 khung câu hỏi.'
+                        : 'Tạo sẵn 3 kỹ năng Thi viết (Nghe 30 câu + Đọc 30 câu + Viết 10 câu gồm Đặt câu AI), 11 nhóm phần và 70 khung câu hỏi.'
+                      : createLevel === 2
+                        ? 'Tạo sẵn 3 kỹ năng (Nghe 25 câu + Đọc 25 câu + Viết 10 câu), 10 phần nhỏ và 60 khung câu hỏi — bạn chỉ cần thêm ảnh, audio và nội dung.'
+                        : 'Tạo sẵn 2 kỹ năng (Nghe 20 câu + Đọc 20 câu), 8 phần nhỏ và 40 khung câu hỏi — bạn chỉ cần thêm ảnh, audio và hoàn thiện nội dung.'}
                 </p>
               </div>
             </div>
@@ -490,27 +510,21 @@ export const Hsk30ExamManagementPage: React.FC = () => {
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 Chọn cấp độ mẫu HSK
               </label>
-              <div className="flex items-center gap-2">
-                {[1, 2, 3].map((lvl) => {
-                  const supported = lvl === 1 || lvl === 2 || lvl === 3
-                  return (
-                    <button
-                      key={lvl}
-                      type="button"
-                      disabled={!supported}
-                      onClick={() => handleSelectCreateLevel(lvl)}
-                      className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-bold border transition ${
-                        createLevel === lvl
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : supported
-                            ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 cursor-pointer'
-                            : 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed'
-                      }`}
-                    >
-                      HSK {lvl} {!supported && '(Sắp có)'}
-                    </button>
-                  )
-                })}
+              <div className="grid grid-cols-4 gap-1.5">
+                {[1, 2, 3, 4].map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => handleSelectCreateLevel(lvl)}
+                    className={`py-2 px-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      createLevel === lvl
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    HSK {lvl}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -523,11 +537,13 @@ export const Hsk30ExamManagementPage: React.FC = () => {
                 value={newExamTitle}
                 onChange={(e) => setNewExamTitle(e.target.value)}
                 placeholder={
-                  createLevel === 3
-                    ? 'VD: Đề thi thử HSK 3 - Chuẩn 3.0 (Bộ đề 01)'
-                    : createLevel === 2
-                      ? 'VD: Đề thi thử HSK 2 - Chuẩn 3.0 (Bộ đề 01)'
-                      : 'VD: Đề kiểm tra HSK 1 - Lớp K12 (Bộ đề 01)'
+                  createLevel === 4
+                    ? 'VD: Đề thi thử HSK 4 - Chuẩn 3.0 (Bộ đề 01)'
+                    : createLevel === 3
+                      ? 'VD: Đề thi thử HSK 3 - Chuẩn 3.0 (Bộ đề 01)'
+                      : createLevel === 2
+                        ? 'VD: Đề thi thử HSK 2 - Chuẩn 3.0 (Bộ đề 01)'
+                        : 'VD: Đề kiểm tra HSK 1 - Lớp K12 (Bộ đề 01)'
                 }
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
@@ -638,7 +654,7 @@ export const Hsk30ExamManagementPage: React.FC = () => {
                 </div>
               </div>
             </div>
-          ) : (
+          ) : createLevel === 3 ? (
             <div className="space-y-3">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <button
@@ -709,21 +725,112 @@ export const Hsk30ExamManagementPage: React.FC = () => {
                 )}
               </div>
             </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <button
+                  type="button"
+                  onClick={() => setCreateIncludeSpeaking(true)}
+                  className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                    createIncludeSpeaking
+                      ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-xs font-extrabold text-slate-900">
+                    HSK 4 Đầy đủ 4 kỹ năng — 75 câu / 105 phút (Khuyên dùng)
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                    Gồm Thi viết 70 câu (4 đáp án A–D, chọn câu điền đoạn, 5 nhìn tranh đặt câu &amp; 1 đoạn văn ≥ 80 chữ · 300đ) + Bài Nói cấp 4 gồm 5 câu (2 nghe kể lại, 1 nhìn tranh, 2 trả lời mở · 100đ · Đạt ≥ 60).
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCreateIncludeSpeaking(false)}
+                  className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                    !createIncludeSpeaking
+                      ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-xs font-extrabold text-slate-900">
+                    HSK 4 Chỉ Thi viết 3 kỹ năng — 70 câu / 85 phút
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                    Dành cho đề luyện Nghe–Đọc–Viết không yêu cầu micro (300 điểm · Đạt ≥ 180).
+                  </p>
+                </button>
+              </div>
+
+              <div className={`grid grid-cols-2 ${createIncludeSpeaking ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2 text-[11px]`}>
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+                  <div className="flex items-center gap-1 font-bold text-sky-700">
+                    <Headphones className="w-3.5 h-3.5 shrink-0" />
+                    <span>Nghe</span>
+                  </div>
+                  <div className="text-slate-600 font-semibold mt-0.5">32 câu (A–D) · 100đ</div>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+                  <div className="flex items-center gap-1 font-bold text-emerald-700">
+                    <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                    <span>Đọc</span>
+                  </div>
+                  <div className="text-slate-600 font-semibold mt-0.5">32 câu · 100đ</div>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+                  <div className="flex items-center gap-1 font-bold text-violet-700">
+                    <PenLine className="w-3.5 h-3.5 shrink-0" />
+                    <span>Viết</span>
+                  </div>
+                  <div className="text-slate-600 font-semibold mt-0.5">6 câu (50+50đ) · 100đ</div>
+                </div>
+                {createIncludeSpeaking && (
+                  <div className="p-2 rounded-lg bg-rose-50/60 border border-rose-200/80">
+                    <div className="flex items-center gap-1 font-bold text-rose-700">
+                      <Mic className="w-3.5 h-3.5 shrink-0" />
+                      <span>Nói (口语)</span>
+                    </div>
+                    <div className="text-slate-600 font-semibold mt-0.5">5 câu · 100đ</div>
+                  </div>
+                )}
+              </div>
+            </div>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
             <span className="text-xs text-slate-500">
               Cấu trúc tạo sẵn:{' '}
               <strong>
-                {createLevel === 3 ? (createIncludeSpeaking ? '85 câu' : '70 câu') : createLevel === 2 ? '60 câu' : '40 câu'}
+                {createLevel === 4
+                  ? createIncludeSpeaking
+                    ? '75 câu'
+                    : '70 câu'
+                  : createLevel === 3
+                    ? createIncludeSpeaking
+                      ? '85 câu'
+                      : '70 câu'
+                    : createLevel === 2
+                      ? '60 câu'
+                      : '40 câu'}
               </strong>{' '}
               ·{' '}
               <strong>
-                {createLevel === 3 ? (createIncludeSpeaking ? '98 phút' : '73 phút') : createLevel === 2 ? '60 phút' : '40 phút'}
+                {createLevel === 4
+                  ? createIncludeSpeaking
+                    ? '105 phút'
+                    : '85 phút'
+                  : createLevel === 3
+                    ? createIncludeSpeaking
+                      ? '98 phút'
+                      : '73 phút'
+                    : createLevel === 2
+                      ? '60 phút'
+                      : '40 phút'}
               </strong>{' '}
               ·{' '}
               <strong>
-                {createLevel === 3 && createIncludeSpeaking ? '400 điểm' : createLevel >= 2 ? '300 điểm' : '200 điểm'}
+                {createLevel >= 3 && createIncludeSpeaking ? '400 điểm' : createLevel >= 2 ? '300 điểm' : '200 điểm'}
               </strong>{' '}
               (Lưu ở Bản nháp cho tới khi bạn xuất bản)
             </span>
@@ -819,11 +926,13 @@ export const Hsk30ExamManagementPage: React.FC = () => {
             {searchQuery.trim() || difficultyFilter !== 'ALL' || statusFilter !== 'ALL'
               ? 'Thử đổi từ khóa hoặc đặt lại bộ lọc mức độ khó / trạng thái.'
               : isTeacherOrAdmin && selectedLevel
-                ? selectedLevel === 3
-                  ? 'Khởi tạo ngay khung đề thi chuẩn HSK 3 (85 câu đầy đủ 4 kỹ năng gồm Bài Nói hoặc 70 câu chỉ Thi viết) để hoàn thiện đề cho học sinh.'
-                  : selectedLevel === 2
-                    ? 'Khởi tạo ngay khung đề thi chuẩn HSK 2 (10 phần, 60 câu gồm Nghe, Đọc, Viết) để hoàn thiện đề cho học sinh.'
-                    : 'Khởi tạo ngay khung đề thi chuẩn HSK 1 (8 phần, 40 câu) để tải ảnh, audio và hoàn thiện đề cho học sinh.'
+                ? selectedLevel === 4
+                  ? 'Khởi tạo ngay khung đề thi chuẩn HSK 4 (75 câu đầy đủ 4 kỹ năng gồm Bài Nói cấp 4 hoặc 70 câu chỉ Thi viết với 4 đáp án A–D và bài luận ≥ 80 chữ).'
+                  : selectedLevel === 3
+                    ? 'Khởi tạo ngay khung đề thi chuẩn HSK 3 (85 câu đầy đủ 4 kỹ năng gồm Bài Nói hoặc 70 câu chỉ Thi viết) để hoàn thiện đề cho học sinh.'
+                    : selectedLevel === 2
+                      ? 'Khởi tạo ngay khung đề thi chuẩn HSK 2 (10 phần, 60 câu gồm Nghe, Đọc, Viết) để hoàn thiện đề cho học sinh.'
+                      : 'Khởi tạo ngay khung đề thi chuẩn HSK 1 (8 phần, 40 câu) để tải ảnh, audio và hoàn thiện đề cho học sinh.'
                 : 'Chưa có đề thi nào được xuất bản cho cấp độ này.'}
           </p>
           {!searchQuery.trim() && difficultyFilter === 'ALL' && statusFilter === 'ALL' && isTeacherOrAdmin && selectedLevel && (

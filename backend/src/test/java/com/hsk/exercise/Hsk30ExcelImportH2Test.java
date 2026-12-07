@@ -403,4 +403,101 @@ class Hsk30ExcelImportH2Test {
 				.andExpect(jsonPath("$.questions[2].content", is("你周末一般喜欢做什么？为什么？")))
 				.andExpect(jsonPath("$.warnings", hasSize(0)));
 	}
+
+	@Test
+	@DisplayName("Tải file mẫu Excel HSK 4 (75 câu 4 kỹ năng & 70 câu chỉ Thi viết) có cột Đáp án D, tổng 400.00đ tròn và parse round-trip chuẩn")
+	void downloadHsk4TemplateWith4OptionsAndParseRoundTrip() throws Exception {
+		// 1. Bản HSK 4 Đầy đủ 4 kỹ năng (mặc định 75 câu · 15 cột gồm Đáp án D)
+		MvcResult dlRes = mockMvc.perform(get(HSK30_URL + "/templates/4/excel")
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andReturn();
+
+		byte[] populatedBytes;
+		try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(dlRes.getResponse().getContentAsByteArray()));
+			 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+			assertEquals(3, wb.getNumberOfSheets());
+			Sheet qSheet = wb.getSheet("CauHoi_1_75");
+			Sheet poolSheet = wb.getSheet("KhoChung_AF");
+			assertEquals(75, qSheet.getLastRowNum());
+			assertEquals(12, poolSheet.getLastRowNum());
+			assertEquals("Đáp án D", qSheet.getRow(0).getCell(7).getStringCellValue());
+
+			// Kiểm tra tổng điểm tròn 100.00đ cho mỗi kỹ năng (tổng 400.00đ)
+			double listeningSum = 0, readingSum = 0, writingSum = 0, speakingSum = 0;
+			for (int r = 1; r <= 75; r++) {
+				double pts = qSheet.getRow(r).getCell(10).getNumericCellValue();
+				if (r <= 32) listeningSum += pts;
+				else if (r <= 64) readingSum += pts;
+				else if (r <= 70) writingSum += pts;
+				else speakingSum += pts;
+			}
+			assertEquals(100.0, Math.round(listeningSum * 100.0) / 100.0);
+			assertEquals(100.0, Math.round(readingSum * 100.0) / 100.0);
+			assertEquals(100.0, Math.round(writingSum * 100.0) / 100.0);
+			assertEquals(100.0, Math.round(speakingSum * 100.0) / 100.0);
+
+			// Điền Câu 1 (4 đáp án A-D, đáp án đúng D), Câu 58 (Chọn câu điền đoạn), Câu 65 (Nhìn tranh đặt câu), Câu 70 (Đoạn văn 80 chữ), Câu 71 (Nghe kể lại)
+			Row r1 = qSheet.getRow(1);
+			r1.getCell(2).setCellValue("男：会议改到几点了？\n女：改到下午三点半了。");
+			r1.getCell(4).setCellValue("两点");
+			r1.getCell(5).setCellValue("两点半");
+			r1.getCell(6).setCellValue("三点");
+			r1.getCell(7).setCellValue("三点半");
+			r1.getCell(8).setCellValue("D");
+			r1.getCell(11).setCellValue("1.mp3");
+
+			Row r65 = qSheet.getRow(65);
+			r65.getCell(2).setCellValue("坚持");
+			r65.getCell(8).setCellValue("虽然下雨了，他仍然坚持跑步。");
+			r65.getCell(12).setCellValue("65.jpg");
+
+			Row r70 = qSheet.getRow(70);
+			r70.getCell(2).setCellValue("请以“一次难忘的旅行”为题，写一段不少于80字的短文。");
+			r70.getCell(8).setCellValue("去年夏天我和朋友去桂林旅行，那是一次非常难忘的经历。");
+
+			Row r71 = qSheet.getRow(71);
+			r71.getCell(2).setCellValue("王经理因为航班延误，所以会议改到了明天。");
+			r71.getCell(8).setCellValue("王经理因为航班延误，所以会议改到了明天。");
+			r71.getCell(11).setCellValue("71.mp3");
+
+			wb.write(out);
+			populatedBytes = out.toByteArray();
+		}
+
+		MockMultipartFile multipartFile = new MockMultipartFile(
+				"file",
+				"HSK4_Full75_test.xlsx",
+				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+				populatedBytes
+		);
+
+		mockMvc.perform(multipart(HSK30_URL + "/parse-excel")
+						.file(multipartFile)
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.questions", hasSize(4)))
+				.andExpect(jsonPath("$.questions[0].questionNumber", is(1)))
+				.andExpect(jsonPath("$.questions[0].optionD", is("三点半")))
+				.andExpect(jsonPath("$.questions[0].correctKey", is("D")))
+				.andExpect(jsonPath("$.questions[0].audioFileName", is("1.mp3")))
+				.andExpect(jsonPath("$.questions[1].questionNumber", is(65)))
+				.andExpect(jsonPath("$.questions[1].content", is("坚持")))
+				.andExpect(jsonPath("$.questions[1].imageAFileName", is("65.jpg")))
+				.andExpect(jsonPath("$.questions[2].questionNumber", is(70)))
+				.andExpect(jsonPath("$.questions[3].questionNumber", is(71)))
+				.andExpect(jsonPath("$.questions[3].audioFileName", is("71.mp3")))
+				.andExpect(jsonPath("$.warnings", hasSize(0)));
+
+		// 2. Xác minh bản HSK 4 Chỉ Thi viết (?includeSpeaking=false -> CauHoi_1_70, 70 câu)
+		MvcResult dlWritten = mockMvc.perform(get(HSK30_URL + "/templates/4/excel")
+						.param("includeSpeaking", "false")
+						.header("Authorization", "Bearer " + teacherToken))
+				.andExpect(status().isOk())
+				.andReturn();
+		try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(dlWritten.getResponse().getContentAsByteArray()))) {
+			Sheet qSheet = wb.getSheet("CauHoi_1_70");
+			assertEquals(70, qSheet.getLastRowNum());
+		}
+	}
 }

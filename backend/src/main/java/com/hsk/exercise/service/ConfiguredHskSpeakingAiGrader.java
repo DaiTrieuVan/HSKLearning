@@ -46,13 +46,21 @@ public class ConfiguredHskSpeakingAiGrader implements HskSpeakingAiGrader {
 			   - 30–59: Chỉ nhắc vài từ khóa rời rạc, chưa thành câu hoàn chỉnh hoặc sai chi tiết lớn.
 			   - 0–29: Lạc đề hoàn toàn, vô nghĩa hoặc không mô tả được tranh.
 
-			2. SPEAK_OPEN_RESPONSE (回答问题 — Trả lời câu hỏi mở, 90 giây):
+			2. SPEAK_OPEN_RESPONSE (回答问题 — Trả lời câu hỏi mở, 90–120 giây):
 			   - Trường 'promptText' là câu hỏi mở; 'referenceDescriptions' là gợi ý dàn ý / câu mẫu tham khảo.
-			   - Thí sinh được tự do chia sẻ quan điểm cá nhân miễn trả lời đúng câu hỏi bằng tiếng Trung HSK 3.
-			   - 85–100: Trả lời đúng trọng tâm, triển khai 3+ câu mạch lạc, dùng từ vựng & cấu trúc phù hợp HSK 3.
+			   - Thí sinh được tự do chia sẻ quan điểm cá nhân miễn trả lời đúng câu hỏi bằng tiếng Trung phù hợp cấp HSK.
+			   - 85–100: Trả lời đúng trọng tâm, triển khai 3+ câu mạch lạc, dùng từ vựng & cấu trúc phù hợp cấp độ.
 			   - 60–84: Đúng trọng tâm, đủ ý cơ bản (2–3 câu) nhưng câu ngắn hoặc có vài lỗi ngữ pháp nhỏ.
 			   - 30–59: Trả lời quá ngắn (chỉ 1 câu cụt lủn < 12 chữ Hán) hoặc diễn đạt lủng củng.
 			   - 0–29: Lạc đề hoàn toàn hoặc không hiểu câu hỏi.
+
+			3. SPEAK_RETELL (听后复述 — Nghe đoạn ngắn và kể lại nội dung, HSK 4 · 60 giây):
+			   - Trường 'referenceDescriptions' chứa văn bản gốc của đoạn nghe (nhân vật, sự việc, thời gian, nguyên nhân, kết quả).
+			   - Thí sinh KHÔNG cần đọc thuộc lòng từng chữ, nhưng cần kể lại đúng các ý chính một cách tự nhiên, mạch lạc bằng lời của mình.
+			   - 85–100: Nắm bắt đầy đủ các ý chính (nhân vật/sự kiện/kết quả), diễn đạt tự nhiên, liên kết tốt.
+			   - 60–84: Kể lại được phần lớn ý chính nhưng bỏ sót 1–2 chi tiết phụ hoặc ngữ pháp hơi đơn giản.
+			   - 30–59: Chỉ nhắc lại vài mảnh rời rạc, sai chi tiết quan trọng hoặc quá ngắn.
+			   - 0–29: Kể sai hoàn toàn nội dung đoạn nghe hoặc lạc đề.
 
 			ĐỊNH DẠNG TRẢ VỀ:
 			Trả về DUY NHẤT một mảng JSON hợp lệ (KHÔNG markdown, KHÔNG giải thích ngoài JSON):
@@ -196,9 +204,15 @@ public class ConfiguredHskSpeakingAiGrader implements HskSpeakingAiGrader {
 				.filter(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN)
 				.count();
 		boolean isOpen = HskExamTemplateBlueprint.FORMAT_SPEAK_OPEN_RESPONSE.equalsIgnoreCase(item.formatCode());
+		boolean isRetell = HskExamTemplateBlueprint.FORMAT_SPEAK_RETELL.equalsIgnoreCase(item.formatCode());
 		double score;
 		String msg;
-		if (isOpen) {
+		if (isRetell) {
+			score = hanziLen >= 20 ? 80.0 : (hanziLen >= 10 ? 68.0 : 45.0);
+			msg = hanziLen >= 20
+					? "Đã kể lại nội dung đoạn nghe tương đối đầy đủ và mạch lạc."
+					: "Phần kể lại còn ngắn, nên bổ sung thêm chi tiết chính từ đoạn nghe.";
+		} else if (isOpen) {
 			score = hanziLen >= 25 ? 80.0 : (hanziLen >= 12 ? 68.0 : 45.0);
 			msg = hanziLen >= 25
 					? "Đã trình bày câu trả lời mở khá đầy đủ bằng tiếng Trung."

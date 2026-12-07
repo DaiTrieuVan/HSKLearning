@@ -42,11 +42,13 @@ public class ConfiguredHskWritingAiGrader implements HskWritingAiGrader {
 	private static final Pattern QUOTED_HANZI_PATTERN = Pattern.compile("[「“\"『]([^」”\"』]+)[」”\"』]");
 	private static final int MAX_STUDENT_ANSWER_LENGTH = 80;
 	private static final int MAX_SENTENCE_ANSWER_LENGTH = 200;
-	private static final int MAX_FEEDBACK_LENGTH = 260;
+	private static final int MAX_ESSAY_ANSWER_LENGTH = 1200;
+	private static final int MIN_ESSAY_HANZI_GUARD = 10;
+	private static final int MAX_FEEDBACK_LENGTH = 320;
 
 	private static final String SYSTEM_PROMPT = """
 			Bạn là giám khảo chấm thi chứng chỉ tiếng Trung HSK chuẩn 3.0.
-			Nhiệm vụ: Đánh giá câu trả lời chữ Hán của thí sinh cho các câu hỏi Viết HSK (gồm điền từ/chữ Hán và đặt câu với từ cho sẵn).
+			Nhiệm vụ: Đánh giá câu trả lời chữ Hán của thí sinh cho các câu hỏi Viết HSK (điền từ/chữ Hán, đặt câu với từ cho sẵn, nhìn tranh đặt câu, và viết đoạn văn ngắn).
 
 			QUY TẮC CHẤM THEO TỪNG DẠNG BÀI (formatCode):
 			A. Dạng điền chữ Hán (WRITE_HANZI_FILL, WRITE_HANZI_CONTEXT):
@@ -65,6 +67,22 @@ public class ConfiguredHskWritingAiGrader implements HskWritingAiGrader {
 			  * 0.4 đến 0.6 (accepted = true nếu >= 0.6, ngược lại false): Có dùng từ cho sẵn nhưng sai ngữ pháp khá rõ, thiếu thành phần câu hoặc gượng gạo.
 			  * 0.0 đến 0.3 (accepted = false): Dùng sai hoàn toàn nghĩa/từ loại của từ cho sẵn, chưa thành câu hoàn chỉnh, hoặc vô nghĩa.
 
+			C. Dạng nhìn tranh dùng từ cho sẵn đặt câu (WRITE_PICTURE_SENTENCE — chấm điểm thành phần HSK 4):
+			- Trường 'content' chứa từ/cấu trúc cho sẵn; 'referenceAnswers' mô tả nội dung/ngữ cảnh chính của bức tranh.
+			- Đánh giá đồng thời 3 tiêu chí: (1) dùng chính xác từ cho sẵn, (2) phù hợp bối cảnh bức tranh trong 'referenceAnswers', (3) ngữ pháp HSK 4 tự nhiên.
+			- 0.85–1.0 (accepted = true): Dùng đúng từ cho sẵn, sát cảnh tranh, câu mượt tự nhiên.
+			- 0.60–0.84 (accepted = true): Đúng từ & cơ bản khớp cảnh tranh, có lỗi nhỏ ngữ pháp/từ vựng.
+			- 0.30–0.59 (accepted = false): Dùng đúng từ nhưng lạc bối cảnh bức tranh hoặc lỗi ngữ pháp nặng.
+			- 0.0–0.29 (accepted = false): Dùng sai hoàn toàn từ cho sẵn hoặc vô nghĩa.
+
+			D. Dạng viết đoạn văn ngắn (WRITE_SHORT_ESSAY — chấm điểm thành phần 4 tiêu chí HSK 4):
+			- Trường 'content' là đề bài luận; 'minChars' là số chữ Hán tối thiểu (thường 80 chữ); 'studentHanziCount' là số chữ Hán thực tế của bài viết; 'referenceAnswers' là dàn ý/bài mẫu tham khảo.
+			- Chấm theo 4 tiêu chí (Đúng đề & đủ ý · Ngữ pháp & câu phức HSK 4 · Từ vựng & liên kết mạch lạc · Độ dài đạt yêu cầu minChars):
+			  * 0.85–1.0 (accepted = true): Đạt đủ >= minChars chữ Hán, bám sát chủ đề, bố cục mở–thân–kết rõ ràng, dùng câu phức tự nhiên, rất ít lỗi.
+			  * 0.65–0.84 (accepted = true): Đạt hoặc tiệm cận minChars, đủ ý chính, vài lỗi ngữ pháp/dùng từ nhỏ không ảnh hưởng hiểu nghĩa.
+			  * 0.40–0.64 (accepted = true nếu >= 0.60): Thiếu chữ Hán đáng kể (50–75% minChars) hoặc diễn đạt lặp/lỗi ngữ pháp rõ nhưng vẫn đúng chủ đề.
+			  * 0.0–0.39 (accepted = false): Quá ngắn (< 50% minChars), lạc đề hoàn toàn hoặc không thành đoạn văn có nghĩa.
+
 			ĐỊNH DẠNG TRẢ VỀ:
 			Trả về DUY NHẤT một mảng JSON hợp lệ (KHÔNG markdown, KHÔNG giải thích ngoài JSON):
 			[
@@ -72,7 +90,7 @@ public class ConfiguredHskWritingAiGrader implements HskWritingAiGrader {
 			    "questionId": 123,
 			    "accepted": true,
 			    "scoreRatio": 0.85,
-			    "feedback": "Nhận xét ngắn gọn 1-2 câu bằng tiếng Việt nêu rõ điểm đúng và lỗi cần sửa (nếu có)."
+			    "feedback": "Nhận xét ngắn gọn 1-2 câu bằng tiếng Việt nêu rõ điểm tốt và lỗi cần cải thiện."
 			  }
 			]
 			""";
@@ -162,26 +180,45 @@ public class ConfiguredHskWritingAiGrader implements HskWritingAiGrader {
 			if (ans.isEmpty()) continue;
 
 			boolean isSentenceMake = HskExamTemplateBlueprint.isSentenceWritingFormat(item.formatCode());
+			boolean isEssay = HskExamTemplateBlueprint.isEssayWritingFormat(item.formatCode());
 			if (!HANZI_PATTERN.matcher(ans).find()) {
 				results.put(item.questionId(), new WritingAiVerdict(
 						false,
 						0.0,
-						isSentenceMake
-								? "Bài thi yêu cầu đặt câu bằng chữ Hán giản thể, không nhập Pinyin hay chữ Latin."
-								: "Bài thi yêu cầu điền chữ Hán giản thể, không nhập phiên âm Pinyin hay chữ Latin."
+						isEssay
+								? "Bài thi yêu cầu viết đoạn văn bằng chữ Hán giản thể, không nhập Pinyin hay chữ Latin."
+								: isSentenceMake
+									? "Bài thi yêu cầu đặt câu bằng chữ Hán giản thể, không nhập Pinyin hay chữ Latin."
+									: "Bài thi yêu cầu điền chữ Hán giản thể, không nhập phiên âm Pinyin hay chữ Latin."
 				));
 				continue;
 			}
-			int maxLen = isSentenceMake ? MAX_SENTENCE_ANSWER_LENGTH : MAX_STUDENT_ANSWER_LENGTH;
+			int maxLen = isEssay
+					? MAX_ESSAY_ANSWER_LENGTH
+					: (isSentenceMake ? MAX_SENTENCE_ANSWER_LENGTH : MAX_STUDENT_ANSWER_LENGTH);
 			if (ans.length() > maxLen) {
 				results.put(item.questionId(), new WritingAiVerdict(
 						false,
 						0.0,
-						isSentenceMake
-								? "Câu viết quá dài (tối đa 200 ký tự cho một câu HSK)."
-								: "Nội dung điền quá dài so với một chỗ trống trong câu HSK."
+						isEssay
+								? "Đoạn văn quá dài (tối đa 1200 ký tự cho bài viết ngắn HSK 4)."
+								: isSentenceMake
+									? "Câu viết quá dài (tối đa 200 ký tự cho một câu HSK)."
+									: "Nội dung điền quá dài so với một chỗ trống trong câu HSK."
 				));
 				continue;
+			}
+			if (isEssay) {
+				int hanziCount = countHanzi(ans);
+				int requiredMin = (item.minChars() != null && item.minChars() > 0) ? item.minChars() : 80;
+				if (hanziCount < MIN_ESSAY_HANZI_GUARD) {
+					results.put(item.questionId(), new WritingAiVerdict(
+							false,
+							0.0,
+							"Đoạn văn quá ngắn (" + hanziCount + " chữ Hán), bài thi yêu cầu tối thiểu " + requiredMin + " chữ Hán."
+					));
+					continue;
+				}
 			}
 			if (isSentenceMake) {
 				List<String> requiredTokens = extractRequiredTargetWords(item.content());
@@ -261,12 +298,29 @@ public class ConfiguredHskWritingAiGrader implements HskWritingAiGrader {
 			if (c.pinyin() != null && !c.pinyin().isBlank()) {
 				m.put("pinyin", c.pinyin());
 			}
+			if (HskExamTemplateBlueprint.isEssayWritingFormat(c.formatCode())) {
+				int requiredMin = (c.minChars() != null && c.minChars() > 0) ? c.minChars() : 80;
+				m.put("minChars", requiredMin);
+				m.put("studentHanziCount", countHanzi(c.studentAnswer()));
+			}
 			m.put("referenceAnswers", c.referenceAnswers() != null ? c.referenceAnswers() : List.of());
 			m.put("studentAnswer", c.studentAnswer());
 			payloadItems.add(m);
 		}
 		return "Hãy chấm danh sách các câu Viết HSK sau và trả về mảng JSON tương ứng:\n"
 				+ objectMapper.writeValueAsString(payloadItems);
+	}
+
+	static int countHanzi(String text) {
+		if (text == null || text.isEmpty()) return 0;
+		int count = 0;
+		for (int i = 0; i < text.length(); i++) {
+			char ch = text.charAt(i);
+			if (ch >= '\u4e00' && ch <= '\u9fff') {
+				count++;
+			}
+		}
+		return count;
 	}
 
 	private String callGoogleGemini(String userPrompt) {

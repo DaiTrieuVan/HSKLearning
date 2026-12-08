@@ -10,7 +10,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Users,
-  LayoutDashboard,
   FileCheck,
   BarChart3,
 } from 'lucide-react'
@@ -40,10 +39,10 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = () => {
   const { user } = useAuth()
   const navigate = useNavigate()
 
-    const [myTeacherRequest, setMyTeacherRequest] = useState<TeacherRequestItem | null>(null)
+  const [myTeacherRequest, setMyTeacherRequest] = useState<TeacherRequestItem | null>(null)
   const [actionAlert, setActionAlert] = useState<string | null>(null)
-  const [activeAdminTab, setActiveAdminTab] = useState<'OVERVIEW' | 'SYSTEM_STATS' | 'TEACHER_REQUESTS' | 'USER_MANAGEMENT'>(
-    user?.roles.includes('ADMIN') ? 'SYSTEM_STATS' : 'OVERVIEW'
+  const [activeAdminTab, setActiveAdminTab] = useState<'SYSTEM_STATS' | 'TEACHER_REQUESTS' | 'USER_MANAGEMENT'>(
+    'SYSTEM_STATS'
   )
 
   // Classroom States
@@ -66,11 +65,15 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = () => {
     }, 2000)
   }
 
-  const isTeacher = user?.activeMode === 'TEACHER'
-  const isAdmin = user?.roles.includes('ADMIN')
-  
+  const isAdmin = Boolean(user?.roles.includes('ADMIN'))
+  const isTeacher = !isAdmin && user?.activeMode === 'TEACHER'
+
   const loadClasses = () => {
     if (!user) return
+    if (user.roles.includes('ADMIN')) {
+      setLoadingClasses(false)
+      return
+    }
     setLoadingClasses(true)
     if (user.activeMode === 'TEACHER') {
       getTeachingClasses(user.token)
@@ -92,13 +95,11 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = () => {
         })
         .catch(() => {})
         .finally(() => setLoadingClasses(false))
-    } else if (!user.roles.includes('ADMIN')) {
+    } else {
       getEnrolledClasses(user.token)
         .then((res: ClassItem[]) => setClassesList(res))
         .catch(() => {})
         .finally(() => setLoadingClasses(false))
-    } else {
-      setLoadingClasses(false)
     }
   }
 
@@ -140,32 +141,32 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = () => {
   }
 
   useEffect(() => {
-    if (user) {
-            if (!user.roles.includes('TEACHER')) {
-        getMyTeacherRequest(user.token)
-          .then((res) => setMyTeacherRequest(res))
-          .catch(() => {})
-      }
+    if (!user || user.roles.includes('ADMIN')) return
+
+    if (!user.roles.includes('TEACHER')) {
+      getMyTeacherRequest(user.token)
+        .then((res) => setMyTeacherRequest(res))
+        .catch(() => {})
+    }
+    loadSrsSummary()
+    loadDailyChallenge()
+    loadStreak()
+    loadLevelData()
+    loadClasses()
+
+    // HTT-08-CN-002..005: Tự động cập nhật số từ cần ôn, thử thách, streak & level khi quay lại trang chính
+    const handleFocus = () => {
       loadSrsSummary()
       loadDailyChallenge()
       loadStreak()
       loadLevelData()
-      loadClasses()
+    }
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleFocus)
 
-      // HTT-08-CN-002..005: Tự động cập nhật số từ cần ôn, thử thách, streak & level khi quay lại trang chính
-      const handleFocus = () => {
-        loadSrsSummary()
-        loadDailyChallenge()
-        loadStreak()
-        loadLevelData()
-      }
-      window.addEventListener('focus', handleFocus)
-      document.addEventListener('visibilitychange', handleFocus)
-
-      return () => {
-        window.removeEventListener('focus', handleFocus)
-        document.removeEventListener('visibilitychange', handleFocus)
-      }
+    return () => {
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleFocus)
     }
   }, [user, user?.activeMode])
 
@@ -194,34 +195,13 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = () => {
           <div
             style={{
               display: 'flex',
+              flexWrap: 'wrap',
               gap: '10px',
               marginBottom: '24px',
               borderBottom: '2px solid var(--border-card)',
               paddingBottom: '12px',
             }}
           >
-            <button
-              type="button"
-              onClick={() => setActiveAdminTab('OVERVIEW')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 16px',
-                borderRadius: 'var(--radius-md)',
-                border: 'none',
-                fontWeight: 800,
-                fontSize: '0.88rem',
-                cursor: 'pointer',
-                backgroundColor: activeAdminTab === 'OVERVIEW' ? 'var(--primary)' : '#f1f5f9',
-                color: activeAdminTab === 'OVERVIEW' ? '#ffffff' : 'var(--text-muted)',
-                transition: 'all 0.2s',
-              }}
-            >
-              <LayoutDashboard size={16} />
-              <span>Tổng quan học tập</span>
-            </button>
-
             <button
               type="button"
               onClick={() => setActiveAdminTab('SYSTEM_STATS')}
@@ -291,12 +271,14 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = () => {
         )}
 
         {/* Admin Tab View */}
-        {isAdmin && activeAdminTab === 'SYSTEM_STATS' ? (
-          <AdminSystemStatsPanel token={user.token} />
-        ) : isAdmin && activeAdminTab === 'TEACHER_REQUESTS' ? (
-          <AdminTeacherReviewPanel token={user.token} />
-        ) : isAdmin && activeAdminTab === 'USER_MANAGEMENT' ? (
-          <AdminUserManagementPanel token={user.token} currentUserId={user.id} />
+        {isAdmin ? (
+          activeAdminTab === 'TEACHER_REQUESTS' ? (
+            <AdminTeacherReviewPanel token={user.token} />
+          ) : activeAdminTab === 'USER_MANAGEMENT' ? (
+            <AdminUserManagementPanel token={user.token} currentUserId={user.id} />
+          ) : (
+            <AdminSystemStatsPanel token={user.token} />
+          )
         ) : (
           <>
             {/* Action Alert Banner */}

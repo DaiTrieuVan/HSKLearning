@@ -567,7 +567,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 {user?.fullName || 'Người dùng'}
               </div>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                {isTeacher ? 'Giáo viên' : isAdmin ? 'Quản trị viên' : 'Học sinh'}
+                {isAdmin ? 'Quản trị viên' : isTeacher ? 'Giáo viên' : 'Học sinh'}
               </div>
             </div>
           )}

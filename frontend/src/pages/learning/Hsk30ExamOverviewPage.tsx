@@ -141,6 +141,13 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
         estimatedMinutes = isListening ? 20 : isSpeaking ? 20 : isWriting ? 25 : 30
       }
 
+      const partItems = sec.parts.map((p) => ({
+        groupId: p.groupId,
+        title: p.title,
+        formatLabel: (p.formatCode && FORMAT_LABELS[p.formatCode]) || p.title,
+        questionCount: p.questions.length,
+      }))
+
       return {
         sectionId: sec.sectionId,
         shortLabel: isListening ? 'Nghe' : isSpeaking ? 'Nói' : isWriting ? 'Viết' : 'Đọc',
@@ -148,6 +155,7 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
         isSpeaking,
         isWriting,
         formatsText: summarizePartFormats(sec.parts),
+        partItems,
         questionCount,
         estimatedMinutes,
         points: Math.round(totalSectionPoints),
@@ -269,7 +277,7 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
       </div>
 
       {/* Card 2: Action CTA Card */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1 min-w-0">
           <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold text-slate-900">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
@@ -281,17 +289,17 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
             {isDraft
               ? 'Hoàn thiện đầy đủ nội dung câu hỏi, hình ảnh, audio và xuất bản để học sinh có thể tham gia thi.'
               : hasSpeakingSection
-                ? 'Đồng hồ sẽ bắt đầu đếm ngược khi vào phòng thi. Hãy kiểm tra loa/tai nghe cho phần Nghe và Micro cho Bài Nói cấp 3.'
+                ? `Đồng hồ sẽ bắt đầu đếm ngược khi vào phòng thi. Hãy kiểm tra loa/tai nghe cho phần Nghe và Micro cho Bài Nói cấp ${exam.hskLevel}.`
                 : 'Đồng hồ sẽ bắt đầu đếm ngược khi vào phòng thi. Hãy kiểm tra loa hoặc tai nghe trước khi làm phần Nghe.'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 shrink-0">
           {canEdit && !isDraft && (
             <button
               type="button"
               onClick={() => navigate(`/hsk30/exams/${exam.id}/edit`)}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm transition cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm transition cursor-pointer whitespace-nowrap"
             >
               <Pencil className="w-4 h-4 shrink-0" />
               <span>Chỉnh sửa đề</span>
@@ -302,7 +310,7 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/hsk30/exams/${exam.id}/edit`)}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm shadow-xs transition cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm shadow-xs transition cursor-pointer whitespace-nowrap"
             >
               <Pencil className="w-4 h-4 shrink-0" />
               <span>Tiếp tục soạn đề</span>
@@ -312,7 +320,7 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/hsk30/exams/${exam.id}/take${takeQuery}`)}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-xs transition cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-xs transition cursor-pointer whitespace-nowrap"
             >
               <span>Bắt đầu làm bài</span>
               <ArrowRight className="w-4 h-4 shrink-0" />
@@ -321,11 +329,86 @@ export const Hsk30ExamOverviewPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Card 3: Bảng Cấu trúc đề thi */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+      {/* Card 3: Cấu trúc đề thi (Mobile: Skill Cards, Desktop: Bảng 5 cột) */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
         <h2 className="text-base font-extrabold text-slate-900 m-0">Cấu trúc đề thi</h2>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Skill Cards (< md) */}
+        <div className="md:hidden space-y-3">
+          {sectionSummaries.map((sec) => {
+            const accentBg = sec.isListening
+              ? 'bg-sky-50/70 border-sky-200/80'
+              : sec.isSpeaking
+                ? 'bg-rose-50/70 border-rose-200/80'
+                : sec.isWriting
+                  ? 'bg-violet-50/70 border-violet-200/80'
+                  : 'bg-amber-50/70 border-amber-200/80'
+            const dotColor = sec.isListening
+              ? 'bg-sky-500'
+              : sec.isSpeaking
+                ? 'bg-rose-500'
+                : sec.isWriting
+                  ? 'bg-violet-500'
+                  : 'bg-amber-500'
+
+            return (
+              <div
+                key={sec.sectionId}
+                className="rounded-xl border border-slate-200 bg-slate-50/50 overflow-hidden"
+              >
+                {/* Header row: Skill name + 3 stat pills */}
+                <div className={`px-3.5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 ${accentBg}`}>
+                  <span className="inline-flex items-center gap-2 font-extrabold text-sm text-slate-900">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
+                    {sec.isListening ? (
+                      <Headphones className="w-4 h-4 text-sky-600 shrink-0" />
+                    ) : sec.isSpeaking ? (
+                      <Mic className="w-4 h-4 text-rose-600 shrink-0" />
+                    ) : sec.isWriting ? (
+                      <PenLine className="w-4 h-4 text-violet-600 shrink-0" />
+                    ) : (
+                      <BookOpen className="w-4 h-4 text-amber-600 shrink-0" />
+                    )}
+                    <span>{sec.shortLabel}</span>
+                  </span>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-full bg-white text-slate-700 border border-slate-200 whitespace-nowrap">
+                      {sec.questionCount} câu
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white text-slate-600 border border-slate-200 whitespace-nowrap">
+                      {sec.isListening || sec.isSpeaking ? `~${sec.estimatedMinutes}p` : `${sec.estimatedMinutes}p`}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                      {sec.points} điểm
+                    </span>
+                  </div>
+                </div>
+
+                {/* Part format bullets */}
+                <ul className="px-3.5 py-2.5 m-0 list-none space-y-1.5 bg-white">
+                  {sec.partItems.map((part, idx) => (
+                    <li
+                      key={part.groupId ?? idx}
+                      className="flex items-start justify-between gap-2 text-xs text-slate-600 leading-relaxed"
+                    >
+                      <span className="flex items-start gap-2 min-w-0">
+                        <span className={`w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 opacity-70 ${dotColor}`} />
+                        <span className="break-words">{part.formatLabel}</span>
+                      </span>
+                      <span className="shrink-0 text-[11px] font-semibold text-slate-400 tabular-nums whitespace-nowrap">
+                        {part.questionCount} câu
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )
+          })}
+        </div>
+
+        {/* Desktop Table (>= md) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-400">

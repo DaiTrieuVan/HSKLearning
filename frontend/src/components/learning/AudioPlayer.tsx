@@ -18,6 +18,7 @@ interface AudioPlayerProps {
   autoPlay?: boolean
   className?: string
   variant?: 'dark' | 'light'
+  compact?: boolean
   onErrorOccurred?: (err: string) => void
   onLoadedSuccess?: () => void
 }
@@ -28,6 +29,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   autoPlay = false,
   className = '',
   variant = 'dark',
+  compact = false,
   onErrorOccurred,
   onLoadedSuccess,
 }) => {
@@ -176,6 +178,196 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   }
 
   const speedOptions = [0.75, 1.0, 1.25, 1.5]
+
+  if (compact) {
+    return (
+      <div
+        className={`rounded-xl border p-2.5 sm:p-3 ${
+          isLight
+            ? 'border-slate-200 bg-white text-slate-800 shadow-2xs'
+            : 'border-slate-700 bg-slate-900 text-white shadow-sm'
+        } ${className}`}
+      >
+        <audio
+          ref={audioRef}
+          src={src}
+          autoPlay={autoPlay}
+          onLoadStart={handleLoadStart}
+          onTimeUpdate={handleTimeUpdate}
+          onLoadedMetadata={handleLoadedMetadata}
+          onEnded={handleEnded}
+          onError={() => handleAudioError()}
+        />
+
+        {hasError ? (
+          <div
+            className={`rounded-lg border p-2.5 flex items-start gap-2.5 ${
+              isLight
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
+                : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+            }`}
+          >
+            <AlertCircle
+              className={`mt-0.5 h-4 w-4 shrink-0 ${isLight ? 'text-amber-600' : 'text-amber-400'}`}
+            />
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <p className="text-xs font-medium m-0">{errorMessage}</p>
+              <button
+                type="button"
+                onClick={handleRetry}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                  isLight
+                    ? 'bg-amber-100 text-amber-800 hover:bg-amber-200 border border-amber-200'
+                    : 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                }`}
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>Thử tải lại audio</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {/* Hàng 1: Play + Tua 5s + Scrubber + Thời gian */}
+            <div className="flex items-center gap-2 sm:gap-2.5">
+              <button
+                type="button"
+                onClick={togglePlay}
+                disabled={isLoading}
+                title={isPlaying ? 'Tạm dừng' : 'Phát audio'}
+                className={`flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-xs transition active:scale-95 disabled:opacity-50 cursor-pointer ${
+                  isLight
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-indigo-500 hover:bg-indigo-400'
+                }`}
+              >
+                {isPlaying ? (
+                  <Pause className="h-4 w-4 fill-current" />
+                ) : (
+                  <Play className="ml-0.5 h-4 w-4 fill-current" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRewind5s}
+                title="Tua lùi 5 giây"
+                disabled={isLoading}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition disabled:opacity-40 cursor-pointer ${
+                  isLight
+                    ? 'bg-slate-50 border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    : 'bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+
+              <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
+                <input
+                  type="range"
+                  min="0"
+                  max={duration || 100}
+                  value={currentTime}
+                  onChange={handleSeek}
+                  disabled={isLoading || duration === 0}
+                  aria-label="Tiến độ âm thanh"
+                  className={`h-1.5 w-full cursor-pointer appearance-none rounded-lg transition disabled:cursor-not-allowed ${
+                    isLight
+                      ? 'bg-slate-200 accent-emerald-600 hover:bg-slate-300'
+                      : 'bg-slate-700/60 accent-indigo-400 hover:bg-slate-700'
+                  }`}
+                />
+                <div
+                  className={`flex justify-between text-[10px] font-mono tabular-nums leading-none ${
+                    isLight ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  <span>{formatTime(currentTime)}</span>
+                  <span>{formatTime(duration)}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Hàng 2: Tên audio gọn + Tốc độ phát (+ Âm lượng trên desktop) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Headphones className={`h-3.5 w-3.5 shrink-0 ${isLight ? 'text-emerald-600' : 'text-indigo-400'}`} />
+                <span className={`text-[11px] font-semibold truncate ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                  {title || 'Audio luyện nghe'}
+                </span>
+                {isPlaying && (
+                  <span className="inline-flex items-end gap-0.5 ml-1 shrink-0" aria-hidden="true">
+                    <span className={`h-2 w-0.5 animate-pulse rounded-full ${isLight ? 'bg-emerald-500' : 'bg-indigo-400'}`} />
+                    <span className={`h-3 w-0.5 animate-pulse rounded-full delay-75 ${isLight ? 'bg-emerald-400' : 'bg-indigo-300'}`} />
+                    <span className={`h-2.5 w-0.5 animate-pulse rounded-full delay-150 ${isLight ? 'bg-emerald-500' : 'bg-indigo-400'}`} />
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <div
+                  className={`inline-flex items-center gap-0.5 rounded-lg p-0.5 ${
+                    isLight ? 'bg-slate-50 border border-slate-200' : 'bg-white/5'
+                  }`}
+                >
+                  {speedOptions.map((speed) => (
+                    <button
+                      key={speed}
+                      type="button"
+                      onClick={() => handleSpeedChange(speed)}
+                      className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold transition cursor-pointer ${
+                        playbackRate === speed
+                          ? isLight
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-indigo-500 text-white'
+                          : isLight
+                            ? 'text-slate-600 hover:text-slate-900'
+                            : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {speed}x
+                    </button>
+                  ))}
+                </div>
+
+                {/* Volume slider chỉ hiện trên màn hình >= sm (mobile dùng phím âm lượng cứng) */}
+                <div className="hidden sm:flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={toggleMute}
+                    title={isMuted ? 'Bật âm thanh' : 'Tắt tiếng'}
+                    className={`transition cursor-pointer ${
+                      isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {isMuted || volume === 0 ? (
+                      <VolumeX className="h-3.5 w-3.5 text-rose-500" />
+                    ) : volume < 0.5 ? (
+                      <Volume1 className="h-3.5 w-3.5" />
+                    ) : (
+                      <Volume2 className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={isMuted ? 0 : volume}
+                    onChange={handleVolumeChange}
+                    aria-label="Âm lượng"
+                    className={`h-1.5 w-14 cursor-pointer appearance-none rounded-lg ${
+                      isLight ? 'bg-slate-200 accent-emerald-600' : 'bg-slate-700/60 accent-indigo-400'
+                    }`}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div

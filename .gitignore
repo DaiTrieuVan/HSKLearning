@@ -22,6 +22,8 @@ storage/
 ### Local reports, slides & non-code documents ###
 docs/*.docx
 docs/*.pptx
+docs/*.pdf
+docs/*.xlsx
 *.pptx
 
 ### Local AI agent skills, rules & temporary archives ###

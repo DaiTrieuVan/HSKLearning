@@ -2,6 +2,8 @@ import React, { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
+  ArrowUp,
+  ChevronRight,
   Clock,
   Award,
   CheckCircle2,
@@ -93,7 +95,19 @@ export const Hsk30TakeExamPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const [showSubmitConfirm, setShowSubmitConfirm] = useState<boolean>(false)
+  const [showMobilePalette, setShowMobilePalette] = useState<boolean>(false)
+  const [paletteFilter, setPaletteFilter] = useState<'ALL' | 'UNANSWERED'>('ALL')
   const [result, setResult] = useState<Hsk30ExamResult | null>(null)
+
+  // Đóng slide-over bảng câu hỏi khi bấm phím Escape
+  useEffect(() => {
+    if (!showMobilePalette) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowMobilePalette(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [showMobilePalette])
 
   // Timer interval ref
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -146,28 +160,32 @@ export const Hsk30TakeExamPage: React.FC = () => {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
   }
 
-  // Thu thập toàn bộ 40 câu hỏi của đề thi
-  const allQuestions: Array<{ q: Hsk30QuestionItem; sectionName: string; partNumber: number }> = []
+  // Thu thập toàn bộ câu hỏi của đề thi
+  const allQuestions: Array<{ q: Hsk30QuestionItem; sectionId: number; sectionName: string; partNumber: number }> = []
   if (exam?.sections) {
     exam.sections.forEach((sec) => {
       sec.parts.forEach((p) => {
         p.questions.forEach((q) => {
-          allQuestions.push({ q, sectionName: sec.name, partNumber: p.partNumber })
+          allQuestions.push({ q, sectionId: sec.sectionId, sectionName: sec.name, partNumber: p.partNumber })
         })
       })
     })
   }
 
-  const answeredCount = Object.values(answers).filter(
-    (a) =>
-      Boolean(
-        a.selectedKey ||
-          a.selectedOptionId ||
-          a.textAnswer?.trim() ||
-          a.speakingVerificationToken
-      )
-  ).length
-  const totalQuestionsCount = allQuestions.length || (exam?.hskLevel === 3 ? 85 : exam?.hskLevel === 2 ? 60 : 40)
+  const isQuestionAnswered = (questionId: number): boolean => {
+    const a = answers[questionId]
+    return Boolean(
+      a?.selectedKey ||
+        a?.selectedOptionId ||
+        a?.textAnswer?.trim() ||
+        a?.speakingVerificationToken
+    )
+  }
+
+  const answeredCount = allQuestions.filter((item) => isQuestionAnswered(item.q.questionId)).length
+  const totalQuestionsCount = allQuestions.length || (exam?.hskLevel === 4 ? 75 : exam?.hskLevel === 3 ? 85 : exam?.hskLevel === 2 ? 60 : 40)
+  const unansweredCount = Math.max(0, totalQuestionsCount - answeredCount)
+  const completionPct = totalQuestionsCount > 0 ? Math.round((answeredCount / totalQuestionsCount) * 100) : 0
 
   const handleSelectOptionId = (questionId: number, optionId: number, labelKey?: string) => {
     if (result) return
@@ -234,6 +252,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
   }
 
   const handleJumpToQuestion = (sectionId: number | undefined, questionId: number) => {
+    setShowMobilePalette(false)
     if (sectionId && sectionId !== activeSectionId) {
       setActiveSectionId(sectionId)
       // Wait for React to mount the target section before scrolling to its question card
@@ -241,6 +260,31 @@ export const Hsk30TakeExamPage: React.FC = () => {
       return
     }
     scrollToQuestion(questionId)
+  }
+
+  const handleJumpToNextUnanswered = () => {
+    if (allQuestions.length === 0) return
+    // Ưu tiên câu chưa làm thuộc phần thi đang mở trước, rồi mới tới các phần còn lại
+    const inActiveSec = allQuestions.find(
+      (item) => item.sectionId === activeSectionId && !isQuestionAnswered(item.q.questionId)
+    )
+    const fallbackAny = allQuestions.find((item) => !isQuestionAnswered(item.q.questionId))
+    const target = inActiveSec || fallbackAny
+    if (target) {
+      handleJumpToQuestion(target.sectionId, target.q.questionId)
+    }
+  }
+
+  const scrollToSharedBank = (groupId: number) => {
+    const el = document.getElementById(`shared-bank-${groupId}`)
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }
+
+  const handleOpenSubmitConfirm = () => {
+    setShowMobilePalette(false)
+    setShowSubmitConfirm(true)
   }
 
   const handleAutoSubmit = () => {
@@ -321,19 +365,19 @@ export const Hsk30TakeExamPage: React.FC = () => {
   if (result) {
     return (
       <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-8 py-3 shadow-xs">
-          <div className="max-w-5xl mx-auto flex items-center justify-between">
+        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-8 py-2.5 sm:py-3 shadow-xs">
+          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => navigate(exitDestination)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-1.5 sm:py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium rounded-xl shadow-xs transition text-xs sm:text-sm whitespace-nowrap cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4 shrink-0" />
-              <span>{classIdParam ? 'Quay lại lớp học' : 'Về danh sách đề thi'}</span>
+              <span>{classIdParam ? 'Quay lại lớp học' : 'Về danh sách đề'}</span>
             </button>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span
-                className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full font-bold whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full font-bold whitespace-nowrap ${
                   getExamDifficultyMeta(result.difficultyLevel ?? exam?.difficultyLevel).badgeClass
                 }`}
               >
@@ -344,8 +388,8 @@ export const Hsk30TakeExamPage: React.FC = () => {
                 />
                 <span>{getExamDifficultyMeta(result.difficultyLevel ?? exam?.difficultyLevel).label}</span>
               </span>
-              <span className="text-xs px-3 py-1 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-                Chuẩn HSK 3.0 • Cấp {result.hskLevel || exam?.hskLevel || 1}
+              <span className="text-[11px] sm:text-xs px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                HSK {result.hskLevel || exam?.hskLevel || 1} · 3.0
               </span>
             </div>
           </div>
@@ -401,7 +445,9 @@ export const Hsk30TakeExamPage: React.FC = () => {
                 </div>
 
                 <div className="flex flex-col items-center p-4 bg-rose-50/40 rounded-2xl border border-rose-200 min-w-[170px]">
-                  <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider">Bài Nói cấp 3 (口语)</span>
+                  <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider">
+                    Bài Nói cấp {result.hskLevel || exam?.hskLevel || 3} (口语)
+                  </span>
                   <div className="flex items-baseline gap-1 my-1">
                     <span className={`text-3xl font-black ${result.speakingPassed ? 'text-emerald-600' : 'text-rose-600'}`}>
                       {result.speakingScore}
@@ -734,29 +780,170 @@ export const Hsk30TakeExamPage: React.FC = () => {
   )
 }
 
+  const getSectionMeta = (sec: Hsk30ExamDetail['sections'][number]) => {
+    const isListeningSec = sec.name.toLowerCase().includes('nghe') || sec.name.includes('听力')
+    const isSpeakingSec =
+      sec.name.toLowerCase().includes('nói') ||
+      sec.name.includes('口语') ||
+      sec.parts.some((p) => isSpeakingFormatCode(p.formatCode))
+    const isWritingSec =
+      sec.name.toLowerCase().includes('viết') ||
+      sec.name.includes('书写') ||
+      sec.parts.some((p) => isWritingFormatCode(p.formatCode))
+    const shortLabel = isListeningSec ? 'Nghe' : isSpeakingSec ? 'Nói' : isWritingSec ? 'Viết' : 'Đọc'
+    const secQuestions = sec.parts.flatMap((p) => p.questions)
+    const secAnswered = secQuestions.filter((q) => isQuestionAnswered(q.questionId)).length
+    return { isListeningSec, isSpeakingSec, isWritingSec, shortLabel, secQuestions, secAnswered }
+  }
+
+  const renderPaletteBody = (isMobileDrawer: boolean) => (
+    <div className="space-y-4">
+      {/* Progress & Filter pills */}
+      <div className="space-y-2.5">
+        <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+          <div
+            className="bg-emerald-500 h-full rounded-full transition-all duration-300"
+            style={{ width: `${completionPct}%` }}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setPaletteFilter('ALL')}
+            className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+              paletteFilter === 'ALL'
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Tất cả ({totalQuestionsCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setPaletteFilter('UNANSWERED')}
+            className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+              paletteFilter === 'UNANSWERED'
+                ? 'bg-white text-amber-700 shadow-2xs'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Chưa làm ({unansweredCount})
+          </button>
+        </div>
+      </div>
+
+      {/* Dynamic Section Palettes */}
+      {paletteFilter === 'UNANSWERED' && unansweredCount === 0 ? (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-center text-xs font-bold text-emerald-700 flex items-center justify-center gap-1.5">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>Bạn đã trả lời hết tất cả câu hỏi!</span>
+        </div>
+      ) : (
+        exam?.sections.map((sec, secIdx) => {
+          const { isListeningSec, isSpeakingSec, isWritingSec, secQuestions, secAnswered } = getSectionMeta(sec)
+          if (secQuestions.length === 0) return null
+          const visibleQuestions =
+            paletteFilter === 'UNANSWERED'
+              ? secQuestions.filter((q) => !isQuestionAnswered(q.questionId))
+              : secQuestions
+          if (visibleQuestions.length === 0) return null
+
+          const firstNum = secQuestions[0].questionNumber
+          const lastNum = secQuestions[secQuestions.length - 1].questionNumber
+
+          return (
+            <div
+              key={sec.sectionId}
+              className={`space-y-2 ${secIdx > 0 ? 'pt-2.5 border-t border-slate-100' : ''}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`text-xs font-semibold flex items-center gap-1 min-w-0 ${
+                    isListeningSec
+                      ? 'text-sky-700'
+                      : isSpeakingSec
+                        ? 'text-rose-700'
+                        : isWritingSec
+                          ? 'text-violet-700'
+                          : 'text-emerald-700'
+                  }`}
+                >
+                  {isListeningSec ? (
+                    <Headphones className="w-3.5 h-3.5 shrink-0" />
+                  ) : isSpeakingSec ? (
+                    <Mic className="w-3.5 h-3.5 shrink-0" />
+                  ) : isWritingSec ? (
+                    <PenLine className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {sec.name} ({firstNum}–{lastNum})
+                  </span>
+                </span>
+                <span className="text-[11px] font-bold text-slate-400 tabular-nums shrink-0">
+                  {secAnswered}/{secQuestions.length}
+                </span>
+              </div>
+
+              <div className={`grid grid-cols-5 ${isMobileDrawer ? 'gap-2' : 'gap-1.5'}`}>
+                {visibleQuestions.map((q) => {
+                  const isAnswered = isQuestionAnswered(q.questionId)
+                  return (
+                    <button
+                      key={q.questionId}
+                      type="button"
+                      onClick={() => handleJumpToQuestion(sec.sectionId, q.questionId)}
+                      className={`${isMobileDrawer ? 'h-10 text-xs' : 'h-8 text-xs'} rounded-lg font-bold transition flex items-center justify-center cursor-pointer tabular-nums ${
+                        isAnswered
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200'
+                      }`}
+                    >
+                      {q.questionNumber}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })
+      )}
+    </div>
+  )
+
+  const sectionCount = exam?.sections?.length || 2
+  const sectionGridClass =
+    sectionCount <= 2
+      ? 'grid-cols-2'
+      : sectionCount === 3
+        ? 'grid-cols-3'
+        : 'grid-cols-4'
+
   // ==================== EXAM ROOM (TAKE TEST) VIEW ====================
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
-      {/* Sleek Vocapy-style Top Control Bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 py-3 shadow-xs">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 sm:gap-4">
-          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+      {/* Sleek Sticky Top Control Bar */}
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-xs">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-xs sm:text-sm transition shrink-0 shadow-xs"
+              className="inline-flex items-center justify-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-xs sm:text-sm transition shrink-0 shadow-2xs cursor-pointer"
               title="Thoát phòng thi"
+              aria-label="Thoát phòng thi"
             >
-              <ArrowLeft className="w-4 h-4 shrink-0 text-slate-500" />
+              <ArrowLeft className="w-4 h-4 shrink-0 text-slate-600" />
               <span className="hidden sm:inline">Thoát phòng thi</span>
-              <span className="sm:hidden">Thoát</span>
             </button>
             <div className="h-5 w-px bg-slate-200 hidden md:block shrink-0" />
-            <div className="min-w-0">
-              <div className="text-sm sm:text-base font-bold text-slate-900 truncate">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs sm:text-base font-extrabold text-slate-900 truncate leading-tight">
                 {exam?.title}
               </div>
-              <div className="text-[11px] text-slate-500 hidden sm:flex items-center gap-1.5 flex-wrap">
+              <div className="text-[11px] text-slate-500 hidden sm:flex items-center gap-1.5 flex-wrap mt-0.5">
                 <span>
                   HSK {exam?.hskLevel || 1} Chuẩn 3.0 • {totalQuestionsCount} câu • {exam?.totalPoints || 200} điểm (Đạt ≥ {exam?.passingScore || 120})
                 </span>
@@ -776,82 +963,148 @@ export const Hsk30TakeExamPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Center Vocapy Capsule Progress */}
-          <div className="hidden md:flex items-center gap-3 bg-slate-100/90 border border-slate-200/80 px-4 py-1.5 rounded-full">
-            <span className="text-xs font-bold text-slate-700 whitespace-nowrap">
+          {/* Center Vocapy Capsule Progress (Desktop) */}
+          <div className="hidden md:flex items-center gap-3 bg-slate-100/90 border border-slate-200/80 px-4 py-1.5 rounded-full shrink-0">
+            <span className="text-xs font-bold text-slate-700 whitespace-nowrap tabular-nums">
               Đã làm {answeredCount} / {totalQuestionsCount} câu
             </span>
             <div className="w-20 lg:w-28 h-2 bg-slate-200 rounded-full overflow-hidden shrink-0">
               <div
                 className="bg-emerald-500 h-full rounded-full transition-all duration-300"
-                style={{ width: `${totalQuestionsCount > 0 ? Math.round((answeredCount / totalQuestionsCount) * 100) : 0}%` }}
+                style={{ width: `${completionPct}%` }}
               />
             </div>
           </div>
 
           {/* Right Timer & Submit */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <div
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-mono font-bold text-xs sm:text-sm tracking-wider ${
+              className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border font-mono font-bold text-xs sm:text-sm tracking-tight sm:tracking-wider tabular-nums ${
                 timeLeft < 300
                   ? 'bg-rose-50 text-rose-700 border-rose-200 animate-pulse'
                   : 'bg-emerald-50 text-emerald-700 border-emerald-200'
               }`}
             >
-              <Clock className={`w-4 h-4 shrink-0 ${timeLeft < 300 ? 'text-rose-600' : 'text-emerald-600'}`} />
+              <Clock className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${timeLeft < 300 ? 'text-rose-600' : 'text-emerald-600'}`} />
               <span>{formatTimer(timeLeft)}</span>
             </div>
 
             <button
               type="button"
-              onClick={() => setShowSubmitConfirm(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm transition shadow-xs whitespace-nowrap cursor-pointer"
+              onClick={handleOpenSubmitConfirm}
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm transition shadow-xs whitespace-nowrap cursor-pointer"
             >
-              <Send className="w-4 h-4 shrink-0" />
-              <span>Nộp bài ({answeredCount}/{totalQuestionsCount})</span>
+              <Send className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="sm:hidden">Nộp bài</span>
+              <span className="hidden sm:inline">Nộp bài ({answeredCount}/{totalQuestionsCount})</span>
             </button>
           </div>
         </div>
+
+        {/* Progress hairline strip (always visible on mobile & desktop) */}
+        <div className="w-full h-1 bg-slate-100 overflow-hidden">
+          <div
+            className="h-full bg-emerald-500 transition-all duration-300"
+            style={{ width: `${completionPct}%` }}
+          />
+        </div>
+
+        {/* Inline Confirm Submit Banner ngay dưới Header (luôn thấy trên cả Mobile & Desktop, không dùng Modal) */}
+        {showSubmitConfirm && (
+          <div className="bg-amber-50 border-t border-amber-300 px-3 sm:px-6 lg:px-8 py-3 shadow-md">
+            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div className="text-xs sm:text-sm text-slate-800 leading-snug">
+                  <span className="font-extrabold text-amber-900">Xác nhận nộp bài?</span>{' '}
+                  Bạn đã trả lời <strong>{answeredCount}/{totalQuestionsCount}</strong> câu.
+                  {unansweredCount > 0 && (
+                    <span className="block sm:inline sm:ml-1 text-amber-800 font-semibold">
+                      Còn {unansweredCount} câu chưa trả lời.
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => handleSubmit()}
+                  className="flex-1 sm:flex-none py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  {isSubmitting ? (
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4 shrink-0" />
+                      <span>Đồng ý nộp</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setShowSubmitConfirm(false)}
+                  className="flex-1 sm:flex-none py-2 px-3.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold text-xs sm:text-sm transition whitespace-nowrap cursor-pointer"
+                >
+                  Làm tiếp
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px] gap-5 lg:gap-6 items-start">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-2.5 py-3 pb-24 sm:p-6 lg:p-8 lg:pb-10">
+        {error && (
+          <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-rose-700 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px] gap-4 lg:gap-6 items-start">
         {/* Left main column: Sections & Questions */}
-        <div className="space-y-5 sm:space-y-6 min-w-0">
-          {/* Section Navigation Tabs */}
-          <div className="flex flex-col sm:flex-row gap-1.5 p-1.5 bg-white rounded-2xl border border-slate-200 shadow-xs">
+        <div className="space-y-4 sm:space-y-6 min-w-0">
+          {/* Section Navigation Tabs (1 hàng ngang gọn trên Mobile) */}
+          <div className={`grid ${sectionGridClass} gap-1 sm:gap-1.5 p-1 sm:p-1.5 bg-white rounded-2xl border border-slate-200 shadow-xs`}>
             {exam?.sections.map((sec) => {
-              const isListeningSec = sec.name.includes('Nghe') || sec.name.includes('听力')
-              const isSpeakingSec =
-                sec.name.includes('Nói') ||
-                sec.name.includes('口语') ||
-                sec.parts.some((p) => isSpeakingFormatCode(p.formatCode))
-              const isWritingSec =
-                sec.name.includes('Viết') ||
-                sec.name.includes('书写') ||
-                sec.parts.some((p) => isWritingFormatCode(p.formatCode))
+              const { isListeningSec, isSpeakingSec, isWritingSec, shortLabel, secQuestions, secAnswered } = getSectionMeta(sec)
+              const isActive = activeSectionId === sec.sectionId
               return (
                 <button
                   key={sec.sectionId}
                   type="button"
                   onClick={() => setActiveSectionId(sec.sectionId)}
-                  className={`flex-1 py-2.5 sm:py-3 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition whitespace-nowrap cursor-pointer ${
-                    activeSectionId === sec.sectionId
+                  className={`py-2 sm:py-2.5 px-1.5 sm:px-3.5 rounded-xl text-[11px] sm:text-sm font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 transition cursor-pointer min-w-0 ${
+                    isActive
                       ? 'bg-emerald-600 text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                   }`}
                 >
-                  {isListeningSec ? (
-                    <Headphones className="w-4 h-4 shrink-0" />
-                  ) : isSpeakingSec ? (
-                    <Mic className="w-4 h-4 shrink-0" />
-                  ) : isWritingSec ? (
-                    <PenLine className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <BookOpen className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>{sec.name}</span>
+                  <span className="inline-flex items-center gap-1 sm:gap-1.5 min-w-0">
+                    {isListeningSec ? (
+                      <Headphones className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    ) : isSpeakingSec ? (
+                      <Mic className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    ) : isWritingSec ? (
+                      <PenLine className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    ) : (
+                      <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    )}
+                    <span className="sm:hidden truncate">{shortLabel}</span>
+                    <span className="hidden sm:inline truncate">{sec.name}</span>
+                  </span>
+                  <span
+                    className={`text-[10px] sm:text-[11px] font-bold px-1.5 py-0.5 rounded-full tabular-nums leading-none ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {secAnswered}/{secQuestions.length}
+                  </span>
                 </button>
               )
             })}
@@ -861,44 +1114,53 @@ export const Hsk30TakeExamPage: React.FC = () => {
           {exam?.sections
             .filter((s) => s.sectionId === activeSectionId)
             .map((section) => (
-              <div key={section.sectionId} className="space-y-5 sm:space-y-6">
+              <div key={section.sectionId} className="space-y-4 sm:space-y-6">
                 {section.parts.map((part) => (
                   <div
                     key={part.groupId}
-                    className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5"
+                    className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-6 shadow-xs space-y-4 sm:space-y-5"
                   >
                     {/* Part Header */}
-                    <div className="border-b border-slate-100 pb-3.5 sm:pb-4">
+                    <div className="border-b border-slate-100 pb-3 sm:pb-4">
                       <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                        <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                        <span className="text-[11px] sm:text-xs px-2.5 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
                           {part.title}
                         </span>
                       </div>
-                      <h2 className="text-sm sm:text-base md:text-lg font-bold text-slate-900">
+                      <h2 className="text-sm sm:text-base md:text-lg font-bold text-slate-900 leading-snug m-0">
                         {part.instruction}
                       </h2>
                     </div>
 
                     {/* Shared Resources: If Matching Images/QA/Words or Passage exists */}
                     {part.sharedOptions && part.sharedOptions.length > 0 && (
-                      <div className="p-3.5 sm:p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-amber-700 uppercase tracking-wider">
-                          <LayoutGrid className="w-4 h-4 shrink-0" /> Ngân hàng lựa chọn dùng chung (A–F):
+                      <div
+                        id={`shared-bank-${part.groupId}`}
+                        className="scroll-mt-20 p-2.5 sm:p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5 sm:space-y-3"
+                      >
+                        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-amber-700 uppercase tracking-wider">
+                          <LayoutGrid className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" /> Ngân hàng lựa chọn dùng chung (A–F):
                         </div>
 
-                        {/* Shared Options Grid */}
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                        {/* Shared Options Grid (3 cột gọn trên mobile cho tranh / 2 cột cho văn bản dài) */}
+                        <div
+                          className={`grid gap-1.5 sm:gap-3 ${
+                            part.sharedOptions.some((o) => Boolean(o.imageUrl))
+                              ? 'grid-cols-3'
+                              : 'grid-cols-2 sm:grid-cols-3'
+                          }`}
+                        >
                           {part.sharedOptions.map((opt) => (
                             <div
                               key={opt.key}
-                              className="bg-white rounded-xl p-2.5 sm:p-3 border border-slate-200 flex flex-col items-center text-center group hover:border-emerald-300 transition"
+                              className="bg-white rounded-xl p-1.5 sm:p-3 border border-slate-200 flex flex-col items-center text-center group hover:border-emerald-300 transition"
                             >
-                              <span className="inline-block px-2.5 py-0.5 mb-2 bg-emerald-50 text-emerald-700 font-black rounded-lg text-xs sm:text-sm border border-emerald-200">
+                              <span className="inline-block px-2 sm:px-2.5 py-0.5 mb-1.5 sm:mb-2 bg-emerald-50 text-emerald-700 font-black rounded-md sm:rounded-lg text-[11px] sm:text-sm border border-emerald-200">
                                 {opt.key}
                               </span>
 
                               {opt.imageUrl && (
-                                <div className="w-full aspect-[4/3] max-h-44 bg-slate-50 rounded-lg border border-slate-100 p-1.5 mb-2 flex items-center justify-center overflow-hidden">
+                                <div className="w-full aspect-square sm:aspect-[4/3] max-h-24 sm:max-h-44 bg-slate-50 rounded-lg border border-slate-100 p-1 sm:p-1.5 mb-1 sm:mb-2 flex items-center justify-center overflow-hidden">
                                   <img
                                     src={opt.imageUrl}
                                     alt={`Option ${opt.key}`}
@@ -908,15 +1170,15 @@ export const Hsk30TakeExamPage: React.FC = () => {
                               )}
 
                               {opt.text && (
-                                <p className="font-bold text-slate-900 text-sm sm:text-base break-words">{opt.text}</p>
+                                <p className="font-bold text-slate-900 text-xs sm:text-base break-words leading-snug m-0">{opt.text}</p>
                               )}
 
                               {opt.pinyin && (
-                                <p className="text-xs text-slate-500 italic break-words">{opt.pinyin}</p>
+                                <p className="text-[11px] sm:text-xs text-slate-500 italic break-words m-0">{opt.pinyin}</p>
                               )}
 
                               {opt.description && (
-                                <p className="text-xs text-slate-500 mt-1 break-words">{opt.description}</p>
+                                <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 break-words m-0">{opt.description}</p>
                               )}
                             </div>
                           ))}
@@ -926,124 +1188,140 @@ export const Hsk30TakeExamPage: React.FC = () => {
 
                     {/* Shared Reading Passage if Present */}
                     {part.passage && (
-                      <div className="p-4 sm:p-5 bg-emerald-50/50 rounded-xl border border-emerald-200 space-y-2">
-                        <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 uppercase tracking-wider">
-                          <BookOpen className="w-4 h-4 shrink-0" /> Đoạn văn bài đọc:
+                      <div className="p-3 sm:p-5 bg-emerald-50/50 rounded-xl border border-emerald-200 space-y-1.5 sm:space-y-2">
+                        <div className="flex items-center gap-2 text-[11px] sm:text-xs font-bold text-emerald-700 uppercase tracking-wider">
+                          <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" /> Đoạn văn bài đọc:
                         </div>
-                        <p className="text-sm sm:text-base md:text-lg text-slate-900 leading-relaxed font-serif tracking-wide break-words">
+                        <p className="text-sm sm:text-base md:text-lg text-slate-900 leading-relaxed font-serif tracking-wide break-words m-0">
                           {part.passage}
                         </p>
                       </div>
                     )}
 
                     {/* Questions in this Part */}
-                    <div className="space-y-4">
+                    <div className="space-y-3 sm:space-y-4">
                       {part.questions.map((question) => {
                         const isWritingPart = isWritingFormatCode(part.formatCode)
                         const isSpeakingPart = isSpeakingFormatCode(part.formatCode)
                         const currentAnswer = answers[question.questionId]
-                        const hasAnswer = Boolean(
-                          currentAnswer?.selectedKey ||
-                            currentAnswer?.selectedOptionId ||
-                            currentAnswer?.textAnswer?.trim() ||
-                            currentAnswer?.speakingVerificationToken
-                        )
+                        const hasAnswer = isQuestionAnswered(question.questionId)
 
                         return (
                           <div
                             key={question.questionId}
                             id={`question-card-${question.questionId}`}
-                            className={`p-3.5 sm:p-5 rounded-xl border transition-all ${
+                            className={`scroll-mt-24 p-3 sm:p-5 rounded-xl border transition-all ${
                               hasAnswer
                                 ? 'bg-emerald-50/30 border-emerald-200'
                                 : 'bg-slate-50/50 border-slate-200'
                             }`}
                           >
-                            <div className="flex items-start justify-between gap-2.5 mb-3">
-                              <div className="min-w-0 space-y-1.5 flex-1">
-                                {isWritingPart ? (
-                                  <div className="space-y-1.5">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-violet-50 text-violet-700 border border-violet-200 shrink-0">
-                                        Câu {question.questionNumber}
+                            {/* Question Meta Header & Content */}
+                            {isWritingPart ? (
+                              <div className="space-y-2 mb-3">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold border shrink-0 ${
+                                        hasAnswer
+                                          ? 'bg-emerald-600 text-white border-emerald-600'
+                                          : 'bg-violet-50 text-violet-700 border-violet-200'
+                                      }`}
+                                    >
+                                      {hasAnswer && <Check className="w-3 h-3 shrink-0" />}
+                                      <span>Câu {question.questionNumber}</span>
+                                    </span>
+                                    {isEssayWritingFormatCode(part.formatCode) ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-violet-100 text-violet-800 border border-violet-200">
+                                        <PenLine className="w-3 h-3 shrink-0" />
+                                        <span>Đoạn văn ≥ {question.minChars || 80} chữ Hán</span>
                                       </span>
-                                      {isEssayWritingFormatCode(part.formatCode) ? (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-violet-100 text-violet-800 border border-violet-200">
-                                          <PenLine className="w-3 h-3 shrink-0" />
-                                          <span>Đoạn văn ≥ {question.minChars || 80} chữ Hán</span>
-                                        </span>
-                                      ) : isPictureWritingFormatCode(part.formatCode) ? (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                                          <PenLine className="w-3 h-3 shrink-0" />
-                                          <span>Nhìn tranh · Đặt câu với từ cho sẵn</span>
-                                        </span>
-                                      ) : isSentenceWritingFormatCode(part.formatCode) ? (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                                          <PenLine className="w-3 h-3 shrink-0" />
-                                          <span>Đặt câu với từ cho sẵn</span>
-                                        </span>
-                                      ) : null}
-                                    </div>
-                                    {question.pinyin && (
-                                      <p className="text-xs sm:text-sm text-slate-500 font-medium break-words whitespace-pre-line m-0">
-                                        {question.pinyin}
-                                      </p>
-                                    )}
-                                    {isPictureWritingFormatCode(part.formatCode) && question.imageUrl && (
-                                      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-2 flex items-center justify-center overflow-hidden">
-                                        <img
-                                          src={question.imageUrl}
-                                          alt={`Tranh đề bài Câu ${question.questionNumber}`}
-                                          className="max-h-56 w-auto object-contain rounded-lg"
-                                        />
-                                      </div>
-                                    )}
-                                    {isSentenceWritingFormatCode(part.formatCode) ? (
-                                      <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-violet-50/80 border border-violet-200 text-base sm:text-lg font-extrabold text-violet-950 tracking-wide">
-                                        <span className="text-xs font-bold text-violet-600 uppercase tracking-wider">Từ cho sẵn:</span>
-                                        <span>{question.content}</span>
-                                      </div>
-                                    ) : (
-                                      <div className="text-base sm:text-lg font-bold text-slate-900 tracking-wide break-words whitespace-pre-line leading-relaxed">
-                                        {question.content}
-                                      </div>
-                                    )}
+                                    ) : isPictureWritingFormatCode(part.formatCode) ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                        <PenLine className="w-3 h-3 shrink-0" />
+                                        <span>Nhìn tranh · Đặt câu</span>
+                                      </span>
+                                    ) : isSentenceWritingFormatCode(part.formatCode) ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                        <PenLine className="w-3 h-3 shrink-0" />
+                                        <span>Đặt câu với từ cho sẵn</span>
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <span className="shrink-0 text-[11px] sm:text-xs text-slate-500 font-mono whitespace-nowrap tabular-nums">
+                                    {Number(question.points).toFixed(1)}đ
+                                  </span>
+                                </div>
+                                {question.pinyin && (
+                                  <p className="text-xs sm:text-sm text-slate-500 font-medium break-words whitespace-pre-line m-0">
+                                    {question.pinyin}
+                                  </p>
+                                )}
+                                {isPictureWritingFormatCode(part.formatCode) && question.imageUrl && (
+                                  <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-2 flex items-center justify-center overflow-hidden">
+                                    <img
+                                      src={question.imageUrl}
+                                      alt={`Tranh đề bài Câu ${question.questionNumber}`}
+                                      className="max-h-52 sm:max-h-56 w-auto object-contain rounded-lg"
+                                    />
+                                  </div>
+                                )}
+                                {isSentenceWritingFormatCode(part.formatCode) ? (
+                                  <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-violet-50/80 border border-violet-200 text-base sm:text-lg font-extrabold text-violet-950 tracking-wide">
+                                    <span className="text-[11px] sm:text-xs font-bold text-violet-600 uppercase tracking-wider">Từ cho sẵn:</span>
+                                    <span>{question.content}</span>
                                   </div>
                                 ) : (
-                                  <>
-                                    <div className="flex items-start gap-2">
-                                      <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-white text-slate-700 border border-slate-200 shrink-0 mt-0.5">
-                                        Câu {question.questionNumber}
-                                      </span>
-                                      <span className="text-sm sm:text-base font-semibold text-slate-900 break-words whitespace-pre-line leading-relaxed">
-                                        {question.content}
-                                      </span>
-                                    </div>
-                                    {question.pinyin && (
-                                      <p className="text-xs text-slate-500 italic mt-0.5 break-words whitespace-pre-line">{question.pinyin}</p>
-                                    )}
-                                  </>
+                                  <div className="text-sm sm:text-lg font-bold text-slate-900 tracking-wide break-words whitespace-pre-line leading-relaxed">
+                                    {question.content}
+                                  </div>
                                 )}
                               </div>
-                              <span className="shrink-0 text-xs text-slate-500 font-mono whitespace-nowrap">
-                                {Number(question.points).toFixed(1)} điểm
-                              </span>
-                            </div>
+                            ) : (
+                              <div className="space-y-1.5 mb-3">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold border shrink-0 ${
+                                      hasAnswer
+                                        ? 'bg-emerald-600 text-white border-emerald-600'
+                                        : 'bg-white text-slate-700 border-slate-200'
+                                    }`}
+                                  >
+                                    {hasAnswer && <Check className="w-3 h-3 shrink-0" />}
+                                    <span>Câu {question.questionNumber}</span>
+                                  </span>
+                                  <span className="shrink-0 text-[11px] sm:text-xs text-slate-500 font-mono whitespace-nowrap tabular-nums">
+                                    {Number(question.points).toFixed(1)} điểm
+                                  </span>
+                                </div>
+                                {question.content && (
+                                  <div className="text-sm sm:text-base font-semibold text-slate-900 break-words whitespace-pre-line leading-relaxed">
+                                    {question.content}
+                                  </div>
+                                )}
+                                {question.pinyin && (
+                                  <p className="text-xs text-slate-500 italic m-0 break-words whitespace-pre-line">
+                                    {question.pinyin}
+                                  </p>
+                                )}
+                              </div>
+                            )}
 
-                            {/* Audio Player if Available */}
+                            {/* Audio Player if Available (chế độ compact tối ưu cho phòng thi mobile) */}
                             {question.audioUrl && (
-                              <div className="mb-4">
+                              <div className="mb-3">
                                 <AudioPlayer
                                   variant="light"
+                                  compact
                                   src={question.audioUrl}
                                   title={`Audio Câu ${question.questionNumber}`}
                                 />
                               </div>
                             )}
 
-                            {/* Format 1: LISTEN_IMAGE_3 (Image options A/B/C) */}
+                            {/* Format 1: LISTEN_IMAGE_3 (3 tranh trên 1 hàng ngang) */}
                             {part.formatCode === 'LISTEN_IMAGE_3' && question.options && (
-                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                              <div className="grid grid-cols-3 gap-1.5 sm:gap-3">
                                 {question.options.map((opt) => {
                                   const isSelected =
                                     currentAnswer?.selectedOptionId === opt.id ||
@@ -1054,14 +1332,14 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                       key={opt.id}
                                       type="button"
                                       onClick={() => handleSelectOptionId(question.questionId, opt.id, opt.label)}
-                                      className={`p-2.5 sm:p-3 rounded-xl border text-center flex flex-col items-center gap-2 transition cursor-pointer ${
+                                      className={`p-1.5 sm:p-3 rounded-xl border text-center flex flex-col items-center gap-1.5 sm:gap-2 transition cursor-pointer ${
                                         isSelected
                                           ? 'bg-emerald-50 border-emerald-500 ring-1 ring-emerald-500 shadow-xs'
                                           : 'bg-white border-slate-200 hover:border-emerald-300'
                                       }`}
                                     >
                                       <span
-                                        className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center font-bold text-xs ${
+                                        className={`w-5 h-5 sm:w-7 sm:h-7 rounded-full flex items-center justify-center font-bold text-[11px] sm:text-xs ${
                                           isSelected
                                             ? 'bg-emerald-600 text-white'
                                             : 'bg-slate-100 text-slate-700'
@@ -1070,7 +1348,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                         {opt.label}
                                       </span>
                                       {opt.imageUrl ? (
-                                        <div className="w-full aspect-[4/3] max-h-44 bg-slate-50 rounded-lg border border-slate-100 p-1.5 flex items-center justify-center overflow-hidden">
+                                        <div className="w-full aspect-square sm:aspect-[4/3] max-h-24 sm:max-h-44 bg-slate-50 rounded-lg border border-slate-100 p-1 sm:p-1.5 flex items-center justify-center overflow-hidden">
                                           <img
                                             src={opt.imageUrl}
                                             alt={`Option ${opt.label}`}
@@ -1078,7 +1356,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                           />
                                         </div>
                                       ) : (
-                                        <span className="text-xs text-slate-700 break-words">{opt.content}</span>
+                                        <span className="text-[11px] sm:text-xs text-slate-700 break-words leading-snug">{opt.content}</span>
                                       )}
                                     </button>
                                   )
@@ -1095,7 +1373,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                               question.options &&
                               question.options.length > 0 && (
                                 <div
-                                  className={`grid gap-2.5 sm:gap-3 ${
+                                  className={`grid gap-2 sm:gap-3 ${
                                     isSentenceInsertFormatCode(part.formatCode)
                                       ? 'grid-cols-1'
                                       : question.options.length >= 4
@@ -1113,7 +1391,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                         key={opt.id}
                                         type="button"
                                         onClick={() => handleSelectOptionId(question.questionId, opt.id, opt.label)}
-                                        className={`p-3 rounded-xl border text-left flex items-center gap-3 transition ${
+                                        className={`p-2.5 sm:p-3 rounded-xl border text-left flex items-center gap-2.5 sm:gap-3 transition cursor-pointer ${
                                           isSelected
                                             ? 'bg-emerald-50 border-emerald-500 ring-1 ring-emerald-500 shadow-xs'
                                             : 'bg-white border-slate-200 hover:border-emerald-300'
@@ -1128,7 +1406,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                         >
                                           {opt.label}
                                         </span>
-                                        <span className="text-xs sm:text-sm font-medium text-slate-800 break-words min-w-0">
+                                        <span className="text-xs sm:text-sm font-medium text-slate-800 break-words min-w-0 leading-snug">
                                           {opt.content}
                                         </span>
                                       </button>
@@ -1137,16 +1415,28 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                 </div>
                               )}
 
-                            {/* Format 3, 5, 6, 7: Matching A–F Key Selectors */}
+                            {/* Format 3, 5, 6, 7: Matching A–F Key Selectors (1 hàng 6 nút trên mobile) */}
                             {(part.formatCode === 'LISTEN_IMAGE_MATCH' ||
                               part.formatCode === 'READ_IMAGE_MATCH' ||
                               part.formatCode === 'READ_QA_MATCH' ||
                               part.formatCode === 'READ_WORD_BANK') && (
                               <div className="space-y-2">
-                                <span className="text-xs text-slate-500 font-medium">
-                                  Chọn thẻ ghép tương ứng (A–F):
-                                </span>
-                                <div className="flex flex-wrap gap-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs text-slate-500 font-medium">
+                                    Chọn thẻ ghép (A–F):
+                                  </span>
+                                  {part.sharedOptions && part.sharedOptions.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => scrollToSharedBank(part.groupId)}
+                                      className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-lg transition cursor-pointer whitespace-nowrap"
+                                    >
+                                      <ArrowUp className="w-3 h-3 shrink-0" />
+                                      <span>Xem bảng A–F</span>
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="grid grid-cols-6 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
                                   {['A', 'B', 'C', 'D', 'E', 'F'].map((key) => {
                                     const isSelected = currentAnswer?.selectedKey === key
 
@@ -1155,14 +1445,15 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                         key={key}
                                         type="button"
                                         onClick={() => handleSelectKey(question.questionId, key)}
-                                        className={`px-3.5 py-2 rounded-xl border font-bold text-xs sm:text-sm transition inline-flex items-center gap-1.5 whitespace-nowrap ${
+                                        className={`h-10 sm:h-auto sm:px-3.5 sm:py-2 rounded-xl border font-bold text-xs sm:text-sm transition inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
                                           isSelected
                                             ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                                         }`}
                                       >
-                                        <span>Thẻ {key}</span>
-                                        {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                                        <span className="hidden sm:inline">Thẻ</span>
+                                        <span>{key}</span>
+                                        {isSelected && <Check className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />}
                                       </button>
                                     )
                                   })}
@@ -1328,157 +1619,123 @@ export const Hsk30TakeExamPage: React.FC = () => {
             ))}
         </div>
 
-        {/* Right sidebar: Sticky Question Palette & Submit Bar */}
-        <aside className="lg:sticky lg:top-[84px] lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto space-y-4 sm:space-y-5">
-            {/* Palette Card */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5 whitespace-nowrap">
-                  <LayoutGrid className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Bảng câu hỏi</span>
-                </h3>
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap tabular-nums">
-                  {answeredCount}/{totalQuestionsCount} câu
-                </span>
-              </div>
-
-              {/* Progress bar */}
-              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                <div
-                  className="bg-emerald-500 h-full rounded-full transition-all duration-300"
-                  style={{ width: `${totalQuestionsCount > 0 ? (answeredCount / totalQuestionsCount) * 100 : 0}%` }}
-                />
-              </div>
-
-              {/* Dynamic Section Palettes (hỗ trợ HSK 1, HSK 2 & đề GV thêm/bớt câu) */}
-              {exam?.sections.map((sec, secIdx) => {
-                const secQuestions = sec.parts.flatMap((p) => p.questions)
-                if (secQuestions.length === 0) return null
-                const firstNum = secQuestions[0].questionNumber
-                const lastNum = secQuestions[secQuestions.length - 1].questionNumber
-                const isListeningSec = sec.name.toLowerCase().includes('nghe') || sec.name.includes('听力')
-                const isSpeakingSec =
-                  sec.name.toLowerCase().includes('nói') ||
-                  sec.name.includes('口语') ||
-                  sec.parts.some((p) => isSpeakingFormatCode(p.formatCode))
-                const isWritingSec =
-                  sec.name.toLowerCase().includes('viết') ||
-                  sec.name.includes('书写') ||
-                  sec.parts.some((p) => isWritingFormatCode(p.formatCode))
-                return (
-                  <div
-                    key={sec.sectionId}
-                    className={`space-y-1.5 ${secIdx > 0 ? 'pt-2.5 border-t border-slate-100' : ''}`}
-                  >
-                    <span
-                      className={`text-xs font-semibold flex items-center gap-1 whitespace-nowrap ${
-                        isListeningSec
-                          ? 'text-sky-700'
-                          : isSpeakingSec
-                            ? 'text-rose-700'
-                            : isWritingSec
-                              ? 'text-violet-700'
-                              : 'text-emerald-700'
-                      }`}
-                    >
-                      {isListeningSec ? (
-                        <Headphones className="w-3.5 h-3.5 shrink-0" />
-                      ) : isSpeakingSec ? (
-                        <Mic className="w-3.5 h-3.5 shrink-0" />
-                      ) : isWritingSec ? (
-                        <PenLine className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span className="truncate">
-                        {sec.name} ({firstNum}–{lastNum})
-                      </span>
-                    </span>
-                    <div className="grid grid-cols-5 sm:grid-cols-10 lg:grid-cols-5 gap-1.5">
-                      {secQuestions.map((q) => {
-                        const ans = answers[q.questionId]
-                        const isAnswered = Boolean(
-                          ans?.selectedKey ||
-                            ans?.selectedOptionId ||
-                            ans?.textAnswer?.trim() ||
-                            ans?.speakingVerificationToken
-                        )
-                        return (
-                          <button
-                            key={q.questionId}
-                            type="button"
-                            onClick={() => handleJumpToQuestion(sec.sectionId, q.questionId)}
-                            className={`h-8 rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
-                              isAnswered
-                                ? 'bg-emerald-600 text-white shadow-xs'
-                                : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200'
-                            }`}
-                          >
-                            {q.questionNumber}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )
-              })}
-
-              {/* Submit CTA */}
-              <button
-                type="button"
-                onClick={() => setShowSubmitConfirm(true)}
-                className="w-full mt-2 py-2.5 sm:py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition flex items-center justify-center gap-2 shadow-xs whitespace-nowrap cursor-pointer"
-              >
-                <Send className="w-4 h-4 shrink-0" />
-                <span>Nộp bài thi</span>
-              </button>
+        {/* Desktop Right Sidebar: Sticky Question Palette & Submit Bar */}
+        <aside className="hidden lg:block lg:sticky lg:top-[84px] lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto space-y-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5 whitespace-nowrap m-0">
+                <LayoutGrid className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Bảng câu hỏi</span>
+              </h3>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap tabular-nums">
+                {answeredCount}/{totalQuestionsCount} câu
+              </span>
             </div>
 
-            {/* Inline Confirm Submit Card (No modal popup constraint) */}
-            {showSubmitConfirm && (
-              <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 sm:p-5 shadow-md space-y-3.5 animate-in fade-in slide-in-from-top-2">
-                <div className="flex items-center gap-2 text-amber-800 font-bold text-sm">
-                  <AlertCircle className="w-5 h-5 shrink-0" />
-                  <span>Xác nhận nộp bài?</span>
-                </div>
-                <p className="text-xs text-slate-700 leading-relaxed">
-                  Bạn đã trả lời <strong className="text-slate-900">{answeredCount}</strong> trên tổng số{' '}
-                  <strong className="text-slate-900">{totalQuestionsCount}</strong> câu hỏi.
-                  {answeredCount < totalQuestionsCount && (
-                    <span className="block mt-1 text-amber-800 font-medium">
-                      Còn {totalQuestionsCount - answeredCount} câu chưa trả lời. Bạn có chắc chắn muốn nộp ngay?
-                    </span>
-                  )}
-                </p>
-                <div className="flex gap-2 pt-1">
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={() => handleSubmit()}
-                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    {isSubmitting ? (
-                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <>
-                        <Check className="w-4 h-4 shrink-0" /> Đồng ý nộp
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={() => setShowSubmitConfirm(false)}
-                    className="py-2.5 px-3.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold text-xs transition whitespace-nowrap cursor-pointer"
-                  >
-                    Làm tiếp
-                  </button>
-                </div>
-              </div>
-            )}
+            {renderPaletteBody(false)}
+
+            <button
+              type="button"
+              onClick={handleOpenSubmitConfirm}
+              className="w-full mt-2 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition flex items-center justify-center gap-2 shadow-xs whitespace-nowrap cursor-pointer"
+            >
+              <Send className="w-4 h-4 shrink-0" />
+              <span>Nộp bài thi</span>
+            </button>
+          </div>
         </aside>
       </div>
     </main>
+
+    {/* Mobile/Tablet Sticky Bottom Action Dock (< lg) */}
+    <div className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-white/95 backdrop-blur-sm border-t border-slate-200 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(15,23,42,0.08)]">
+      <div className="max-w-lg mx-auto flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setShowMobilePalette(true)}
+          className="flex-1 inline-flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-2 whitespace-nowrap">
+            <LayoutGrid className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>Bảng câu hỏi</span>
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-white text-emerald-700 border border-emerald-200 text-[11px] font-extrabold tabular-nums whitespace-nowrap">
+            {answeredCount}/{totalQuestionsCount}
+          </span>
+        </button>
+
+        {unansweredCount > 0 ? (
+          <button
+            type="button"
+            onClick={handleJumpToNextUnanswered}
+            className="inline-flex items-center justify-center gap-1 px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs transition whitespace-nowrap cursor-pointer shrink-0"
+          >
+            <span>Câu chưa làm ({unansweredCount})</span>
+            <ChevronRight className="w-4 h-4 shrink-0" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleOpenSubmitConfirm}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition whitespace-nowrap cursor-pointer shrink-0 shadow-xs"
+          >
+            <Send className="w-3.5 h-3.5 shrink-0" />
+            <span>Nộp bài ngay</span>
+          </button>
+        )}
+      </div>
+    </div>
+
+    {/* Mobile/Tablet Slide-over Drawer: Bảng câu hỏi (Không dùng Modal popup) */}
+    {showMobilePalette && (
+      <div className="fixed inset-0 z-40 lg:hidden flex justify-end">
+        <div
+          className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+          onClick={() => setShowMobilePalette(false)}
+          aria-hidden="true"
+        />
+        <aside
+          aria-label="Bảng chọn câu hỏi"
+          className="relative z-50 w-[86vw] max-w-[340px] h-full bg-white shadow-2xl border-l border-slate-200 flex flex-col"
+        >
+          {/* Drawer Header */}
+          <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <LayoutGrid className="w-4 h-4 text-emerald-600 shrink-0" />
+              <h3 className="font-extrabold text-slate-900 text-sm m-0 truncate">Bảng câu hỏi</h3>
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums whitespace-nowrap">
+                {answeredCount}/{totalQuestionsCount}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowMobilePalette(false)}
+              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer shrink-0"
+              aria-label="Đóng bảng câu hỏi"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Drawer Body */}
+          <div className="flex-1 overflow-y-auto p-4">
+            {renderPaletteBody(true)}
+          </div>
+
+          {/* Drawer Footer */}
+          <div className="p-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-slate-50 shrink-0">
+            <button
+              type="button"
+              onClick={handleOpenSubmitConfirm}
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition flex items-center justify-center gap-2 shadow-xs whitespace-nowrap cursor-pointer"
+            >
+              <Send className="w-4 h-4 shrink-0" />
+              <span>Nộp bài thi ({answeredCount}/{totalQuestionsCount})</span>
+            </button>
+          </div>
+        </aside>
+      </div>
+    )}
   </div>
 )
 }

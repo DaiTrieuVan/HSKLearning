@@ -2,8 +2,9 @@ import React, { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
-  ArrowUp,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock,
   Award,
   CheckCircle2,
@@ -97,6 +98,8 @@ export const Hsk30TakeExamPage: React.FC = () => {
   const [showSubmitConfirm, setShowSubmitConfirm] = useState<boolean>(false)
   const [showMobilePalette, setShowMobilePalette] = useState<boolean>(false)
   const [paletteFilter, setPaletteFilter] = useState<'ALL' | 'UNANSWERED'>('ALL')
+  const [collapsedSharedParts, setCollapsedSharedParts] = useState<Record<number, boolean>>({})
+  const [focusedQuestionByPart, setFocusedQuestionByPart] = useState<Record<number, number>>({})
   const [result, setResult] = useState<Hsk30ExamResult | null>(null)
 
   // Đóng slide-over bảng câu hỏi khi bấm phím Escape
@@ -118,6 +121,8 @@ export const Hsk30TakeExamPage: React.FC = () => {
     setError(null)
     setResult(null)
     setAnswers({})
+    setCollapsedSharedParts({})
+    setFocusedQuestionByPart({})
 
     takeHsk30Exam(examId, user.token)
       .then((data) => {
@@ -275,10 +280,56 @@ export const Hsk30TakeExamPage: React.FC = () => {
     }
   }
 
-  const scrollToSharedBank = (groupId: number) => {
-    const el = document.getElementById(`shared-bank-${groupId}`)
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const isMatchingFormatCode = (formatCode?: string | null): boolean => {
+    const upper = formatCode?.toUpperCase()
+    return (
+      upper === 'LISTEN_IMAGE_MATCH' ||
+      upper === 'READ_IMAGE_MATCH' ||
+      upper === 'READ_QA_MATCH' ||
+      upper === 'READ_WORD_BANK' ||
+      upper === 'READ_FILL_BLANK'
+    )
+  }
+
+  const toggleSharedPartCollapse = (groupId: number) => {
+    setCollapsedSharedParts((prev) => ({ ...prev, [groupId]: !prev[groupId] }))
+  }
+
+  const expandSharedPart = (groupId: number) => {
+    setCollapsedSharedParts((prev) => ({ ...prev, [groupId]: false }))
+    window.setTimeout(() => {
+      const el = document.getElementById(`shared-bank-${groupId}`)
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      }
+    }, 40)
+  }
+
+  const handleAssignSharedOption = (
+    partGroupId: number,
+    partQuestions: Hsk30QuestionItem[],
+    optionKey: string
+  ) => {
+    if (result || partQuestions.length === 0) return
+    const focusedId = focusedQuestionByPart[partGroupId]
+    const target =
+      partQuestions.find((q) => q.questionId === focusedId) ||
+      partQuestions.find((q) => !isQuestionAnswered(q.questionId)) ||
+      partQuestions[0]
+    if (!target) return
+
+    const wasSameKey = answers[target.questionId]?.selectedKey === optionKey
+    handleSelectKey(target.questionId, optionKey)
+
+    // Nếu vừa chọn mới đáp án, tự động chuyển focus sang câu chưa làm kế tiếp trong cùng Part
+    if (!wasSameKey) {
+      const currentIdx = partQuestions.findIndex((q) => q.questionId === target.questionId)
+      const nextAfter = partQuestions.slice(currentIdx + 1).find((q) => !isQuestionAnswered(q.questionId))
+      const nextBefore = partQuestions.slice(0, currentIdx).find((q) => !isQuestionAnswered(q.questionId))
+      const nextTarget = nextAfter || nextBefore
+      if (nextTarget) {
+        setFocusedQuestionByPart((prev) => ({ ...prev, [partGroupId]: nextTarget.questionId }))
+      }
     }
   }
 
@@ -926,7 +977,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
       {/* Sleek Sticky Top Control Bar */}
       <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-xs">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3.5 min-w-0 flex-1">
             <button
               type="button"
@@ -1011,8 +1062,8 @@ export const Hsk30TakeExamPage: React.FC = () => {
 
         {/* Inline Confirm Submit Banner ngay dưới Header (luôn thấy trên cả Mobile & Desktop, không dùng Modal) */}
         {showSubmitConfirm && (
-          <div className="bg-amber-50 border-t border-amber-300 px-3 sm:px-6 lg:px-8 py-3 shadow-md">
-            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-amber-50 border-t border-amber-300 px-3 sm:px-5 lg:px-6 py-3 shadow-md">
+            <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-2.5 min-w-0">
                 <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
                 <div className="text-xs sm:text-sm text-slate-800 leading-snug">
@@ -1056,7 +1107,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
       </header>
 
       {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-2.5 py-3 pb-24 sm:p-6 lg:p-8 lg:pb-10">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-2.5 py-3 pb-24 sm:px-5 sm:py-5 lg:px-6 lg:py-6 lg:pb-10">
         {error && (
           <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-rose-700 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1064,7 +1115,7 @@ export const Hsk30TakeExamPage: React.FC = () => {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px] gap-4 lg:gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_252px] xl:grid-cols-[minmax(0,1fr)_272px] gap-4 lg:gap-5 items-start">
         {/* Left main column: Sections & Questions */}
         <div className="space-y-4 sm:space-y-6 min-w-0">
           {/* Section Navigation Tabs (1 hàng ngang gọn trên Mobile) */}
@@ -1115,106 +1166,327 @@ export const Hsk30TakeExamPage: React.FC = () => {
             .filter((s) => s.sectionId === activeSectionId)
             .map((section) => (
               <div key={section.sectionId} className="space-y-4 sm:space-y-6">
-                {section.parts.map((part) => (
+                {section.parts.map((part) => {
+                  const hasSharedOptions = Boolean(part.sharedOptions && part.sharedOptions.length > 0)
+                  const hasSharedPassage = Boolean(part.passage && part.passage.trim().length > 0)
+                  const hasSharedResources = hasSharedOptions || hasSharedPassage
+                  const hasSharedImages = Boolean(part.sharedOptions?.some((o) => Boolean(o.imageUrl)))
+                  const isMatchingPart = isMatchingFormatCode(part.formatCode)
+                  const isMobileSharedCollapsed = Boolean(collapsedSharedParts[part.groupId])
+                  const partAnsweredCount = part.questions.filter((q) => isQuestionAnswered(q.questionId)).length
+
+                  // Theo dõi thẻ A–F nào đã được ghép cho câu nào trong Part hiện tại
+                  const usedOptionQuestions: Record<string, number[]> = {}
+                  if (hasSharedOptions) {
+                    part.questions.forEach((q) => {
+                      const selected = answers[q.questionId]?.selectedKey
+                      if (selected) {
+                        if (!usedOptionQuestions[selected]) usedOptionQuestions[selected] = []
+                        usedOptionQuestions[selected].push(q.questionNumber)
+                      }
+                    })
+                  }
+
+                  // Câu đang focus trong Part ghép thẻ (hỗ trợ bấm thẳng thẻ A–F bên trái để chọn nhanh)
+                  const partFocusedQuestion =
+                    isMatchingPart && hasSharedOptions
+                      ? part.questions.find((q) => q.questionId === focusedQuestionByPart[part.groupId]) ||
+                        part.questions.find((q) => !isQuestionAnswered(q.questionId)) ||
+                        part.questions[0]
+                      : undefined
+
+                  const isQaMatchBank = part.formatCode?.toUpperCase() === 'READ_QA_MATCH'
+
+                  const sharedResourcesPane = hasSharedResources ? (
+                    <div
+                      id={`shared-bank-${part.groupId}`}
+                      className="sticky top-[62px] sm:top-[68px] md:top-[84px] z-20 md:z-10 self-start space-y-2.5 sm:space-y-3"
+                    >
+                      {/* Shared Bank A–F */}
+                      {hasSharedOptions && part.sharedOptions && (
+                        <div className="p-2.5 sm:p-3.5 bg-slate-50/95 backdrop-blur-xs rounded-xl border border-slate-200 shadow-sm md:shadow-none space-y-2 sm:space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-amber-700 uppercase tracking-wider">
+                                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                                <span>Ngân hàng A–F</span>
+                              </span>
+                              {partFocusedQuestion && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                                  Đang chọn: Câu {partFocusedQuestion.questionNumber}
+                                </span>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => toggleSharedPartCollapse(part.groupId)}
+                              className="md:hidden inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-700 transition cursor-pointer shrink-0 whitespace-nowrap"
+                            >
+                              {isMobileSharedCollapsed ? (
+                                <>
+                                  <span>Mở rộng ({partAnsweredCount}/{part.questions.length})</span>
+                                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                                </>
+                              ) : (
+                                <>
+                                  <span>Thu gọn</span>
+                                  <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                                </>
+                              )}
+                            </button>
+                          </div>
+
+                          {/* Lưới lựa chọn A–F (Mobile: 3x2 max-h-34vh có thể thu gọn; Desktop: sticky cột trái) */}
+                          <div
+                            className={`${
+                              isMobileSharedCollapsed ? 'hidden md:block' : 'block'
+                            } max-h-[34vh] md:max-h-[calc(100vh-170px)] overflow-y-auto pr-0.5`}
+                          >
+                            <div
+                              className={`grid gap-1.5 sm:gap-2 ${
+                                hasSharedImages
+                                  ? 'grid-cols-3 md:grid-cols-2 2xl:grid-cols-3'
+                                  : isQaMatchBank
+                                    ? 'grid-cols-1'
+                                    : 'grid-cols-2'
+                              }`}
+                            >
+                              {part.sharedOptions.map((opt) => {
+                                const assignedNums = usedOptionQuestions[opt.key] || []
+                                const isAssignedToFocused = Boolean(
+                                  partFocusedQuestion &&
+                                    answers[partFocusedQuestion.questionId]?.selectedKey === opt.key
+                                )
+                                const isUsed = assignedNums.length > 0
+
+                                const cardClass = isAssignedToFocused
+                                  ? 'bg-emerald-50 border-emerald-500 ring-1 ring-emerald-500 shadow-xs'
+                                  : isUsed
+                                    ? 'bg-emerald-50/40 border-emerald-300'
+                                    : 'bg-white border-slate-200 hover:border-emerald-300'
+
+                                const cardInner = isQaMatchBank && !opt.imageUrl ? (
+                                  <div className="w-full flex items-start gap-2 text-left">
+                                    <span
+                                      className={`w-6 h-6 shrink-0 rounded-md flex items-center justify-center font-black text-xs border ${
+                                        isAssignedToFocused
+                                          ? 'bg-emerald-600 text-white border-emerald-600'
+                                          : isUsed
+                                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                                      }`}
+                                    >
+                                      {opt.key}
+                                    </span>
+                                    <div className="min-w-0 flex-1 space-y-0.5">
+                                      <div className="flex flex-wrap items-center justify-between gap-1">
+                                        {opt.text && (
+                                          <p className="font-bold text-slate-900 text-xs sm:text-sm break-words leading-snug m-0">
+                                            {opt.text}
+                                          </p>
+                                        )}
+                                        {isUsed && (
+                                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white whitespace-nowrap shrink-0">
+                                            Câu {assignedNums.join(', ')}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {opt.pinyin && (
+                                        <p className="text-[11px] text-slate-500 italic break-words m-0">{opt.pinyin}</p>
+                                      )}
+                                      {opt.description && (
+                                        <p className="text-[11px] text-slate-500 break-words m-0">{opt.description}</p>
+                                      )}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="w-full flex items-center justify-between gap-1 mb-1">
+                                      <span
+                                        className={`inline-flex items-center justify-center min-w-[22px] h-[22px] sm:min-w-[26px] sm:h-[26px] px-1.5 font-black rounded-md text-[11px] sm:text-xs border ${
+                                          isAssignedToFocused
+                                            ? 'bg-emerald-600 text-white border-emerald-600'
+                                            : isUsed
+                                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        }`}
+                                      >
+                                        {opt.key}
+                                      </span>
+                                      {isUsed && (
+                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-600 text-white whitespace-nowrap leading-none">
+                                          Câu {assignedNums.join(',')}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {opt.imageUrl && (
+                                      <div className="w-full aspect-[4/3] max-h-20 sm:max-h-24 md:max-h-28 xl:max-h-32 bg-slate-50 rounded-lg border border-slate-100 p-1 mb-1 flex items-center justify-center overflow-hidden">
+                                        <img
+                                          src={opt.imageUrl}
+                                          alt={`Option ${opt.key}`}
+                                          className="max-w-full max-h-full w-auto h-auto object-contain rounded"
+                                        />
+                                      </div>
+                                    )}
+
+                                    {opt.text && (
+                                      <p className="font-bold text-slate-900 text-xs sm:text-sm break-words leading-snug m-0">
+                                        {opt.text}
+                                      </p>
+                                    )}
+
+                                    {opt.pinyin && (
+                                      <p className="text-[10px] sm:text-[11px] text-slate-500 italic break-words leading-tight m-0">
+                                        {opt.pinyin}
+                                      </p>
+                                    )}
+
+                                    {opt.description && (
+                                      <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 break-words leading-tight m-0">
+                                        {opt.description}
+                                      </p>
+                                    )}
+                                  </>
+                                )
+
+                                return isMatchingPart ? (
+                                  <button
+                                    key={opt.key}
+                                    type="button"
+                                    onClick={() =>
+                                      handleAssignSharedOption(part.groupId, part.questions, opt.key)
+                                    }
+                                    title={
+                                      partFocusedQuestion
+                                        ? `Chọn thẻ ${opt.key} cho Câu ${partFocusedQuestion.questionNumber}`
+                                        : `Thẻ ${opt.key}`
+                                    }
+                                    className={`w-full rounded-xl p-1.5 sm:p-2.5 border flex flex-col items-center text-center transition cursor-pointer ${cardClass}`}
+                                  >
+                                    {cardInner}
+                                  </button>
+                                ) : (
+                                  <div
+                                    key={opt.key}
+                                    className={`w-full rounded-xl p-1.5 sm:p-2.5 border flex flex-col items-center text-center transition ${cardClass}`}
+                                  >
+                                    {cardInner}
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Shared Reading Passage if Present */}
+                      {hasSharedPassage && part.passage && (
+                        <div className="p-3 sm:p-4 bg-emerald-50/90 backdrop-blur-xs rounded-xl border border-emerald-200 shadow-sm md:shadow-none space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-emerald-700 uppercase tracking-wider">
+                              <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                              <span>Đoạn văn bài đọc</span>
+                            </div>
+                            {!hasSharedOptions && (
+                              <button
+                                type="button"
+                                onClick={() => toggleSharedPartCollapse(part.groupId)}
+                                className="md:hidden inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800 transition cursor-pointer shrink-0 whitespace-nowrap"
+                              >
+                                {isMobileSharedCollapsed ? (
+                                  <>
+                                    <span>Mở đoạn văn</span>
+                                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                                  </>
+                                ) : (
+                                  <>
+                                    <span>Thu gọn</span>
+                                    <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+                          <div
+                            className={`${
+                              !hasSharedOptions && isMobileSharedCollapsed ? 'hidden md:block' : 'block'
+                            } max-h-[30vh] md:max-h-[calc(100vh-160px)] overflow-y-auto pr-1`}
+                          >
+                            <p className="text-sm sm:text-base text-slate-900 leading-relaxed font-serif tracking-wide break-words whitespace-pre-line m-0">
+                              {part.passage}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : null
+
+                  return (
                   <div
                     key={part.groupId}
-                    className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-6 shadow-xs space-y-4 sm:space-y-5"
+                    className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-5 shadow-xs space-y-4"
                   >
                     {/* Part Header */}
-                    <div className="border-b border-slate-100 pb-3 sm:pb-4">
-                      <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                    <div className="border-b border-slate-100 pb-3 sm:pb-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                         <span className="text-[11px] sm:text-xs px-2.5 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
                           {part.title}
                         </span>
+                        {hasSharedResources && (
+                          <span className="text-[11px] font-semibold text-slate-400 tabular-nums whitespace-nowrap">
+                            Đã làm {partAnsweredCount}/{part.questions.length} câu
+                          </span>
+                        )}
                       </div>
-                      <h2 className="text-sm sm:text-base md:text-lg font-bold text-slate-900 leading-snug m-0">
+                      <h2 className="text-sm sm:text-base font-bold text-slate-900 leading-snug m-0">
                         {part.instruction}
                       </h2>
                     </div>
 
-                    {/* Shared Resources: If Matching Images/QA/Words or Passage exists */}
-                    {part.sharedOptions && part.sharedOptions.length > 0 && (
-                      <div
-                        id={`shared-bank-${part.groupId}`}
-                        className="scroll-mt-20 p-2.5 sm:p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5 sm:space-y-3"
-                      >
-                        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-amber-700 uppercase tracking-wider">
-                          <LayoutGrid className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" /> Ngân hàng lựa chọn dùng chung (A–F):
-                        </div>
+                    {/* Split-Pane Wrapper khi có Tài nguyên dùng chung (Desktop: Trái-Phải; Mobile: Trên-Dưới sticky) */}
+                    <div
+                      className={
+                        hasSharedResources
+                          ? 'grid grid-cols-1 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] gap-3 sm:gap-5 items-start'
+                          : ''
+                      }
+                    >
+                      {sharedResourcesPane}
 
-                        {/* Shared Options Grid (3 cột gọn trên mobile cho tranh / 2 cột cho văn bản dài) */}
-                        <div
-                          className={`grid gap-1.5 sm:gap-3 ${
-                            part.sharedOptions.some((o) => Boolean(o.imageUrl))
-                              ? 'grid-cols-3'
-                              : 'grid-cols-2 sm:grid-cols-3'
-                          }`}
-                        >
-                          {part.sharedOptions.map((opt) => (
-                            <div
-                              key={opt.key}
-                              className="bg-white rounded-xl p-1.5 sm:p-3 border border-slate-200 flex flex-col items-center text-center group hover:border-emerald-300 transition"
-                            >
-                              <span className="inline-block px-2 sm:px-2.5 py-0.5 mb-1.5 sm:mb-2 bg-emerald-50 text-emerald-700 font-black rounded-md sm:rounded-lg text-[11px] sm:text-sm border border-emerald-200">
-                                {opt.key}
-                              </span>
-
-                              {opt.imageUrl && (
-                                <div className="w-full aspect-square sm:aspect-[4/3] max-h-24 sm:max-h-44 bg-slate-50 rounded-lg border border-slate-100 p-1 sm:p-1.5 mb-1 sm:mb-2 flex items-center justify-center overflow-hidden">
-                                  <img
-                                    src={opt.imageUrl}
-                                    alt={`Option ${opt.key}`}
-                                    className="max-w-full max-h-full w-auto h-auto object-contain rounded"
-                                  />
-                                </div>
-                              )}
-
-                              {opt.text && (
-                                <p className="font-bold text-slate-900 text-xs sm:text-base break-words leading-snug m-0">{opt.text}</p>
-                              )}
-
-                              {opt.pinyin && (
-                                <p className="text-[11px] sm:text-xs text-slate-500 italic break-words m-0">{opt.pinyin}</p>
-                              )}
-
-                              {opt.description && (
-                                <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 break-words m-0">{opt.description}</p>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Shared Reading Passage if Present */}
-                    {part.passage && (
-                      <div className="p-3 sm:p-5 bg-emerald-50/50 rounded-xl border border-emerald-200 space-y-1.5 sm:space-y-2">
-                        <div className="flex items-center gap-2 text-[11px] sm:text-xs font-bold text-emerald-700 uppercase tracking-wider">
-                          <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" /> Đoạn văn bài đọc:
-                        </div>
-                        <p className="text-sm sm:text-base md:text-lg text-slate-900 leading-relaxed font-serif tracking-wide break-words m-0">
-                          {part.passage}
-                        </p>
-                      </div>
-                    )}
-
-                    {/* Questions in this Part */}
-                    <div className="space-y-3 sm:space-y-4">
-                      {part.questions.map((question) => {
+                      {/* Questions in this Part */}
+                      <div className="space-y-3 sm:space-y-3.5 min-w-0">
+                        {part.questions.map((question) => {
                         const isWritingPart = isWritingFormatCode(part.formatCode)
                         const isSpeakingPart = isSpeakingFormatCode(part.formatCode)
                         const currentAnswer = answers[question.questionId]
                         const hasAnswer = isQuestionAnswered(question.questionId)
+                        const isFocusedForMatching = Boolean(
+                          isMatchingPart &&
+                            hasSharedOptions &&
+                            partFocusedQuestion?.questionId === question.questionId
+                        )
 
                         return (
                           <div
                             key={question.questionId}
                             id={`question-card-${question.questionId}`}
-                            className={`scroll-mt-24 p-3 sm:p-5 rounded-xl border transition-all ${
-                              hasAnswer
-                                ? 'bg-emerald-50/30 border-emerald-200'
-                                : 'bg-slate-50/50 border-slate-200'
-                            }`}
+                            onClick={() => {
+                              if (isMatchingPart && hasSharedOptions) {
+                                setFocusedQuestionByPart((prev) => ({
+                                  ...prev,
+                                  [part.groupId]: question.questionId,
+                                }))
+                              }
+                            }}
+                            className={`scroll-mt-24 p-3 sm:p-4 rounded-xl border transition-all ${
+                              isFocusedForMatching
+                                ? 'bg-emerald-50/45 border-emerald-400 ring-2 ring-emerald-400/30 shadow-2xs'
+                                : hasAnswer
+                                  ? 'bg-emerald-50/30 border-emerald-200'
+                                  : 'bg-slate-50/50 border-slate-200'
+                            } ${isMatchingPart && hasSharedOptions ? 'cursor-pointer' : ''}`}
                           >
                             {/* Question Meta Header & Content */}
                             {isWritingPart ? (
@@ -1280,16 +1552,23 @@ export const Hsk30TakeExamPage: React.FC = () => {
                             ) : (
                               <div className="space-y-1.5 mb-3">
                                 <div className="flex items-center justify-between gap-2">
-                                  <span
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold border shrink-0 ${
-                                      hasAnswer
-                                        ? 'bg-emerald-600 text-white border-emerald-600'
-                                        : 'bg-white text-slate-700 border-slate-200'
-                                    }`}
-                                  >
-                                    {hasAnswer && <Check className="w-3 h-3 shrink-0" />}
-                                    <span>Câu {question.questionNumber}</span>
-                                  </span>
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold border shrink-0 ${
+                                        hasAnswer
+                                          ? 'bg-emerald-600 text-white border-emerald-600'
+                                          : 'bg-white text-slate-700 border-slate-200'
+                                      }`}
+                                    >
+                                      {hasAnswer && <Check className="w-3 h-3 shrink-0" />}
+                                      <span>Câu {question.questionNumber}</span>
+                                    </span>
+                                    {isFocusedForMatching && (
+                                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                                        Đang chọn
+                                      </span>
+                                    )}
+                                  </div>
                                   <span className="shrink-0 text-[11px] sm:text-xs text-slate-500 font-mono whitespace-nowrap tabular-nums">
                                     {Number(question.points).toFixed(1)} điểm
                                   </span>
@@ -1415,28 +1694,28 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                 </div>
                               )}
 
-                            {/* Format 3, 5, 6, 7: Matching A–F Key Selectors (1 hàng 6 nút trên mobile) */}
-                            {(part.formatCode === 'LISTEN_IMAGE_MATCH' ||
-                              part.formatCode === 'READ_IMAGE_MATCH' ||
-                              part.formatCode === 'READ_QA_MATCH' ||
-                              part.formatCode === 'READ_WORD_BANK') && (
+                            {/* Format 3, 5, 6, 7: Matching A–F Key Selectors (1 hàng 6 nút gọn) */}
+                            {isMatchingPart && (
                               <div className="space-y-2">
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs text-slate-500 font-medium">
-                                    Chọn thẻ ghép (A–F):
+                                  <span className="text-[11px] sm:text-xs text-slate-500 font-medium">
+                                    Chọn đáp án (A–F){hasSharedOptions ? ' hoặc bấm trực tiếp thẻ bên cạnh:' : ':'}
                                   </span>
-                                  {part.sharedOptions && part.sharedOptions.length > 0 && (
+                                  {hasSharedOptions && isMobileSharedCollapsed && (
                                     <button
                                       type="button"
-                                      onClick={() => scrollToSharedBank(part.groupId)}
-                                      className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-lg transition cursor-pointer whitespace-nowrap"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        expandSharedPart(part.groupId)
+                                      }}
+                                      className="md:hidden inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-lg transition cursor-pointer whitespace-nowrap"
                                     >
-                                      <ArrowUp className="w-3 h-3 shrink-0" />
-                                      <span>Xem bảng A–F</span>
+                                      <ChevronDown className="w-3 h-3 shrink-0" />
+                                      <span>Mở bảng A–F</span>
                                     </button>
                                   )}
                                 </div>
-                                <div className="grid grid-cols-6 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
+                                <div className="grid grid-cols-6 gap-1.5">
                                   {['A', 'B', 'C', 'D', 'E', 'F'].map((key) => {
                                     const isSelected = currentAnswer?.selectedKey === key
 
@@ -1444,14 +1723,22 @@ export const Hsk30TakeExamPage: React.FC = () => {
                                       <button
                                         key={key}
                                         type="button"
-                                        onClick={() => handleSelectKey(question.questionId, key)}
-                                        className={`h-10 sm:h-auto sm:px-3.5 sm:py-2 rounded-xl border font-bold text-xs sm:text-sm transition inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          handleSelectKey(question.questionId, key)
+                                          if (hasSharedOptions) {
+                                            setFocusedQuestionByPart((prev) => ({
+                                              ...prev,
+                                              [part.groupId]: question.questionId,
+                                            }))
+                                          }
+                                        }}
+                                        className={`h-9 sm:h-10 rounded-xl border font-bold text-xs sm:text-sm transition inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
                                           isSelected
                                             ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-emerald-300'
                                         }`}
                                       >
-                                        <span className="hidden sm:inline">Thẻ</span>
                                         <span>{key}</span>
                                         {isSelected && <Check className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />}
                                       </button>
@@ -1612,9 +1899,11 @@ export const Hsk30TakeExamPage: React.FC = () => {
                           </div>
                         )
                       })}
+                      </div>
                     </div>
                   </div>
-                ))}
+                  )
+                })}
               </div>
             ))}
         </div>
